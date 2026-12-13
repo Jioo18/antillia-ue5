@@ -90,6 +90,13 @@ def build_map():
                 spline.add_spline_point(unreal.Vector(x, y, 0), unreal.SplineCoordinateSpace.WORLD, False)
             spline.set_closed_loop(True, True)
             zone.set_editor_property("zone_extent", unreal.Vector2D(800000, 800000))
+            oc = ocean.get_water_body_component()
+            # Ozean-Flaeche so gross wie die Zone, Kollision passend dazu
+            oc.set_editor_property("ocean_extents", unreal.Vector2D(800000, 800000))
+            oc.set_editor_property("collision_extents", unreal.Vector(400000, 400000, 10000))
+            # Ohne Landschaft nimmt das Wasser diese feste Tiefe fuer Farbe und Truebung.
+            # Standard sind 5 m: dann ist das Wasser glasklar und man sieht ins Leere.
+            oc.set_editor_property("fixed_water_depth", 100000.0)
         except Exception as e:
             unreal.log_warning("[Antillia] Ozean-Kueste nicht angepasst: %s" % e)
         log("Ozean gesetzt")
