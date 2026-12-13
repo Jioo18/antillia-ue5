@@ -5,6 +5,10 @@
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Engine/World.h"
+#include "Engine/Engine.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "GameFramework/PlayerController.h"
 
 AAntilliaTimeOfDay::AAntilliaTimeOfDay()
 {
@@ -23,7 +27,37 @@ void AAntilliaTimeOfDay::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	Hour += DeltaSeconds * TimeScale / FMath::Max(RealSecondsPerHour, 0.01f);
+	// Automatische Bildschirmfotos fuer Tests: -AntilliaShot=Name [-AntilliaShotDelay=20]
+	// Laeuft auch mit -RenderOffScreen (kein Fenster). Nach dem Bild beendet sich das Spiel.
+	{
+		static FString ShotName;
+		static bool bShotParsed = false, bShotTaken = false;
+		static float ShotDelay = 20.f, ShotTime = 0.f;
+		if (!bShotParsed)
+		{
+			bShotParsed = true;
+			FParse::Value(FCommandLine::Get(), TEXT("AntilliaShot="), ShotName);
+			FParse::Value(FCommandLine::Get(), TEXT("AntilliaShotDelay="), ShotDelay);
+		}
+		if (!ShotName.IsEmpty())
+		{
+			ShotTime += DeltaSeconds;
+			if (!bShotTaken && ShotTime > ShotDelay)
+			{
+				bShotTaken = true;
+				if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
+				{
+					PC->ConsoleCommand(FString::Printf(TEXT("HighResShot 1600x900 filename=%s"), *ShotName));
+				}
+			}
+			else if (bShotTaken && ShotTime > ShotDelay + 3.f)
+			{
+				FPlatformMisc::RequestExit(false);
+			}
+		}
+	}
+
+	Hour +=DeltaSeconds * TimeScale / FMath::Max(RealSecondsPerHour, 0.01f);
 	while (Hour >= 24.f)
 	{
 		Hour -= 24.f;

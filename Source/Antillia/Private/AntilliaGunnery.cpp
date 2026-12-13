@@ -185,7 +185,7 @@ AAntilliaShip* UAntilliaGunnery::FindTarget(int32 Side, float MaxRangeCm) const
 		const FVector Dir = To.GetSafeNormal2D();
 		if (Other->Team == Ship->Team)
 		{
-			if (!Other->Damage->bSinking) Friends.Add({ Dir, D, FMath::Atan2(Other->GetHullSizeCm().X * 0.6f, FMath::Max(D, 1.f)) });
+			if (!Other->Damage->bSinking) Friends.Add({ Dir, D, FMath::Atan2((float)Other->GetHullSizeCm().X * 0.6f, FMath::Max(D, 1.f)) }); // FVector ist double: explizit float
 			continue;
 		}
 		if (Other->Damage->IsOutOfAction()) continue;

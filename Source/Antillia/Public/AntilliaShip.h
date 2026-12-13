@@ -116,6 +116,12 @@ private:
 	float RelativeWindDeg() const;
 	/** Tastatur und Maus direkt abfragen, damit keine Input-Assets noetig sind */
 	void HandleInput(float DeltaSeconds);
+	void SwitchToNextShip(class APlayerController* PC);
+
+	TWeakObjectPtr<class UWaterBodyComponent> WaterBody;
+	float WaveZ = 0.f;
+	float WavePitch = 0.f;
+	float WaveRoll = 0.f;
 	void SetTimeScale(float Scale);
 	void DrawDebugHud() const;
 

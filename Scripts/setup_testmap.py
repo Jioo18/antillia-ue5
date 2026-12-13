@@ -280,6 +280,23 @@ def build_map():
             oc.set_editor_property("fixed_water_depth", 100000.0)
         except Exception as e:
             unreal.log_warning("[Antillia] Ozean-Kueste nicht angepasst: %s" % e)
+        try:
+            # Seegang: Die Standardwellen tuermen sich 2-3 m hoch und laufen ueber die Stueckpforten.
+            # Eigene Wellen direkt am Ozean mit maessiger Karibik-Duenung (Wellenkaemme um 1 m).
+            waves = unreal.new_object(unreal.GerstnerWaterWaves, outer=ocean)
+            gen = unreal.new_object(unreal.GerstnerWaterWaveGeneratorSimple, outer=waves)
+            gen.set_editor_property("num_waves", 16)
+            gen.set_editor_property("min_amplitude", 2.0)
+            gen.set_editor_property("max_amplitude", 32.0)
+            gen.set_editor_property("min_wavelength", 400.0)
+            gen.set_editor_property("max_wavelength", 4500.0)
+            gen.set_editor_property("wind_angle_deg", -110.0)
+            gen.set_editor_property("large_wave_steepness", 0.15)
+            waves.set_editor_property("gerstner_wave_generator", gen)
+            ocean.set_editor_property("water_waves", waves)
+            log("Seegang gesetzt (max. Amplitude je Welle 32 cm)")
+        except Exception as e:
+            unreal.log_warning("[Antillia] Seegang nicht gesetzt: %s" % e)
         log("Ozean gesetzt")
     except Exception as e:
         unreal.log_warning("[Antillia] Ozean konnte nicht automatisch gesetzt werden: %s" % e)

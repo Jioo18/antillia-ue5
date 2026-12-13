@@ -16,6 +16,8 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "WaterBodyActor.h"
+#include "WaterBodyComponent.h"
 
 namespace
 {
@@ -253,6 +255,23 @@ void AAntilliaShip::SetTimeScale(float Scale)
 	}
 }
 
+void AAntilliaShip::SwitchToNextShip(APlayerController* PC)
+{
+	// Alle Schiffe in fester Reihenfolge (nach Name), damit Tab immer gleich durchschaltet
+	TArray<AAntilliaShip*> Ships;
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) Ships.Add(*It);
+	if (Ships.Num() < 2) return;
+	Ships.Sort([](const AAntilliaShip& A, const AAntilliaShip& B) { return A.GetName() < B.GetName(); });
+	AAntilliaShip* Next = Ships[(Ships.IndexOfByKey(this) + 1) % Ships.Num()];
+
+	bAnchored = true;
+	RudderInput = 0.f;
+	const float Scale = TimeScaleCache;
+	PC->Possess(Next);
+	Next->bShowDebugHud = true;
+	Next->TimeScaleCache = Scale;
+}
+
 void AAntilliaShip::HandleInput(float DeltaSeconds)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
@@ -271,6 +290,19 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	if (PC->WasInputKeyJustPressed(EKeys::S) || PC->WasInputKeyJustPressed(EKeys::Down))
 	{
 		Sails = Sails == ESailSetting::Full ? ESailSetting::Battle : ESailSetting::Furled;
+	}
+
+	// Anker: G wirft oder lichtet den Anker (X ist Kettenkugeln)
+	if (PC->WasInputKeyJustPressed(EKeys::G))
+	{
+		bAnchored = !bAnchored;
+	}
+
+	// Tab: das naechste Schiff auf der Karte uebernehmen (das alte geht vor Anker)
+	if (PC->WasInputKeyJustPressed(EKeys::Tab))
+	{
+		SwitchToNextShip(PC);
+		return;
 	}
 
 	// Gefecht: Q Backbord-, E Steuerbord-Breitseite; Munition Z/X/C/V
@@ -372,9 +404,40 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	Heel = FMath::FInterpTo(Heel, TargetHeel, Dt, 0.8f);
 
 	const float S = SwellScale;
-	const float Bob = (FMath::Sin(SwellTime * 0.9f) * 22.f + FMath::Sin(SwellTime * 1.7f + 1.f) * 9.f) * S;
-	const float PitchWave = (FMath::Sin(SwellTime * 0.8f + 0.6f) * 1.6f + FMath::Sin(SwellTime * 1.9f) * 0.5f) * S;
-	const float RollWave = (FMath::Sin(SwellTime * 0.65f + 2.f) * 2.2f + FMath::Sin(SwellTime * 1.4f) * 0.7f) * S;
+	float Bob = (FMath::Sin(SwellTime * 0.9f) * 22.f + FMath::Sin(SwellTime * 1.7f + 1.f) * 9.f) * S;
+	float PitchWave = (FMath::Sin(SwellTime * 0.8f + 0.6f) * 1.6f + FMath::Sin(SwellTime * 1.9f) * 0.5f) * S;
+	float RollWave = (FMath::Sin(SwellTime * 0.65f + 2.f) * 2.2f + FMath::Sin(SwellTime * 1.4f) * 0.7f) * S;
+
+	// Auf den echten Wellen des Ozeans reiten: Wasserhoehe an Bug, Heck und beiden Seiten abfragen.
+	// Sonst laufen die Wellen ueber die Bordwand und man sieht den Rumpf durchs Wasser schimmern.
+	if (!WaterBody.IsValid())
+	{
+		for (TActorIterator<AWaterBody> It(GetWorld()); It; ++It) { WaterBody = It->GetWaterBodyComponent(); break; }
+	}
+	if (UWaterBodyComponent* WB = WaterBody.Get())
+	{
+		const FVector Ext = Collision->GetUnscaledBoxExtent();
+		const FVector Fwd = GetActorForwardVector(), Right = GetActorRightVector(), C = GetActorLocation();
+		auto WaterZ = [WB](const FVector& P, float Fallback)
+		{
+			FVector Surf, Normal, Vel; float Depth = 0.f;
+			return WB->GetWaterSurfaceInfoAtLocation(P, Surf, Normal, Vel, Depth) ? (float)Surf.Z : Fallback;
+		};
+		const float Zb = WaterZ(C + Fwd * Ext.X * 0.75f, SeaLevel), Zs = WaterZ(C - Fwd * Ext.X * 0.75f, SeaLevel);
+		const float Zp = WaterZ(C - Right * Ext.Y * 0.9f, SeaLevel), Zr = WaterZ(C + Right * Ext.Y * 0.9f, SeaLevel);
+		const float Zm = WaterZ(C, SeaLevel);
+		const float TargetZ = (Zb + Zs + Zp + Zr + 2.f * Zm) / 6.f - SeaLevel;
+		const float TargetPitch = FMath::RadiansToDegrees(FMath::Atan2(Zb - Zs, Ext.X * 1.5f));
+		const float TargetRoll = -FMath::RadiansToDegrees(FMath::Atan2(Zr - Zp, Ext.Y * 1.8f));
+		// Schwere Schiffe folgen den Wellen gedaempft
+		WaveZ = FMath::FInterpTo(WaveZ, TargetZ, DeltaSeconds, 3.f);
+		WavePitch = FMath::FInterpTo(WavePitch, TargetPitch, DeltaSeconds, 2.f);
+		WaveRoll = FMath::FInterpTo(WaveRoll, TargetRoll, DeltaSeconds, 2.f);
+		Bob = WaveZ + Bob * 0.25f;
+		PitchWave = WavePitch + PitchWave * 0.25f;
+		RollWave = WaveRoll + RollWave * 0.25f;
+	}
+
 	// Wasser im Schiff: tiefer liegen, Schlagseite, Trimm; beim Untergang Kentern oder ueber den Bug wegsacken
 	float SinkZ = 0.f, ListDeg = 0.f, TrimDeg = 0.f, Calm = 1.f;
 	if (Damage)
@@ -413,7 +476,7 @@ void AAntilliaShip::DrawDebugHud() const
 		Wind ? FMath::Fmod(Wind->GetWindFromDeg() + 360.f, 360.f) : 0.f, Rudder * 100.f, *Time, TimeScaleCache);
 	GEngine->AddOnScreenDebugMessage(1, 0.f, FColor(235, 220, 170), Line);
 	GEngine->AddOnScreenDebugMessage(2, 0.f, FColor(180, 200, 210),
-		TEXT("A/D Ruder  |  W/S Segel  |  Q/E Breitseite Bb/Stb  |  Z Rund, X Ketten, C Kartaetschen, V Doppel  |  1/2/3 Zeitraffer  |  rechte Maustaste: Kamera"));
+		TEXT("A/D Ruder  |  W/S Segel  |  Q/E Breitseite Bb/Stb  |  Z Rund, X Ketten, C Kartaetschen, V Doppel  |  G Anker  |  Tab naechstes Schiff  |  1/2/3 Zeitraffer"));
 	if (Damage) GEngine->AddOnScreenDebugMessage(3, 0.f, FColor(230, 170, 150), Damage->GetStatusText());
 	if (Gunnery) GEngine->AddOnScreenDebugMessage(4, 0.f, FColor(200, 210, 170), Gunnery->GetStatusText());
 }
