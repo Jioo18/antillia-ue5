@@ -88,6 +88,7 @@ private:
 	{
 		float X = 0.f;          // Position laengs (cm)
 		float Height = 0.f;     // Hoehe ueber Deck (cm)
+		float Radius = 20.f;    // Mastdicke unten (cm)
 		bool bSquare = true;    // Rahsegel?
 		bool bSpanker = false;  // Gaffelsegel hinten am Mast
 		TArray<float> YardZ;    // Hoehe der Rahen

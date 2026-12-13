@@ -5,7 +5,7 @@
 
 namespace
 {
-	enum ESection : int32 { SecHull = 0, SecDetail = 1, SecSpars = 2, SecRigging = 3, SecSails = 4 };
+	enum ESection : int32 { SecHull = 0, SecDetail = 1, SecSpars = 2, SecRigging = 3, SecSails = 4, SecStern = 5, SecYards = 6 };
 
 	// Vertex-Alpha = Rauheit (im Material an Roughness angeschlossen)
 	FLinearColor WithRough(const FLinearColor& C, float Rough) { return FLinearColor(C.R, C.G, C.B, Rough); }
@@ -557,7 +557,7 @@ void UAntilliaShipGenerator::BuildStern()
 	St.Box(FVector(HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD).X - 6.f, 0.f, Z1 - 12.f), FVector(4.f, HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD).Y, 12.f), FQuat::Identity, GoldCol);
 
 	// als eigener Abschnitt gemeinsam mit den Details anhaengen (Abschnitt 5)
-	St.Commit(this, 5, WoodMaterial);
+	St.Commit(this, SecStern, WoodMaterial);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -630,22 +630,8 @@ void UAntilliaShipGenerator::BuildSpars()
 			Sp.Box(MastPt(0.70f), FVector(R * 2.f, R * 3.f, 5.f), FQuat::Identity, SparCol);
 		}
 
-		// Rahen (Stellung wird bei den Segeln mitgedreht; hier in Ruhestellung quer)
-		for (int32 y = 0; y < Mi.YardZ.Num(); ++y)
-		{
-			const FVector C = MastPt(Mi.YardZ[y]);
-			const float Half = Mi.YardHalf[y] * B * (Mi.Height / HMain);
-			Sp.Tube(C + FVector(R * 1.3f, -Half, 0.f), C + FVector(R * 1.3f, 0.f, 0.f), R * 0.28f, R * 0.45f, SparCol, 6);
-			Sp.Tube(C + FVector(R * 1.3f, 0.f, 0.f), C + FVector(R * 1.3f, Half, 0.f), R * 0.45f, R * 0.28f, SparCol, 6);
-		}
-		// Gaffel und Baum
-		if (Mi.bSpanker)
-		{
-			const float Boom = (Mi.bSquare ? 0.30f : 0.42f) * H;
-			Sp.Tube(MastPt(0.12f), MastPt(0.12f) + FVector(-Boom, 0.f, 10.f), R * 0.4f, R * 0.3f, SparCol, 6);
-			const FVector Throat = MastPt(Mi.bSquare ? 0.40f : 0.62f);
-			Sp.Tube(Throat, Throat + FVector(-Boom * 0.75f, 0.f, Boom * 0.38f), R * 0.35f, R * 0.25f, SparCol, 6);
-		}
+		// Rahen, Gaffel und Baum entstehen in BuildSailGeometry, weil sie mit den Segeln gebrasst werden
+		MastList[m].Radius = R;
 	}
 
 	// Bugspriet mit Kluever-Baum
@@ -755,7 +741,8 @@ void UAntilliaShipGenerator::BuildRigging()
 void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 {
 	FBuf Sl;
-	const int32 NU = 8, NV = 6;
+	FBuf Yd; // Rahen, Gaffeln, Baeume (drehen mit)
+	const int32 NU = 10, NV = 8;
 	const float HMain = 3.4f * B;
 	const FLinearColor SailBase = WithRough(P.Paint.Sail, 0.92f);
 	const FLinearColor SailSeam = WithRough(P.Paint.Sail * 0.9f, 0.92f);
@@ -810,8 +797,10 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 				{
 					const float Tu = (float)u / NU * 2.f - 1.f;
 					const float Half = FMath::Lerp(TopHalf, BotHalf, Tv);
-					const float Belly = Fill * 0.2f * Height * (1.f - Tu * Tu * 0.7f) * FMath::Sin(Tv * PI * 0.9f + 0.15f);
-					FVector Lp(Belly, Tu * Half, -Tv * Height);
+					// Bauch: ca. 14 % der Breite tief, oben an der Rah fest, Schothoerner unten fest
+					const float Belly = Fill * 0.14f * (TopHalf + BotHalf) * (1.f - Tu * Tu) * FMath::Sin(Tv * PI * 0.75f);
+					const float Roach = Tv * Tv * Tv * 0.07f * Height * (1.f - Tu * Tu); // Unterliek nach oben geschnitten
+					FVector Lp(Belly, Tu * Half * (1.f - 0.04f * FMath::Sin(Tv * PI)), -Tv * Height + Roach);
 					FVector Lf(10.f + 8.f * FMath::Sin(Tu * 9.f), Tu * TopHalf * 0.92f, -25.f - Tv * 18.f);
 					const FRotator Rot(0.f, CurBrace, 0.f);
 					const FVector Pivot(Mi.X + 0.032f * B * 1.3f, 0.f, TopZ);
@@ -820,6 +809,17 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 				}
 			}
 			Emit(SetG, FurlG, Reveal(y, false));
+
+			// Rah, mitgebrasst
+			{
+				const FRotator YRot(0.f, CurBrace, 0.f);
+				const FVector YPivot(Mi.X, 0.f, TopZ);
+				const float Off = Mi.Radius * 1.3f;
+				const float YHalf = Mi.YardHalf[y] * B * Sc;
+				const float Rr0 = FMath::Max(Mi.Radius * 0.45f, 3.f), Rr1 = FMath::Max(Mi.Radius * 0.25f, 2.f);
+				Yd.Tube(YPivot + YRot.RotateVector(FVector(Off, -YHalf, 0.f)), YPivot + YRot.RotateVector(FVector(Off, 0.f, 0.f)), Rr1, Rr0, SparCol, 6);
+				Yd.Tube(YPivot + YRot.RotateVector(FVector(Off, 0.f, 0.f)), YPivot + YRot.RotateVector(FVector(Off, YHalf, 0.f)), Rr0, Rr1, SparCol, 6);
+			}
 		}
 
 		// Gaffelsegel (Besan / Schonersegel)
@@ -851,6 +851,11 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 				}
 			}
 			Emit(SetG, FurlG, Reveal(0, true));
+
+			// Baum und Gaffel schwenken mit
+			const float Rb = FMath::Max(Mi.Radius * 0.4f, 3.f);
+			Yd.Tube(Pivot + Rot.RotateVector(Tack - Pivot), Pivot + Rot.RotateVector(Clew - Pivot), Rb, Rb * 0.75f, SparCol, 6);
+			Yd.Tube(Pivot + Rot.RotateVector(Throat - Pivot), Pivot + Rot.RotateVector(Peak - Pivot), Rb * 0.9f, Rb * 0.6f, SparCol, 6);
 		}
 	}
 
@@ -893,10 +898,15 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 		CreateMeshSection_LinearColor(SecSails, Sl.V, Sl.T, N, Sl.UV, Sl.C, Tan, false);
 		if (SailMaterial) SetMaterial(SecSails, SailMaterial);
 		SailVertexCount = Sl.V.Num();
+		Yd.Commit(this, SecYards, WoodMaterial);
 	}
 	else
 	{
 		UpdateMeshSection_LinearColor(SecSails, Sl.V, N, Sl.UV, Sl.C, Tan);
+		TArray<FVector> YN;
+		TArray<FProcMeshTangent> YTan;
+		UKismetProceduralMeshLibrary::CalculateTangentsForMesh(Yd.V, Yd.T, Yd.UV, YN, YTan);
+		UpdateMeshSection_LinearColor(SecYards, Yd.V, YN, Yd.UV, Yd.C, YTan);
 	}
 }
 
