@@ -78,8 +78,20 @@ def build_map():
 
     # Wasser: Zone + Ozean
     try:
-        spawn(unreal.WaterZone, label="WaterZone")
+        zone = spawn(unreal.WaterZone, label="WaterZone")
         ocean = spawn(unreal.WaterBodyOcean, label="Ozean")
+        # Ein Ozean fuellt die Wasserzone AUSSERHALB seiner Kuesten-Spline. Ohne Insel
+        # schrumpfen wir die Spline auf eine winzige Schleife weit weg, damit rund um
+        # das Schiff ueberall Wasser ist, und vergroessern die Zone (8 x 8 km).
+        try:
+            spline = ocean.get_water_spline()
+            spline.clear_spline_points(False)
+            for x, y in ((-390000, -390000), (-389000, -390000), (-389000, -389000), (-390000, -389000)):
+                spline.add_spline_point(unreal.Vector(x, y, 0), unreal.SplineCoordinateSpace.WORLD, False)
+            spline.set_closed_loop(True, True)
+            zone.set_editor_property("zone_extent", unreal.Vector2D(800000, 800000))
+        except Exception as e:
+            unreal.log_warning("[Antillia] Ozean-Kueste nicht angepasst: %s" % e)
         log("Ozean gesetzt")
     except Exception as e:
         unreal.log_warning("[Antillia] Ozean konnte nicht automatisch gesetzt werden: %s" % e)
@@ -107,7 +119,7 @@ def build_map():
     fog = spawn(unreal.ExponentialHeightFog, label="Dunst")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
     fc.set_editor_property("fog_density", 0.004)
-    fc.set_editor_property("volumetric_fog", True)
+    fc.set_editor_property("enable_volumetric_fog", True)
 
     sky = spawn(unreal.SkyLight, (0, 0, 1500), label="Himmelslicht")
     skc = sky.get_component_by_class(unreal.SkyLightComponent)
