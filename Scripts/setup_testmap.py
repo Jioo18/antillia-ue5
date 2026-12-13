@@ -13,6 +13,16 @@ PROJECT_DIR = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_di
 DATA_DIR = os.path.join(PROJECT_DIR, "Content", "Data")
 MAP_PATH = "/Game/Maps/Testkarte"
 
+# Schoner-Modell (Scripts/import_ship.py). Masse in Modell-Einheiten des Imports:
+# Rumpf von hull_min bis hull_max entlang der Laengsachse (beim Amadis-Modell Y, Bug bei +Y),
+# Kiel bei keel_z. Ziel: Laenge und Tiefgang des Schoners aus DT_Ships (27 m, 3 m).
+SHIP_FIT = {
+    "mesh": "/Game/Ships/Amadis/SM_Amadis",
+    "hull_min": -100849.0, "hull_max": 79286.0, "keel_z": -15973.0,
+    "length_cm": 2700.0, "draft_cm": 300.0,
+    "yaw": -90,   # dreht Modell-+Y (Bug) nach +X
+}
+
 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -146,10 +156,26 @@ def build_map():
     ship.set_editor_property("ship_table", unreal.load_asset("/Game/Data/DT_Ships"))
     ship.set_editor_property("wood_table", unreal.load_asset("/Game/Data/DT_Woods"))
     ship.set_editor_property("ship_class", "schooner")
-    cube = unreal.load_asset("/Engine/BasicShapes/Cube")
-    ship.get_editor_property("hull_mesh").set_static_mesh(cube)
-    ship.set_editor_property("mesh_offset", unreal.Transform(
-        location=unreal.Vector(0, 0, 50), rotation=unreal.Rotator(0, 0, 0), scale=unreal.Vector(27, 7.5, 3)))
+    hull = unreal.load_asset(SHIP_FIT["mesh"]) if unreal.EditorAssetLibrary.does_asset_exist(SHIP_FIT["mesh"]) else None
+    if hull:
+        # Modell (aus Scripts/import_ship.py) auf Schiffslaenge skalieren, Bug nach +X drehen
+        # und so absenken, dass der Rumpf mit dem Tiefgang aus DT_Ships im Wasser liegt.
+        s = SHIP_FIT["length_cm"] / (SHIP_FIT["hull_max"] - SHIP_FIT["hull_min"])
+        mid = (SHIP_FIT["hull_max"] + SHIP_FIT["hull_min"]) / 2.0
+        waterline = SHIP_FIT["keel_z"] + SHIP_FIT["draft_cm"] / s
+        sign = 1 if SHIP_FIT["yaw"] == -90 else -1
+        ship.get_editor_property("hull_mesh").set_static_mesh(hull)
+        ship.set_editor_property("mesh_offset", unreal.Transform(
+            location=unreal.Vector(-sign * s * mid, 0, -s * waterline),
+            rotation=unreal.Rotator(roll=0, pitch=0, yaw=SHIP_FIT["yaw"]),
+            scale=unreal.Vector(s, s, s)))
+        log("Schiffsmodell %s gesetzt (Massstab %.4f)" % (SHIP_FIT["mesh"], s))
+    else:
+        cube = unreal.load_asset("/Engine/BasicShapes/Cube")
+        ship.get_editor_property("hull_mesh").set_static_mesh(cube)
+        ship.set_editor_property("mesh_offset", unreal.Transform(
+            location=unreal.Vector(0, 0, 50), rotation=unreal.Rotator(0, 0, 0), scale=unreal.Vector(27, 7.5, 3)))
+        log("Kein Schiffsmodell gefunden, Platzhalter-Wuerfel gesetzt")
     ship.set_editor_property("auto_possess_player", unreal.AutoReceiveInput.PLAYER0)
 
     levels.save_current_level()

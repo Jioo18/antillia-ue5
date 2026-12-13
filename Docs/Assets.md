@@ -18,6 +18,7 @@ Die meisten zeigen eingeholte Segel. Für gesetzte Segel bauen wir eigene Segel-
 | Brigg / Fregatte | Swedish turuma archipelago frigate | [Sketchfab](https://sketchfab.com/3d-models/swedish-turuma-archipelago-frigate-e09ec0f607814a5fae2bcc4cf1cc3ed0) | prüfen | offen |
 | Schebecke | Russian chebeque *Minerva* | [Sketchfab, Museovirasto](https://sketchfab.com/3d-models/russian-chebeque-minerva-1b0cc3505e4b47c38a554cfa950df554) | CC BY | geprüft |
 | Schoner | Swedish royal schooner yacht *Amphion* | [Sketchfab, Zoan Oy / Maritime Museum of Finland](https://sketchfab.com/3d-models/swedish-royal-schooner-yacht-amphion-751174e48b764e829410cd323144833c) | CC BY | geprüft |
+| Schoner (eingebaut) | Swedish royal yacht *Amadis* (`/Game/Ships/Amadis/SM_Amadis`) | Sketchfab (Link und Autor eintragen) | **prüfen** | im Spiel als Schoner |
 | Kutter | Baltic cutter (snapp opp type) | [Sketchfab](https://sketchfab.com/3d-models/baltic-cutter-snapp-opp-type-2b4afbe5ce054b2489fc11fc18e156ae) | prüfen | offen |
 | Schaluppe | Swedish Chapman type gun sloop | [Sketchfab](https://sketchfab.com/3d-models/swedish-chapman-type-gun-sloop-001f16707683405cb2340cd7194b7eba) | prüfen | offen |
 | Linienschiff (Referenz) | Three-decker c. 1660 (Rumpf, unbeplankt) | [Sketchfab, Sjöhistoriska museet](https://sketchfab.com/3d-models/three-decker-c-1660-b584d0bf6edd433193f2651b6c71a3c8) | CC BY | nur Rumpf |
