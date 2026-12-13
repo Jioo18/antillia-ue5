@@ -240,7 +240,7 @@ def build_map():
         s2.set_editor_property("ship_design", key)
         s2.set_editor_property("anchored", True)
         s2.set_editor_property("show_debug_hud", False)
-        s2.rerun_construction_scripts()
+        s2.apply_class_stats()  # baut das Schiff mit der Werft (Python kennt rerun_construction_scripts nicht)
         y += 6500.0
     log("%d historische Schiffe aus der Werft gesetzt" % len(SHOWCASE))
 
