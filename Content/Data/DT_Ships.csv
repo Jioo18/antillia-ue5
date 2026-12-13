@@ -1,0 +1,15 @@
+---,DisplayName,Length,Beam,Draft,Guns,Caliber,Crew,Cargo,Hull,Armor,SpeedKn,TurnRate,Rig,Masts,Decks,Price
+cutter,Kutter,20,6.5,2.6,10,4,60,40,600,55,11.5,10,gaff,1,1,3200
+sloop,Bermuda-Schaluppe,23,7,2.8,12,6,75,60,750,60,12,9,gaff,1,1,4200
+schooner,Schoner,27,7.5,3,12,6,80,90,850,62,12.5,8.5,gaff,2,1,5600
+brigantine,Brigantine,29,8,3.2,14,6,100,120,1000,66,11,8,brigantine,2,1,7200
+brig,Brigg,31,9,3.5,18,9,120,140,1300,75,10.5,7.5,square,2,1,9800
+fluyt,Fleute,34,8.5,3.8,10,6,60,380,1400,70,8,6,square,3,1,9200
+xebec,Schebecke,36,8.5,3.3,24,9,200,110,1500,72,12,8,lateen,3,1,15500
+corvette,Korvette (6. Rang),37,10,4,22,9,160,160,1900,90,11,7,square,3,1,16500
+indiaman,Ostindienfahrer,45,12,5,30,12,140,700,2800,110,8.5,5,square,3,2,31000
+frigate,Fregatte (5. Rang),43,11.5,4.6,32,12,220,220,3000,110,11,6.5,square,3,1,33000
+galleon,Galeone,46,12.5,5,40,12,300,600,3800,150,7.5,4.5,galleon,4,2,41000
+fourth,Schwere Fregatte (4. Rang),47,13,5.2,50,18,350,260,4500,140,10,5.5,square,3,2,56000
+third,Linienschiff 3. Rang (74),54,14.5,6,74,24,600,300,7000,170,9,4.5,square,3,2,112000
+first,Linienschiff 1. Rang,62,16,6.8,100,32,850,400,9500,190,8,3.8,square,3,3,195000

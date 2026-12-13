@@ -1,0 +1,51 @@
+---,DisplayName,Lon,Lat,Nation,Produces,Demands,Woods,Shipyard,PirateHaven,FreePort
+portroyal,Port Royal,-76.84,17.94,ENG,"(sugar,rum)","(cloth,wine,iron)","(mahog,cedar,oak,pine)",13,False,False
+montego,Montego Bay,-77.92,18.47,ENG,"(sugar,coffee)","(iron)","(cedar)",3,False,False
+bridgetown,Bridgetown,-59.62,13.1,ENG,"(sugar,rum,cotton)","(iron,cloth)","(oak,pine,fir,cedar)",9,False,False
+stjohns,St. John's,-61.85,17.12,ENG,"(sugar)","(wine,tobacco)","(cedar,pine)",7,False,False
+charlestown,Charlestown,-62.62,17.14,ENG,"(sugar,cotton)","(cloth)","(cedar)",3,False,False
+basseterreK,Basseterre,-62.72,17.3,ENG,"(sugar,tobacco)","(iron,wine)","(cedar,pine)",4,False,False
+plymouth,Plymouth,-62.22,16.7,ENG,"(cotton,sugar)","(cloth)","(cedar)",2,False,False
+roadtown,Road Town,-64.62,18.42,ENG,"(cotton)","(rum,iron)","(cedar)",3,False,False
+belize,Belize,-88.19,17.5,ENG,"(cocoa)","(rum,iron,cloth)","(mahog,cedar)",7,False,False
+havana,Havanna,-82.36,23.14,ESP,"(tobacco,sugar)","(cloth,iron)","(sabicu,mahog,cedar,live,pine)",13,False,False
+matanzas,Matanzas,-81.58,23.05,ESP,"(sugar,tobacco)","(wine)","(cedar)",4,False,False
+trinidadcuba,Trinidad de Cuba,-79.98,21.78,ESP,"(sugar,tobacco)","(cloth,iron)","(mahog,cedar)",5,False,False
+santiago,Santiago de Cuba,-75.83,20,ESP,"(tobacco,coffee)","(wine,iron)","(mahog,cedar)",7,False,False
+baracoa,Baracoa,-74.5,20.35,ESP,"(cocoa)","(cloth)","(cedar)",2,False,False
+santodomingo,Santo Domingo,-69.9,18.47,ESP,"(cocoa,sugar)","(cloth,wine)","(mahog,pine)",7,False,False
+puertoplata,Puerto Plata,-70.69,19.8,ESP,"(tobacco)","(iron)","(mahog)",3,False,False
+sanjuan,San Juan,-66.1,18.47,ESP,"(coffee,sugar)","(iron,cloth)","(mahog,cedar)",9,False,False
+cartagena,Cartagena,-75.55,10.4,ESP,"(silver,cocoa)","(wine,cloth,iron)","(mahog,cedar,pine)",13,False,False
+santamarta,Santa Marta,-74.2,11.24,ESP,"(cocoa,tobacco)","(wine)","(mahog)",4,False,False
+riohacha,Riohacha,-72.9,11.55,ESP,"(silver)","(rum,cloth)","(cedar)",2,False,False
+maracaibo,Maracaibo,-71.6,10.98,ESP,"(cocoa,tobacco)","(iron,wine)","(mahog,cedar)",7,False,False
+puertocabello,Puerto Cabello,-68.01,10.47,ESP,"(cocoa)","(cloth)","(cedar)",4,False,False
+laguaira,La Guaira,-66.93,10.6,ESP,"(cocoa,tobacco)","(cloth,rum)","(cedar)",4,False,False
+cumana,Cumaná,-64.17,10.47,ESP,"(cocoa,tobacco)","(iron)","(cedar)",3,False,False
+pampatar,Pampatar,-63.79,11,ESP,"(silver)","(wine,rum)","(cedar)",3,False,False
+portofspain,Puerto de España,-61.52,10.66,ESP,"(cocoa,tobacco)","(cloth,iron)","(mahog,cedar)",4,False,False
+portobelo,Portobelo,-79.67,9.55,ESP,"(silver)","(wine,cloth,rum)","(mahog)",4,False,False
+trujillo,Trujillo,-85.95,15.92,ESP,"(cocoa,silver)","(cloth,wine)","(mahog,cedar)",4,False,False
+campeche,Campeche,-90.53,19.85,ESP,"(cocoa,cotton)","(iron,wine)","(mahog,cedar)",7,False,False
+veracruz,Veracruz,-96.13,19.2,ESP,"(silver,cocoa)","(wine,iron,cloth)","(mahog,cedar)",9,False,False
+tampico,Tampico,-97.86,22.25,ESP,"(silver,cotton)","(cloth)","(cedar)",3,False,False
+pensacola,Pensacola,-87.2,30.38,ESP,"(cotton)","(rum,wine,iron)","(live,pine)",5,False,False
+staugustine,San Agustín,-81.29,29.9,ESP,"(cotton)","(wine,cloth,rum)","(live,pine,woak)",7,False,False
+fortroyal,Fort-Royal,-61.07,14.6,FRA,"(sugar,coffee)","(iron,cloth)","(oak,mahog,cedar,pine)",13,False,False
+basseterre,Basse-Terre,-61.73,16,FRA,"(coffee,cotton)","(wine)","(cedar,pine)",7,False,False
+capfrancais,Cap-Français,-72.2,19.76,FRA,"(sugar,coffee,cotton)","(wine,cloth,iron)","(mahog,oak,pine)",11,False,False
+petitgoave,Petit-Goâve,-72.86,18.43,FRA,"(sugar,cotton)","(iron,wine)","(mahog,pine)",7,False,False
+leogane,Léogâne,-72.63,18.51,FRA,"(sugar,cocoa)","(cloth)","(mahog)",3,False,False
+castries,Le Carénage,-60.99,14.01,FRA,"(cocoa,coffee)","(iron)","(mahog,cedar)",4,False,False
+grenada,Fort-Royal de Grenade,-61.75,12.05,FRA,"(cocoa,sugar)","(wine,cloth)","(mahog,cedar)",5,False,False
+mobile,Mobile,-88.06,30.45,FRA,"(cotton)","(wine,iron,cloth)","(live,pine,woak)",5,False,False
+willemstad,Willemstad,-68.93,12.1,NED,"(cloth,iron)","(cocoa,tobacco,sugar)","(teak,oak,larch,fir,pine)",13,False,False
+oranjestad,Oranjestad,-62.98,17.48,NED,"(wine,cloth,iron)","(sugar,cotton)","(larch,fir,woak)",7,False,False
+kralendijk,Kralendijk,-68.27,12.15,NED,"(cloth)","(rum)","(larch)",3,False,False
+aruba,Aruba,-70.03,12.52,NED,"(iron)","(sugar,rum)","(fir)",2,False,False
+philipsburg,Philipsburg,-63.05,18.02,NED,"(cloth,wine)","(sugar)","(larch,fir)",4,False,False
+stthomas,Charlotte Amalie,-64.93,18.34,DAN,"(cloth,iron,wine)","(sugar,tobacco,silver)","(oak,fir,larch)",7,False,True
+tortuga,Tortuga,-72.78,20.06,PIR,"(rum)","(iron,wine,cloth)","(pine,cedar,mahog)",7,True,False
+nassau,Nassau,-77.35,25.06,PIR,"(rum,cotton)","(iron,cloth,wine)","(pine,cedar,woak)",7,True,False
+roatan,Roatán,-86.53,16.33,PIR,"(rum,cocoa)","(iron,cloth)","(mahog,cedar)",4,True,False
