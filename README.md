@@ -1,6 +1,6 @@
 # Antillia – War in the Caribbean (Unreal Engine 5)
 
-Segeln, Handeln und Flottengefechte in der Karibik, anno 1715. Umsetzung des Browser-Prototyps in Unreal Engine 5.8 mit C++.
+Segeln, Handeln und Flottengefechte in der Karibik, anno 1715. Umsetzung des Browser-Prototyps in Unreal Engine 5.9 mit C++.
 
 ## Stand: Grundgerüst (Schritt 1)
 
@@ -13,7 +13,7 @@ Segeln, Handeln und Flottengefechte in der Karibik, anno 1715. Umsetzung des Bro
 
 ## Einrichten auf deinem PC
 
-1. **Unreal Engine 5.8** über den Epic Games Launcher installieren.
+1. **Unreal Engine 5.9** über den Epic Games Launcher installieren.
 2. **Visual Studio 2022** (Community reicht) mit dem Workload „Spieleentwicklung mit C++“ installieren.
 3. **Git und Git LFS** installieren, dann das Repo klonen: `git clone https://github.com/Jioo18/antillia-ue5.git`, danach `git lfs install`.
 4. Rechtsklick auf `Antillia.uproject` und **„Generate Visual Studio project files“** wählen.
