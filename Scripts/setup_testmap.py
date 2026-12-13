@@ -222,7 +222,8 @@ def make_materials():
 
 
 # Schiffe, die die Werft im Code nach echten Daten baut (Schaustuecke vor Anker)
-SHOWCASE = ["victory", "santisima", "bucentaure", "constitution", "hermione", "speedy", "queenanne", "pickle"]
+SHOWCASE = ["victory", "santisima", "bucentaure", "constitution", "hermione", "speedy", "queenanne", "pickle",
+            "ocean", "redoutable", "serapis", "bonhomme", "dannebroge"]
 
 
 # Testgefecht: zwei Linien laufen auf Gegenkurs aneinander vorbei und feuern selbststaendig.
