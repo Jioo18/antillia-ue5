@@ -20,19 +20,26 @@ def log(m):
     unreal.log("[Antillia] " + m)
 
 
+# Teile, deren Name eines dieser Woerter enthaelt, weglassen (z.B. eine mitgelieferte Meeresflaeche)
+EXCLUDE = [w for w in os.environ.get("ANTILLIA_SHIP_EXCLUDE", "ocean,water").lower().split(",") if w]
+# "1": nicht neu importieren, nur die schon importierten Teile neu zusammenfuehren
+SKIP_IMPORT = os.environ.get("ANTILLIA_SHIP_SKIP_IMPORT", "") == "1"
+
 # 1. Import
-task = unreal.AssetImportTask()
-task.set_editor_property("filename", SOURCE)
-task.set_editor_property("destination_path", RAW)
-task.set_editor_property("automated", True)
-task.set_editor_property("replace_existing", True)
-task.set_editor_property("save", True)
-unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+if not SKIP_IMPORT:
+    task = unreal.AssetImportTask()
+    task.set_editor_property("filename", SOURCE)
+    task.set_editor_property("destination_path", RAW)
+    task.set_editor_property("automated", True)
+    task.set_editor_property("replace_existing", True)
+    task.set_editor_property("save", True)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
 
 reg = unreal.AssetRegistryHelpers.get_asset_registry()
 meshes = [unreal.load_asset(str(a.package_name)) for a in reg.get_assets_by_path(RAW, recursive=True)
-          if str(a.asset_class_path.asset_name) == "StaticMesh"]
-log("%s: %d Teil-Meshes importiert" % (NAME, len(meshes)))
+          if str(a.asset_class_path.asset_name) == "StaticMesh"
+          and not any(w in str(a.asset_name).lower() for w in EXCLUDE)]
+log("%s: %d Teil-Meshes (ohne %s)" % (NAME, len(meshes), EXCLUDE))
 
 # 2. Alle Teile in eine leere Karte setzen und zu einem Mesh verschmelzen
 levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)

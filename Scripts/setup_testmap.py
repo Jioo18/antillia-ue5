@@ -23,6 +23,32 @@ SHIP_FIT = {
     "yaw": -90,   # dreht Modell-+Y (Bug) nach +X
 }
 
+# Weitere freie Modelle (CC BY 4.0, siehe Docs/Assets.md), vor Anker neben den Werft-Schiffen.
+# Gleiche Felder wie SHIP_FIT; yaw 0 = Bug liegt im Modell schon bei +X.
+# Masse: Soleil Royal Breite ~15 m; Bounty 27,7 m an Deck, 7,3 m breit, ~3,4 m Tiefgang;
+# Baltic Cutter (Snapp Opp) laut Museovirasto ~20 m Wasserlinie, ~6 m breit.
+IMPORTED = [
+    dict(label="Soleil Royal", mesh="/Game/Ships/SoleilRoyal/SM_SoleilRoyal", ship_class="first", nation="FRA",
+         hull_min=-7190.0, hull_max=7041.0, keel_z=-1246.0, length_cm=5750.0, draft_cm=550.0, yaw=0),
+    dict(label="Bounty", mesh="/Game/Ships/Bounty/SM_Bounty", ship_class="corvette", nation="ENG",
+         hull_min=-1511.0, hull_max=1396.0, keel_z=-350.0, length_cm=2800.0, draft_cm=340.0, yaw=0),
+    dict(label="Baltic Cutter", mesh="/Game/Ships/BalticCutter/SM_BalticCutter", ship_class="cutter", nation="SWE",
+         hull_min=-1073.0, hull_max=867.0, keel_z=-243.0, length_cm=2000.0, draft_cm=200.0, yaw=-90),
+]
+
+
+def fit_transform(fit):
+    """MeshOffset: Modell auf Laenge skalieren, Bug nach +X drehen, Wasserlinie auf 0."""
+    s = fit["length_cm"] / (fit["hull_max"] - fit["hull_min"])
+    mid = (fit["hull_max"] + fit["hull_min"]) / 2.0
+    waterline = fit["keel_z"] + fit["draft_cm"] / s
+    # Mitte des Rumpfs (in Modell-Laengsachse) nach dem Drehen auf X
+    x = {0: s * mid, 180: -s * mid, -90: s * mid, 90: -s * mid}[fit["yaw"]]
+    return s, unreal.Transform(
+        location=unreal.Vector(-x, 0, -s * waterline),
+        rotation=unreal.Rotator(roll=0, pitch=0, yaw=fit["yaw"]),
+        scale=unreal.Vector(s, s, s))
+
 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
@@ -78,8 +104,11 @@ MEL = unreal.MaterialEditingLibrary
 def make_material(name, sail=False):
     path = "/Game/Materials/" + name
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        unreal.EditorAssetLibrary.delete_asset(path)
-    mat = asset_tools.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+        # Vorhandenes Material leeren und neu verdrahten (Loeschen scheitert, solange die Karte es nutzt)
+        mat = unreal.load_asset(path)
+        MEL.delete_all_material_expressions(mat)
+    else:
+        mat = asset_tools.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("two_sided", True)
     vc = MEL.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -600, 0)
     if sail:
@@ -210,15 +239,9 @@ def build_map():
     if hull:
         # Modell (aus Scripts/import_ship.py) auf Schiffslaenge skalieren, Bug nach +X drehen
         # und so absenken, dass der Rumpf mit dem Tiefgang aus DT_Ships im Wasser liegt.
-        s = SHIP_FIT["length_cm"] / (SHIP_FIT["hull_max"] - SHIP_FIT["hull_min"])
-        mid = (SHIP_FIT["hull_max"] + SHIP_FIT["hull_min"]) / 2.0
-        waterline = SHIP_FIT["keel_z"] + SHIP_FIT["draft_cm"] / s
-        sign = 1 if SHIP_FIT["yaw"] == -90 else -1
+        s, xf = fit_transform(SHIP_FIT)
         ship.get_editor_property("hull_mesh").set_static_mesh(hull)
-        ship.set_editor_property("mesh_offset", unreal.Transform(
-            location=unreal.Vector(-sign * s * mid, 0, -s * waterline),
-            rotation=unreal.Rotator(roll=0, pitch=0, yaw=SHIP_FIT["yaw"]),
-            scale=unreal.Vector(s, s, s)))
+        ship.set_editor_property("mesh_offset", xf)
         log("Schiffsmodell %s gesetzt (Massstab %.4f)" % (SHIP_FIT["mesh"], s))
     else:
         cube = unreal.load_asset("/Engine/BasicShapes/Cube")
@@ -241,8 +264,34 @@ def build_map():
         s2.set_editor_property("anchored", True)
         s2.set_editor_property("show_debug_hud", False)
         s2.apply_class_stats()  # baut das Schiff mit der Werft (Python kennt rerun_construction_scripts nicht)
+        if key == SHOWCASE[0]:
+            gen = s2.get_editor_property("generator")
+            log("Werft-Materialien: %s / %s" % (
+                gen.get_editor_property("wood_material"), gen.get_editor_property("sail_material")))
         y += 6500.0
     log("%d historische Schiffe aus der Werft gesetzt" % len(SHOWCASE))
+
+    # Freie Modelle in einer zweiten Reihe
+    y = 9000.0
+    for fit in IMPORTED:
+        if not unreal.EditorAssetLibrary.does_asset_exist(fit["mesh"]):
+            unreal.log_warning("[Antillia] Modell fehlt: " + fit["mesh"])
+            continue
+        s3 = spawn(unreal.AntilliaShip, (-7000.0, y, 0), (0, 0, 0), fit["label"])
+        s3.set_editor_property("auto_possess_player", unreal.AutoReceiveInput.DISABLED)
+        s3.set_editor_property("ship_table", unreal.load_asset("/Game/Data/DT_Ships"))
+        s3.set_editor_property("wood_table", unreal.load_asset("/Game/Data/DT_Woods"))
+        s3.set_editor_property("ship_class", fit["ship_class"])
+        s3.set_editor_property("nation", fit["nation"])
+        s3.set_editor_property("ship_name", unreal.Text(fit["label"]))
+        s3.set_editor_property("anchored", True)
+        s3.set_editor_property("show_debug_hud", False)
+        s, xf = fit_transform(fit)
+        s3.get_editor_property("hull_mesh").set_static_mesh(unreal.load_asset(fit["mesh"]))
+        s3.set_editor_property("mesh_offset", xf)
+        s3.apply_class_stats()
+        log("Modell %s gesetzt (Massstab %.3f)" % (fit["label"], s))
+        y += 7000.0
 
     levels.save_current_level()
     log("Testkarte gespeichert: " + MAP_PATH)
