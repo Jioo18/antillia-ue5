@@ -2,6 +2,8 @@
 #include "AntilliaWindSubsystem.h"
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaShipGenerator.h"
+#include "AntilliaShipDamage.h"
+#include "AntilliaGunnery.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/Texture2D.h"
 #include "Components/BoxComponent.h"
@@ -40,6 +42,9 @@ AAntilliaShip::AAntilliaShip()
 	Generator = CreateDefaultSubobject<UAntilliaShipGenerator>(TEXT("Generator"));
 	Generator->SetupAttachment(MotionRoot);
 
+	Damage = CreateDefaultSubobject<UAntilliaShipDamage>(TEXT("Damage"));
+	Gunnery = CreateDefaultSubobject<UAntilliaGunnery>(TEXT("Gunnery"));
+
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(Collision);
 	CameraBoom->TargetArmLength = 6000.f;
@@ -67,6 +72,35 @@ void AAntilliaShip::BeginPlay()
 	Super::BeginPlay();
 	ApplyClassStats();
 	HullPoints = MaxHull;
+	SetupCombat();
+}
+
+void AAntilliaShip::SetupCombat()
+{
+	const int32 Muzzles = Generator && Generator->IsVisible() ? Generator->GetGunMuzzles(1).Num() : 0;
+	const int32 PerSide = Muzzles > 0 ? Muzzles : FMath::Max(GunCount / 2, 1);
+	Damage->Setup(MaxHull, ArmorValue, CrewSize, PerSide, HullLengthM, HullBeamM, HullDraftM, GetDeckHeightCm(), Generator && Generator->IsVisible() ? Generator.Get() : nullptr);
+	Gunnery->Setup(this, GunCaliber, PerSide);
+	Gunnery->bAutoFire = bAutoFire;
+}
+
+float AAntilliaShip::GetDeckHeightCm() const
+{
+	if (Generator && Generator->IsVisible() && Generator->GetDeckHeight() > 0.f) return Generator->GetDeckHeight();
+	return HullDraftM * 100.f * 0.8f;
+}
+
+float AAntilliaShip::GetRigTopCm() const
+{
+	float Top = 0.f;
+	if (Generator && Generator->IsVisible())
+	{
+		for (int32 i = 0; i < Generator->GetMastCount(); ++i)
+		{
+			Top = FMath::Max(Top, Generator->GetMastBase(i).Z + Generator->GetMastHeight(i) * Generator->GetMastStanding(i));
+		}
+	}
+	return Top > 0.f ? Top : GetDeckHeightCm() + HullLengthM * 90.f;
 }
 
 namespace
@@ -118,6 +152,13 @@ void AAntilliaShip::ApplyClassStats()
 	const float DraftM = C->Draft * LengthM / FMath::Max(C->Length, 1.f);
 	const int32 Guns = (Design && Design->Guns > 0) ? Design->Guns : C->Guns;
 	const float SizeFactor = LengthM / FMath::Max(C->Length, 1.f);
+	HullLengthM = LengthM;
+	HullBeamM = BeamM;
+	HullDraftM = DraftM;
+	GunCount = Guns;
+	// Kaliber: Hauptbatterie. Schwere Fregatten und Linienschiffe der Entwuerfe richten sich nach der Klasse.
+	GunCaliber = C->Caliber;
+	CrewSize = (Design && Design->Crew > 0) ? Design->Crew : C->Crew;
 
 	// Gleiche Formeln wie im Browser-Prototyp: Spanten tragen mehr zur Struktur bei, Beplankung mehr zur Panzerung.
 	MaxHull = C->Hull * SizeFactor * SizeFactor * (F->HullMul * 0.6f + P->HullMul * 0.4f);
@@ -232,6 +273,29 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 		Sails = Sails == ESailSetting::Full ? ESailSetting::Battle : ESailSetting::Furled;
 	}
 
+	// Gefecht: Q Backbord-, E Steuerbord-Breitseite; Munition Z/X/C/V
+	if (Gunnery)
+	{
+		auto FireSide = [this](int32 Side)
+		{
+			// Auf den naechsten Gegner querab richten, sonst flach auf ca. 300 m
+			const AAntilliaShip* Target = Gunnery->FindTarget(Side, 150000.f);
+			FVector Aim = FVector::ZeroVector;
+			if (Target)
+			{
+				Aim = Target->GetActorLocation();
+				Aim.Z += Gunnery->Ammo == EAmmoType::Chain ? Target->GetDeckHeightCm() + 900.f : Target->GetDeckHeightCm() * 0.4f;
+			}
+			Gunnery->FireBroadside(Side, Aim, Target != nullptr);
+		};
+		if (PC->WasInputKeyJustPressed(EKeys::Q)) FireSide(-1);
+		if (PC->WasInputKeyJustPressed(EKeys::E)) FireSide(1);
+		if (PC->WasInputKeyJustPressed(EKeys::Z)) Gunnery->SetAmmo(EAmmoType::Round);
+		if (PC->WasInputKeyJustPressed(EKeys::X)) Gunnery->SetAmmo(EAmmoType::Chain);
+		if (PC->WasInputKeyJustPressed(EKeys::C)) Gunnery->SetAmmo(EAmmoType::Grape);
+		if (PC->WasInputKeyJustPressed(EKeys::V)) Gunnery->SetAmmo(EAmmoType::Double);
+	}
+
 	// Zeitraffer 1/2/3
 	if (PC->WasInputKeyJustPressed(EKeys::One))   SetTimeScale(1.f);
 	if (PC->WasInputKeyJustPressed(EKeys::Two))   SetTimeScale(4.f);
@@ -269,14 +333,18 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	// --- Fahrt ---
 	const float SailFactor = Sails == ESailSetting::Full ? 1.f : (Sails == ESailSetting::Battle ? 0.65f : 0.f);
 	const float WindFactor = FMath::Clamp(WindKn / 14.f, 0.25f, 1.35f);
-	const float HullFactor = 0.6f + 0.4f * HullPoints / FMath::Max(MaxHull, 1.f);
-	const float TargetKn = bAnchored ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * HullFactor;
+	const float DamageFactor = Damage ? Damage->GetSpeedFactor() : 1.f;
+	// Gestrichene Flagge: beidrehen; sinkend: keine Fahrt mehr
+	const bool bOutOfAction = Damage && Damage->IsOutOfAction();
+	const float TargetKn = (bAnchored || bOutOfAction) ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * DamageFactor;
+	if (Damage) HullPoints = MaxHull * Damage->GetHullFraction();
 	// Grosse Schiffe beschleunigen traeger
 	const float Accel = TargetKn > SpeedKnots ? 0.35f : 0.5f;
 	SpeedKnots = FMath::FInterpTo(SpeedKnots, TargetKn, Dt, Accel);
 
 	// --- Ruder und Drehung ---
-	Rudder = FMath::FInterpTo(Rudder, RudderInput, Dt, 2.5f);
+	const float RudderHealth = Damage ? FMath::Max(Damage->Rudder, 0.15f) : 1.f;
+	Rudder = FMath::FInterpTo(Rudder, (bOutOfAction ? 0.f : RudderInput) * RudderHealth, Dt, 2.5f);
 	const float Steerage = FMath::Clamp(SpeedKnots / 4.f, 0.15f, 1.f); // ohne Fahrt kaum Ruderwirkung
 	YawRate = FMath::FInterpTo(YawRate, Rudder * TurnRateDeg * Steerage, Dt, 1.5f);
 
@@ -307,7 +375,17 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	const float Bob = (FMath::Sin(SwellTime * 0.9f) * 22.f + FMath::Sin(SwellTime * 1.7f + 1.f) * 9.f) * S;
 	const float PitchWave = (FMath::Sin(SwellTime * 0.8f + 0.6f) * 1.6f + FMath::Sin(SwellTime * 1.9f) * 0.5f) * S;
 	const float RollWave = (FMath::Sin(SwellTime * 0.65f + 2.f) * 2.2f + FMath::Sin(SwellTime * 1.4f) * 0.7f) * S;
-	MotionRoot->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Bob), FRotator(PitchWave, 0.f, Heel + RollWave));
+	// Wasser im Schiff: tiefer liegen, Schlagseite, Trimm; beim Untergang Kentern oder ueber den Bug wegsacken
+	float SinkZ = 0.f, ListDeg = 0.f, TrimDeg = 0.f, Calm = 1.f;
+	if (Damage)
+	{
+		SinkZ = Damage->GetSinkOffset();
+		ListDeg = Damage->GetListDeg();
+		TrimDeg = Damage->GetTrimDeg();
+		Calm = 1.f - 0.7f * Damage->GetSinkProgress(); // ein volles Wrack rollt traeger
+		if (Damage->GetSinkProgress() > 0.4f) Collision->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	MotionRoot->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Bob * Calm + SinkZ), FRotator(PitchWave * Calm - TrimDeg, 0.f, Heel + RollWave * Calm + ListDeg));
 
 	// Segel: Rahen brassen, Fuellung nach Kurs zum Wind
 	if (Generator && Generator->IsVisible())
@@ -335,5 +413,7 @@ void AAntilliaShip::DrawDebugHud() const
 		Wind ? FMath::Fmod(Wind->GetWindFromDeg() + 360.f, 360.f) : 0.f, Rudder * 100.f, *Time, TimeScaleCache);
 	GEngine->AddOnScreenDebugMessage(1, 0.f, FColor(235, 220, 170), Line);
 	GEngine->AddOnScreenDebugMessage(2, 0.f, FColor(180, 200, 210),
-		TEXT("A/D Ruder  |  W/S Segel  |  1/2/3 Zeitraffer  |  rechte Maustaste: Kamera  |  Mausrad: Zoom"));
+		TEXT("A/D Ruder  |  W/S Segel  |  Q/E Breitseite Bb/Stb  |  Z Rund, X Ketten, C Kartaetschen, V Doppel  |  1/2/3 Zeitraffer  |  rechte Maustaste: Kamera"));
+	if (Damage) GEngine->AddOnScreenDebugMessage(3, 0.f, FColor(230, 170, 150), Damage->GetStatusText());
+	if (Gunnery) GEngine->AddOnScreenDebugMessage(4, 0.f, FColor(200, 210, 170), Gunnery->GetStatusText());
 }

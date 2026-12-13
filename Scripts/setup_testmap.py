@@ -225,6 +225,22 @@ def make_materials():
 SHOWCASE = ["victory", "santisima", "bucentaure", "constitution", "hermione", "speedy", "queenanne", "pickle"]
 
 
+# Testgefecht: zwei Linien laufen auf Gegenkurs aneinander vorbei und feuern selbststaendig.
+# (Team 1 britisch, Team 2 franzoesisch-spanisch; Abstand der Linien ca. 350 m, eine Kabellaenge zwischen den Schiffen)
+BATTLE_Y = 130000.0
+BATTLE = [
+    # (Entwurf, Team, x, y-Versatz, Kurs)
+    ("victory", 1, -60000.0, 0.0, 0.0),
+    ("temeraire", 1, -78000.0, 0.0, 0.0),
+    ("bellerophon", 1, -96000.0, 0.0, 0.0),
+    ("pallas", 1, -70000.0, -14000.0, 0.0),
+    ("bucentaure", 2, 60000.0, 35000.0, 180.0),
+    ("santisima", 2, 78000.0, 35000.0, 180.0),
+    ("redoutable", 2, 96000.0, 35000.0, 180.0),
+    ("hermione", 2, 70000.0, 49000.0, 180.0),
+]
+
+
 # ---------- 2. Karte ----------
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0), label=None):
     a = actors.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(*rot))
@@ -368,6 +384,21 @@ def build_map():
         s3.apply_class_stats()
         log("Modell %s gesetzt (Massstab %.3f)" % (fit["label"], s))
         y += 7000.0
+
+    # Testgefecht
+    for key, team, x, dy, yaw in BATTLE:
+        b = spawn(unreal.AntilliaShip, (x, BATTLE_Y + dy, 0), (0, yaw, 0), "Gefecht_" + key)
+        b.set_editor_property("auto_possess_player", unreal.AutoReceiveInput.DISABLED)
+        b.set_editor_property("ship_table", unreal.load_asset("/Game/Data/DT_Ships"))
+        b.set_editor_property("wood_table", unreal.load_asset("/Game/Data/DT_Woods"))
+        b.set_editor_property("design_table", designs)
+        b.set_editor_property("ship_design", key)
+        b.set_editor_property("team", team)
+        b.set_editor_property("auto_fire", True)
+        b.set_editor_property("show_debug_hud", False)
+        b.apply_class_stats()
+    cam = spawn(unreal.CameraActor, (0.0, BATTLE_Y - 30000.0, 6000.0), (-10, 70, 0), "Gefechtskamera")
+    log("Testgefecht gesetzt (%d Schiffe, Kamera 'Gefechtskamera')" % len(BATTLE))
 
     levels.save_current_level()
     log("Testkarte gespeichert: " + MAP_PATH)

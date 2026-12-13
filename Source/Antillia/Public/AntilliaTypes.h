@@ -17,6 +17,16 @@ enum class ESailSetting : uint8
 	Full      UMETA(DisplayName = "Volle Segel")
 };
 
+/** Munitionsarten */
+UENUM(BlueprintType)
+enum class EAmmoType : uint8
+{
+	Round   UMETA(DisplayName = "Rundkugel"),
+	Chain   UMETA(DisplayName = "Kettenkugel"),
+	Grape   UMETA(DisplayName = "Kartaetsche"),
+	Double  UMETA(DisplayName = "Doppelkugel")
+};
+
 UENUM(BlueprintType)
 enum class ECareer : uint8
 {

@@ -17,6 +17,8 @@ class USpringArmComponent;
 class UCameraComponent;
 class UDataTable;
 class UAntilliaShipGenerator;
+class UAntilliaShipDamage;
+class UAntilliaGunnery;
 
 UCLASS()
 class ANTILLIA_API AAntilliaShip : public APawn
@@ -38,6 +40,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UStaticMeshComponent> HullMesh;
 	/** Schiffswerft im Code: baut das Schiff aus seinen echten Massen, wenn kein Modell gesetzt ist */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UAntilliaShipGenerator> Generator;
+	/** Schadensmodell: Rumpf, Lecks, Masten, Crew, Moral, Feuer, Sinken */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UAntilliaShipDamage> Damage;
+	/** Batterien: Laden, Munition, Breitseiten */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UAntilliaGunnery> Gunnery;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UCameraComponent> Camera;
 
@@ -60,6 +66,11 @@ public:
 
 	/** Modell ist in Zentimetern und zeigt mit dem Bug nach +X. Sonst hier korrigieren. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FTransform MeshOffset;
+
+	/** Seite im Gefecht: gleiche Zahl = verbuendet */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") int32 Team = 0;
+	/** KI-Schiff: feuert selbststaendig, wenn ein Gegner querab liegt */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") bool bAutoFire = false;
 
 	// --- Zustand ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Fahrt") ESailSetting Sails = ESailSetting::Battle;
@@ -90,6 +101,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Antillia|Fahrt") FText GetPointOfSailName() const;
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Fahrt") void ApplyClassStats();
 
+	/** Laenge, Breite, Tiefgang (cm) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schiff") FVector GetHullSizeCm() const { return FVector(HullLengthM, HullBeamM, HullDraftM) * 100.f; }
+	/** Hoehe des Oberdecks ueber der Wasserlinie (cm) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schiff") float GetDeckHeightCm() const;
+	/** Hoehe der hoechsten Masttoppen ueber der Wasserlinie (cm) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schiff") float GetRigTopCm() const;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") float GunCaliber = 12.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") int32 GunCount = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") int32 CrewSize = 100;
+
 private:
 	float RelativeWindDeg() const;
 	/** Tastatur und Maus direkt abfragen, damit keine Input-Assets noetig sind */
@@ -97,6 +119,9 @@ private:
 	void SetTimeScale(float Scale);
 	void DrawDebugHud() const;
 
+	void SetupCombat();
+
+	float HullLengthM = 27.f, HullBeamM = 7.5f, HullDraftM = 3.f;
 	float RudderInput = 0.f;
 	float TimeScaleCache = 1.f;
 	float SwellTime = 0.f;

@@ -3,6 +3,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
+#include "AntilliaWreckage.h"
 #include "Engine/World.h"
 
 namespace
@@ -186,6 +187,7 @@ void UAntilliaShipGenerator::BuildShip(const FShipBuildParams& InParams)
 	DeckZ = P.GunDecks == 0 ? 90.f + 2.4f * P.Length : 180.f + 210.f * P.GunDecks;
 
 	ClearAllMeshSections();
+	MastList.Reset();
 	MuzzlesPort.Reset();
 	MuzzlesStarboard.Reset();
 
@@ -260,11 +262,12 @@ void UAntilliaShipGenerator::BuildFlags(bool bCreate)
 		const FMastInfo& Mi = MastList[MainIdx];
 		const FVector Top(Mi.X, 0.f, DeckZ - 40.f + Mi.Height + 30.f);
 		const float Wp = FMath::Clamp(0.5f * L, 600.f, 3000.f);
-		MakeCloth(Pn, Top + FVector(0, 0, 40.f), Wp, 60.f, 0.05f);
+		if (Mi.BrokenAt > 1.f) MakeCloth(Pn, Top + FVector(0, 0, 40.f), Wp, 60.f, 0.05f);
 	}
 
 	auto Push = [this, bCreate](FBuf& Bf, int32 Section, UMaterialInterface* Mat)
 	{
+		if (Bf.V.Num() == 0) { ClearMeshSection(Section); return; }
 		TArray<FVector> N;
 		TArray<FProcMeshTangent> Tan;
 		UKismetProceduralMeshLibrary::CalculateTangentsForMesh(Bf.V, Bf.T, Bf.UV, N, Tan);
@@ -654,6 +657,9 @@ void UAntilliaShipGenerator::BuildStern()
 void UAntilliaShipGenerator::BuildSpars()
 {
 	FBuf Sp;
+	// Bruchstellen der Masten behalten (BreakMast baut neu auf)
+	TArray<float> Broken;
+	for (const FMastInfo& Old : MastList) Broken.Add(Old.BrokenAt);
 	MastList.Reset();
 
 	const bool bSquareRig = P.Rig == TEXT("square") || P.Rig == TEXT("galleon");
@@ -689,6 +695,7 @@ void UAntilliaShipGenerator::BuildSpars()
 		}
 		MastList.Add(Mi);
 	}
+	for (int32 i = 0; i < MastList.Num() && i < Broken.Num(); ++i) MastList[i].BrokenAt = Broken[i];
 
 	const float Rail = DeckZ;
 	for (int32 m = 0; m < MastList.Num(); ++m)
@@ -699,22 +706,30 @@ void UAntilliaShipGenerator::BuildSpars()
 		const float R = 0.032f * B * (Mi.Height / HMain + 0.25f) / 1.25f;
 		const float Rake = (m == MastList.Num() - 1 && MastList.Num() > 1) ? -0.025f : -0.012f; // Masten leicht nach achtern geneigt
 		auto MastPt = [&](float Frac) { return FVector(Mi.X + Rake * Frac * H, 0.f, Base + Frac * H); };
+		const float Brk = Mi.BrokenAt;
+		// Mastabschnitt nur bis zur Bruchstelle
+		auto Seg = [&](float A0, float A1, float R0, float R1, int32 Sides)
+		{
+			if (A0 >= Brk) return;
+			const float E = FMath::Min(A1, Brk);
+			Sp.Tube(MastPt(A0), MastPt(E), R0, FMath::Lerp(R0, R1, (E - A0) / (A1 - A0)), SparCol, Sides);
+		};
 
 		if (Mi.bSquare || P.Masts >= 3 || P.Rig == TEXT("square"))
 		{
-			Sp.Tube(MastPt(0.f), MastPt(0.43f), R, R * 0.85f, SparCol, 10);
-			Sp.Tube(MastPt(0.37f), MastPt(0.73f), R * 0.62f, R * 0.5f, SparCol, 8);
-			Sp.Tube(MastPt(0.69f), MastPt(1.f), R * 0.36f, R * 0.22f, SparCol, 6);
+			Seg(0.f, 0.43f, R, R * 0.85f, 10);
+			Seg(0.37f, 0.73f, R * 0.62f, R * 0.5f, 8);
+			Seg(0.69f, 1.f, R * 0.36f, R * 0.22f, 6);
 			// Mars (Plattform) und Saling
-			Sp.Box(MastPt(0.40f), FVector(0.11f * B * H / HMain + 20.f, 0.15f * B * H / HMain + 25.f, 6.f), FQuat::Identity, SparCol);
-			Sp.Box(MastPt(0.71f), FVector(0.05f * B, 0.08f * B * H / HMain + 15.f, 4.f), FQuat::Identity, SparCol);
+			if (Brk > 0.41f) Sp.Box(MastPt(0.40f), FVector(0.11f * B * H / HMain + 20.f, 0.15f * B * H / HMain + 25.f, 6.f), FQuat::Identity, SparCol);
+			if (Brk > 0.72f) Sp.Box(MastPt(0.71f), FVector(0.05f * B, 0.08f * B * H / HMain + 15.f, 4.f), FQuat::Identity, SparCol);
 		}
 		else
 		{
 			// Schonermast: Untermast + Stenge
-			Sp.Tube(MastPt(0.f), MastPt(0.72f), R, R * 0.8f, SparCol, 10);
-			Sp.Tube(MastPt(0.66f), MastPt(1.f), R * 0.5f, R * 0.25f, SparCol, 6);
-			Sp.Box(MastPt(0.70f), FVector(R * 2.f, R * 3.f, 5.f), FQuat::Identity, SparCol);
+			Seg(0.f, 0.72f, R, R * 0.8f, 10);
+			Seg(0.66f, 1.f, R * 0.5f, R * 0.25f, 6);
+			if (Brk > 0.71f) Sp.Box(MastPt(0.70f), FVector(R * 2.f, R * 3.f, 5.f), FQuat::Identity, SparCol);
 		}
 
 		// Rahen, Gaffel und Baum entstehen in BuildSailGeometry, weil sie mit den Segeln gebrasst werden
@@ -757,6 +772,7 @@ void UAntilliaShipGenerator::BuildRigging()
 		auto MastPt = [&](float Frac) { return FVector(Mi.X, 0.f, Base + Frac * H); };
 		const float TopFrac = (Mi.bSquare || P.Masts >= 3) ? 0.40f : 0.66f;
 		const int32 NShrouds = FMath::Clamp(FMath::RoundToInt(B / 200.f), 3, 8);
+		const float Brk = Mi.BrokenAt;
 
 		for (float Side : { 1.f, -1.f })
 		{
@@ -768,7 +784,7 @@ void UAntilliaShipGenerator::BuildRigging()
 			Rg.Box(FVector(Mi.X - 0.02f * L, ChanY - Side * 20.f, Rail - 35.f), FVector(0.045f * L + 30.f, 25.f, 5.f), FQuat::Identity, ChanCol);
 
 			TArray<FVector> Lower, Upper;
-			for (int32 s = 0; s < NShrouds; ++s)
+			for (int32 s = 0; s < NShrouds && TopFrac < Brk; ++s)
 			{
 				const float Xo = Mi.X + 30.f - s * (0.09f * L / NShrouds);
 				const FVector A(Xo, ChanY, Rail - 30.f);
@@ -778,7 +794,7 @@ void UAntilliaShipGenerator::BuildRigging()
 			}
 			// Webeleinen (Sprossen)
 			const int32 NRat = FMath::Clamp(FMath::RoundToInt((TopFrac * H) / 55.f), 4, 40);
-			for (int32 r = 1; r < NRat; ++r)
+			for (int32 r = 1; r < NRat && Lower.Num() == NShrouds; ++r)
 			{
 				const float T = (float)r / NRat;
 				for (int32 s = 0; s < NShrouds - 1; ++s)
@@ -787,7 +803,7 @@ void UAntilliaShipGenerator::BuildRigging()
 				}
 			}
 			// Stengewanten
-			if (Mi.bSquare || P.Masts >= 3)
+			if ((Mi.bSquare || P.Masts >= 3) && Brk > 0.70f)
 			{
 				const float TopHalfW = 0.15f * B * H / (3.4f * B) + 25.f;
 				for (int32 s = 0; s < 3; ++s)
@@ -796,25 +812,25 @@ void UAntilliaShipGenerator::BuildRigging()
 				}
 			}
 			// Pardunen nach achtern
-			Rg.Tube(FVector(Mi.X - 0.07f * L, ChanY, Rail - 30.f), MastPt(0.70f), Rr * 0.8f, Rr * 0.8f, RopeCol, 4);
-			Rg.Tube(FVector(Mi.X - 0.09f * L, ChanY, Rail - 30.f), MastPt(0.95f), Rr * 0.7f, Rr * 0.7f, RopeCol, 4);
+			if (Brk > 0.70f) Rg.Tube(FVector(Mi.X - 0.07f * L, ChanY, Rail - 30.f), MastPt(0.70f), Rr * 0.8f, Rr * 0.8f, RopeCol, 4);
+			if (Brk > 0.95f) Rg.Tube(FVector(Mi.X - 0.09f * L, ChanY, Rail - 30.f), MastPt(0.95f), Rr * 0.7f, Rr * 0.7f, RopeCol, 4);
 		}
 
 		// Stage nach vorn
 		const FVector Top = MastPt(TopFrac), TopMast = MastPt(0.70f), Head = MastPt(0.96f);
 		if (m == 0)
 		{
-			Rg.Tube(Top, BowspritRoot + (BowspritTip - BowspritRoot) * 0.35f, Rr * 1.6f, Rr * 1.6f, RopeCol, 5);
-			Rg.Tube(TopMast, BowspritRoot + (BowspritTip - BowspritRoot) * 0.7f, Rr, Rr, RopeCol, 4);
-			Rg.Tube(Head, BowspritTip, Rr * 0.8f, Rr * 0.8f, RopeCol, 4);
+			if (Brk > TopFrac) Rg.Tube(Top, BowspritRoot + (BowspritTip - BowspritRoot) * 0.35f, Rr * 1.6f, Rr * 1.6f, RopeCol, 5);
+			if (Brk > 0.70f) Rg.Tube(TopMast, BowspritRoot + (BowspritTip - BowspritRoot) * 0.7f, Rr, Rr, RopeCol, 4);
+			if (Brk > 0.96f) Rg.Tube(Head, BowspritTip, Rr * 0.8f, Rr * 0.8f, RopeCol, 4);
 		}
 		else
 		{
 			const FMastInfo& Fwd = MastList[m - 1];
 			const float FBase = DeckZ - 40.f;
-			Rg.Tube(Top, FVector(Fwd.X, 0.f, FBase + 0.12f * Fwd.Height), Rr * 1.4f, Rr * 1.4f, RopeCol, 5);
-			Rg.Tube(TopMast, FVector(Fwd.X, 0.f, FBase + 0.40f * Fwd.Height), Rr, Rr, RopeCol, 4);
-			Rg.Tube(Head, FVector(Fwd.X, 0.f, FBase + 0.70f * Fwd.Height), Rr * 0.8f, Rr * 0.8f, RopeCol, 4);
+			if (Brk > TopFrac) Rg.Tube(Top, FVector(Fwd.X, 0.f, FBase + 0.12f * Fwd.Height), Rr * 1.4f, Rr * 1.4f, RopeCol, 5);
+			if (Brk > 0.70f && Fwd.BrokenAt > 0.40f) Rg.Tube(TopMast, FVector(Fwd.X, 0.f, FBase + 0.40f * Fwd.Height), Rr, Rr, RopeCol, 4);
+			if (Brk > 0.96f && Fwd.BrokenAt > 0.70f) Rg.Tube(Head, FVector(Fwd.X, 0.f, FBase + 0.70f * Fwd.Height), Rr * 0.8f, Rr * 0.8f, RopeCol, 4);
 		}
 	}
 
@@ -871,6 +887,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 		// Rahsegel
 		for (int32 y = 0; y < Mi.YardZ.Num(); ++y)
 		{
+			if (Mi.YardZ[y] >= Mi.BrokenAt) continue; // Rah ist mit dem Mast ueber Bord
 			const float TopZ = Base + Mi.YardZ[y] * H;
 			const float TopHalf = Mi.YardHalf[y] * B * Sc * 0.96f;
 			const float BotZ = y == 0 ? Base + 0.09f * H : Base + Mi.YardZ[y - 1] * H + 25.f;
@@ -910,7 +927,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 		}
 
 		// Gaffelsegel (Besan / Schonersegel)
-		if (Mi.bSpanker)
+		if (Mi.bSpanker && Mi.BrokenAt > (Mi.bSquare ? 0.40f : 0.62f))
 		{
 			const float Boom = (Mi.bSquare ? 0.30f : 0.42f) * H;
 			const float Z0 = Base + 0.12f * H + 15.f;
@@ -954,6 +971,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 		const int32 NJ = MastList.Num() >= 3 ? 2 : 1;
 		for (int32 j = 0; j < NJ; ++j)
 		{
+			if (Fm.BrokenAt <= (j == 0 ? 0.70f : 0.42f)) continue;
 			const FVector Head(Fm.X, 0.f, Base + (j == 0 ? 0.70f : 0.42f) * Fm.Height);
 			const FVector Tack = BowspritRoot + (BowspritTip - BowspritRoot) * (j == 0 ? 0.95f : 0.62f);
 			const FVector Clew = FMath::Lerp(Tack, FVector(Fm.X + 0.1f * L, 0.f, DeckZ + 120.f), 0.55f);
@@ -980,11 +998,12 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 	TArray<FVector> N;
 	TArray<FProcMeshTangent> Tan;
 	UKismetProceduralMeshLibrary::CalculateTangentsForMesh(Sl.V, Sl.T, Sl.UV, N, Tan);
-	if (bCreate || Sl.V.Num() != SailVertexCount)
+	if (bCreate || Sl.V.Num() != SailVertexCount || Yd.V.Num() != YardVertexCount)
 	{
 		CreateMeshSection_LinearColor(SecSails, Sl.V, Sl.T, N, Sl.UV, Sl.C, Tan, false);
 		if (SailMaterial) SetMaterial(SecSails, SailMaterial);
 		SailVertexCount = Sl.V.Num();
+		YardVertexCount = Yd.V.Num();
 		Yd.Commit(this, SecYards, WoodMaterial);
 	}
 	else
@@ -1017,4 +1036,69 @@ void UAntilliaShipGenerator::UpdateSails(float BraceDeg, float Fill, float SetAm
 TArray<FVector> UAntilliaShipGenerator::GetGunMuzzles(int32 Side) const
 {
 	return Side > 0 ? MuzzlesStarboard : MuzzlesPort;
+}
+
+FVector UAntilliaShipGenerator::GetMastBase(int32 Index) const
+{
+	return MastList.IsValidIndex(Index) ? FVector(MastList[Index].X, 0.f, DeckZ - 40.f) : FVector::ZeroVector;
+}
+
+float UAntilliaShipGenerator::GetMastRadius(int32 Index) const
+{
+	return MastList.IsValidIndex(Index) ? MastList[Index].Radius : 0.f;
+}
+
+void UAntilliaShipGenerator::BreakMast(int32 Index, float Frac, FVector FallDirLocal)
+{
+	if (!MastList.IsValidIndex(Index)) return;
+	FMastInfo& Mi = MastList[Index];
+	Frac = FMath::Clamp(Frac, 0.05f, 0.98f);
+	if (Frac >= Mi.BrokenAt) return; // schon tiefer gebrochen
+
+	const float OldBreak = FMath::Min(Mi.BrokenAt, 1.f);
+	const float H = Mi.Height;
+	const float Base = DeckZ - 40.f;
+	const FVector BreakPt(Mi.X, 0.f, Base + Frac * H);
+
+	// --- Wrackteil: Mast oberhalb des Bruchs mit Rahen und aufgegeiten Segeln (lokal zur Bruchstelle) ---
+	FBuf Wr;
+	const float R = Mi.Radius;
+	Wr.Tube(FVector::ZeroVector, FVector(0, 0, (OldBreak - Frac) * H), R * FMath::Lerp(1.f, 0.25f, Frac), R * 0.22f, SparCol, 8);
+	// Splitterkante
+	for (int32 k = 0; k < 6; ++k)
+	{
+		const float A = 2.f * PI * k / 6.f;
+		Wr.Tube(FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R * 0.6f, FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * R * 0.3f + FVector(0, 0, -R * 1.5f), R * 0.25f, 1.f, SparCol, 3);
+	}
+	const FLinearColor Furl = WithRough(P.Paint.Sail * 0.85f, 0.92f);
+	for (int32 y = 0; y < Mi.YardZ.Num(); ++y)
+	{
+		if (Mi.YardZ[y] <= Frac || Mi.YardZ[y] >= OldBreak) continue;
+		const float Z = (Mi.YardZ[y] - Frac) * H;
+		const float Half = Mi.YardHalf[y] * B * Mi.Height / (3.4f * B);
+		const FQuat Q = FRotator(0.f, CurBrace, 0.f).Quaternion();
+		Wr.Tube(FVector(0, 0, Z) + Q.RotateVector(FVector(R, -Half, 0)), FVector(0, 0, Z) + Q.RotateVector(FVector(R, Half, 0)), R * 0.35f, R * 0.35f, SparCol, 6);
+		Wr.Box(FVector(0, 0, Z - 35.f) + Q.RotateVector(FVector(R + 15.f, 0, 0)), FVector(25.f, Half * 0.9f, 30.f), Q, Furl);
+	}
+
+	Mi.BrokenAt = Frac;
+
+	// Schiff neu aufbauen (ohne den abgebrochenen Teil)
+	BuildSpars();
+	BuildRigging();
+	BuildSailGeometry(true);
+	BuildFlags(true);
+
+	// Wrackteil in die Welt setzen
+	if (UWorld* World = GetWorld())
+	{
+		const FTransform BreakWorld = FTransform(BreakPt) * GetComponentTransform();
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AAntilliaWreckage* W = World->SpawnActor<AAntilliaWreckage>(AAntilliaWreckage::StaticClass(), BreakWorld, Params))
+		{
+			const FVector FallWorld = GetComponentTransform().TransformVectorNoScale(FallDirLocal.GetSafeNormal());
+			W->Init(Wr.V, Wr.T, Wr.UV, Wr.C, WoodMaterial, (OldBreak - Frac) * H, R, FallWorld);
+		}
+	}
 }

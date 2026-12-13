@@ -90,6 +90,22 @@ public:
 	/** Positionen der Stueckpforten (lokal), fuer Muendungsfeuer und Rauch. Seite: +1 Steuerbord, -1 Backbord */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") TArray<FVector> GetGunMuzzles(int32 Side) const;
 
+	// --- Masten fuer das Schadensmodell ---
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") int32 GetMastCount() const { return MastList.Num(); }
+	/** Lokale Position des Mastfusses auf Deck */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") FVector GetMastBase(int32 Index) const;
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") float GetMastHeight(int32 Index) const { return MastList.IsValidIndex(Index) ? MastList[Index].Height : 0.f; }
+	/** Wie viel des Mastes noch steht (0..1) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") float GetMastRadius(int32 Index) const;
+	/** Gebaute Laenge, Breite und Tiefgang in cm */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") FVector GetHullSize() const { return FVector(P.Length * 100.f, P.Beam * 100.f, P.Draft * 100.f); }
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") float GetMastStanding(int32 Index) const { return MastList.IsValidIndex(Index) ? FMath::Min(1.f, MastList[Index].BrokenAt) : 0.f; }
+	/**
+	 * Mast bricht bei Frac (0..1 der Hoehe). Der obere Teil faellt als eigenes Wrackteil mit Physik
+	 * in Richtung FallDirLocal (lokal) ueber Bord, Rahen, Segel und Takelage darueber verschwinden vom Schiff.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void BreakMast(int32 Index, float Frac, FVector FallDirLocal);
+
 private:
 	struct FMastInfo
 	{
@@ -100,6 +116,7 @@ private:
 		bool bSpanker = false;  // Gaffelsegel hinten am Mast
 		TArray<float> YardZ;    // Hoehe der Rahen
 		TArray<float> YardHalf; // halbe Rahlaenge
+		float BrokenAt = 2.f;   // Anteil der Hoehe, ab dem der Mast abgebrochen ist (>1 = steht)
 	};
 
 	float HalfBeamAt(float U, float Z) const;
@@ -125,5 +142,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PennantMID;
 	void BuildFlags(bool bCreate);
 	int32 SailVertexCount = 0;
+	int32 YardVertexCount = 0;
 	bool bSailsFurledBuilt = false;
 };

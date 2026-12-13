@@ -1,0 +1,107 @@
+// Schadensmodell eines Segelschiffs: Rumpfabschnitte, Lecks und Wasser im Raum, Pumpen,
+// Masten, Segel, Ruder, Kanonen je Seite, Besatzung, Moral, Feuer und Pulverkammer.
+// Liefert Tiefgang, Schlagseite und Trimm fuer realistisches Sinken.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "AntilliaTypes.h"
+#include "AntilliaShipDamage.generated.h"
+
+class UAntilliaShipGenerator;
+class AActor;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnShipEvent, AActor*, Ship);
+
+UCLASS(ClassGroup = (Antillia), meta = (BlueprintSpawnableComponent))
+class ANTILLIA_API UAntilliaShipDamage : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UAntilliaShipDamage();
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** Werte setzen (aus Schiffsklasse und Entwurf). Masse in Metern. */
+	void Setup(float InMaxHull, float InArmor, int32 InCrew, int32 InGunsPerSide, float LengthM, float BeamM, float DraftM, float DeckHeightCm, UAntilliaShipGenerator* InGenerator);
+
+	/**
+	 * Treffer einer Kugel.
+	 * @param LocalPoint  Einschlag im Schiffskoordinatensystem (cm, Bug +X, Steuerbord +Y, Wasserlinie Z=0)
+	 * @param LocalDir    Flugrichtung der Kugel im Schiffssystem
+	 * @param Pounds      Kugelgewicht in Pfund
+	 * @param Speed       Geschwindigkeit beim Einschlag (cm/s)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Schaden") void ApplyHit(FVector LocalPoint, FVector LocalDir, float Pounds, float Speed, EAmmoType Ammo);
+
+	// --- Zustand (fuer Anzeige und KI) ---
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float MaxHull = 1000.f;
+	/** Rumpfabschnitte: 0-2 Backbord (Bug, Mitte, Heck), 3-5 Steuerbord */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") TArray<float> HullSections;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float Armor = 60.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float Sails = 1.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") TArray<float> MastHealth;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float Rudder = 1.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 Crew = 100;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 MaxCrew = 100;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float Morale = 100.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 GunsPort = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 GunsStarboard = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 GunsPerSide = 0;
+	/** Wasser im Raum (Tonnen) und Zufluss durch Lecks (Tonnen pro Minute) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float Water = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float LeakRate = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float Fire = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") bool bSinking = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") bool bStruck = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") bool bExploded = false;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 Casualties = 0;
+
+	UPROPERTY(BlueprintAssignable, Category = "Antillia|Schaden") FOnShipEvent OnStruck;
+	UPROPERTY(BlueprintAssignable, Category = "Antillia|Schaden") FOnShipEvent OnSunk;
+	UPROPERTY(BlueprintAssignable, Category = "Antillia|Schaden") FOnShipEvent OnExploded;
+
+	// --- Auswirkungen ---
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetHullFraction() const;
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetWaterFraction() const { return ReserveTons > 0.f ? Water / ReserveTons : 0.f; }
+	/** Faktor fuer die Hoechstgeschwindigkeit */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetSpeedFactor() const;
+	/** Faktor fuer Nachladezeit (1 = normal, groesser = langsamer) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetReloadFactor() const;
+	/** Absenkung (cm, negativ), Schlagseite (Grad, + nach Steuerbord) und Trimm (Grad, + Bug tiefer) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetSinkOffset() const;
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetListDeg() const;
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetTrimDeg() const;
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") bool IsOutOfAction() const { return bSinking || bStruck || bExploded; }
+	/** Text fuer die Anzeige, z. B. "Rumpf 64 %  Wasser 12 t (+3 t/min)  ..." */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") FString GetStatusText() const;
+
+	/** Wieviel Prozent des Wracks schon gesunken sind (0..1) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") float GetSinkProgress() const { return SinkProgress; }
+	/** Offene Lecks (noch nicht gestopft) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") int32 GetOpenLeaks() const;
+
+private:
+	struct FHole
+	{
+		FVector Local;      // Lage im Schiff (cm)
+		float AreaM2 = 0.f; // Querschnitt
+		float Plug = 0.f;   // 0 offen .. 1 gestopft
+	};
+	TArray<FHole> Holes;
+	/** Wasser je Seite und Ende, fuer Schlagseite und Trimm (Tonnen) */
+	float WaterStarboard = 0.f, WaterPort = 0.f, WaterBow = 0.f, WaterStern = 0.f;
+	float PumpTonsPerMin = 2.f;
+
+	void Casualty(int32 Count);
+	void HitMast(int32 Index, float Height01, float Damage, const FVector& LocalDir);
+
+	TObjectPtr<UAntilliaShipGenerator> Generator;
+	float LengthCm = 3000.f, BeamCm = 800.f, DraftCm = 300.f, DeckCm = 200.f;
+	float ReserveTons = 200.f;
+	float SinkProgress = 0.f;
+	float FireTime = 0.f;
+	float WreckDragTime = 0.f;
+	float CapsizeSide = 1.f;
+};
