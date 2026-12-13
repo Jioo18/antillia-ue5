@@ -84,3 +84,9 @@ Eingebaut:
 
 - „Swedish royal yacht Amadis“ von Museovirasto – Finnish Heritage Agency, CC BY 4.0, Sketchfab:
   https://sketchfab.com/3d-models/swedish-royal-yacht-amadis-1f320f9e96cd4a9d961d7b1553a2feed
+- „Soleil Royal“ von fan3d, CC BY 4.0, Sketchfab (`/Game/Ships/SoleilRoyal`):
+  https://sketchfab.com/3d-models/soleil-royal-44ba0c7a0ea94a2cafd55700ec9e2f25
+- „Bounty“ von fan3d, CC BY 4.0, Sketchfab (`/Game/Ships/Bounty`):
+  https://sketchfab.com/3d-models/bounty-1d13dbcab1224d54adef7dcf760ede5f
+- „Baltic cutter, Snapp Opp type“ von Museovirasto – Finnish Heritage Agency, CC BY 4.0, Sketchfab (`/Game/Ships/BalticCutter`):
+  https://sketchfab.com/3d-models/baltic-cutter-snapp-opp-type-2b4afbe5ce054b2489fc11fc18e156ae
