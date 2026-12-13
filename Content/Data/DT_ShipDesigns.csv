@@ -47,3 +47,21 @@ william,William,sloop,PIR,1720,6,18.0,6.0,40,Calico Jack mit Anne Bonny und Mary
 gotheborg,Götheborg,indiaman,SWE,1738,30,40.9,11.0,140,Schwedischer Ostindienfahrer
 amsterdam,Amsterdam,indiaman,NED,1748,42,48.0,11.5,333,VOC-Schiff; Wrack bei Hastings
 sanjose,San José,galleon,ESP,1698,64,45.0,12.5,600,Schatzgaleone; 1708 vor Cartagena gesunken; Werte gerundet
+ocean,L'Océan,first,FRA,1790,118,63.7,16.4,1130,Océan-Klasse; Flaggschiff vieler französischer Admirale
+principe,Príncipe de Asturias,first,ESP,1794,112,60.0,16.4,1100,Gravinas Flaggschiff bei Trafalgar; Werte gerundet
+soleilroyal,Soleil Royal,first,FRA,1669,104,55.0,15.3,1000,Prachtschiff Ludwigs XIV.; vor 1700; 3D-Modell vorhanden (CC BY 4.0)
+christian7,Christian VII,third,DAN,1803,84,56.0,15.2,800,Werte gerundet
+guillaumetell,Guillaume Tell,third,FRA,1795,80,59.3,15.3,840,Tonnant-Klasse; Werte gerundet
+achille,Achille,third,FRA,1803,74,55.9,14.4,700,Téméraire-Klasse; explodierte bei Trafalgar
+fougueux,Fougueux,third,FRA,1785,74,55.9,14.4,700,Téméraire-Klasse
+sanildefonso,San Ildefonso,third,ESP,1785,74,52.4,14.5,690,Werte gerundet
+endymion,HMS Endymion,fourth,ENG,1797,44,48.1,12.9,340,Schwere Fregatte
+serapis,HMS Serapis,fourth,ENG,1779,44,42.7,11.6,280,Gefecht gegen die Bonhomme Richard
+essex,USS Essex,frigate,USA,1799,36,43.6,11.3,300,
+pandora,HMS Pandora,corvette,ENG,1779,24,34.7,9.9,160,Jagte die Meuterer der Bounty
+ranger,USS Ranger,corvette,USA,1777,18,32.0,8.5,140,John Paul Jones; Werte gerundet
+bounty,HMS Bounty,corvette,ENG,1784,4,27.7,7.4,46,Bewaffnetes Transportschiff; 3D-Modell vorhanden (CC BY 4.0)
+bonhomme,Bonhomme Richard,indiaman,USA,1765,42,46.0,12.2,380,Ex Duc de Duras; John Paul Jones; Werte gerundet
+syren,USS Syren,brig,USA,1803,16,28.0,8.0,120,Werte gerundet
+enterprise,USS Enterprise,schooner,USA,1799,12,25.3,7.0,70,Werte gerundet
+adventure,Adventure,sloop,PIR,1718,8,18.0,6.0,50,Blackbeards Schaluppe; Werte gerundet
