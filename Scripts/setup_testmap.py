@@ -137,10 +137,86 @@ def make_material(name, sail=False):
     log("Material %s erstellt" % path)
 
 
+def import_flags():
+    """Flaggen-Texturen aus Content/Textures/Flags (PNG) importieren"""
+    folder = os.path.join(PROJECT_DIR, "Content", "Textures", "Flags")
+    tasks = []
+    for fn in sorted(os.listdir(folder)):
+        if not fn.lower().endswith(".png"):
+            continue
+        t = unreal.AssetImportTask()
+        t.set_editor_property("filename", os.path.join(folder, fn))
+        t.set_editor_property("destination_path", "/Game/Textures/Flags")
+        t.set_editor_property("replace_existing", True)
+        t.set_editor_property("automated", True)
+        t.set_editor_property("save", True)
+        tasks.append(t)
+    asset_tools.import_asset_tasks(tasks)
+    log("%d Flaggen importiert" % len(tasks))
+
+
+def make_flag_material():
+    """Flaggentuch: Textur-Parameter FlagTex, maskiert (Schwalbenschwanz), weht per World Position Offset"""
+    name = "M_Flag"
+    path = "/Game/Materials/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.EditorAssetLibrary.delete_asset(path)
+    mat = asset_tools.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("two_sided", True)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    tex = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -700, 0)
+    tex.set_editor_property("parameter_name", "FlagTex")
+    default_tex = unreal.load_asset("/Game/Textures/Flags/T_Flag_ENG")
+    if default_tex:
+        tex.set_editor_property("texture", default_tex)
+    MEL.connect_material_property(tex, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+    MEL.connect_material_property(tex, "A", unreal.MaterialProperty.MP_OPACITY_MASK)
+    rough = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -400, 200)
+    rough.set_editor_property("r", 0.9)
+    MEL.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+
+    # Welle: sin(Zeit*1.2 - U*1.6) * U * 35 cm entlang der Normalen
+    tc = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureCoordinate, -1400, 400)
+    mask = MEL.create_material_expression(mat, unreal.MaterialExpressionComponentMask, -1250, 400)
+    mask.set_editor_property("r", True)
+    mask.set_editor_property("g", False)
+    mask.set_editor_property("b", False)
+    mask.set_editor_property("a", False)
+    MEL.connect_material_expressions(tc, "", mask, "")
+    tm = MEL.create_material_expression(mat, unreal.MaterialExpressionTime, -1250, 550)
+    mt = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1100, 550)
+    mt.set_editor_property("const_b", 1.2)
+    MEL.connect_material_expressions(tm, "", mt, "A")
+    mu = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -1100, 400)
+    mu.set_editor_property("const_b", 1.6)
+    MEL.connect_material_expressions(mask, "", mu, "A")
+    sub = MEL.create_material_expression(mat, unreal.MaterialExpressionSubtract, -950, 450)
+    MEL.connect_material_expressions(mt, "", sub, "A")
+    MEL.connect_material_expressions(mu, "", sub, "B")
+    sn = MEL.create_material_expression(mat, unreal.MaterialExpressionSine, -800, 450)
+    MEL.connect_material_expressions(sub, "", sn, "")
+    amp = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -650, 450)
+    MEL.connect_material_expressions(sn, "", amp, "A")
+    MEL.connect_material_expressions(mask, "", amp, "B")
+    amp2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -500, 450)
+    amp2.set_editor_property("const_b", 35.0)
+    MEL.connect_material_expressions(amp, "", amp2, "A")
+    nrm = MEL.create_material_expression(mat, unreal.MaterialExpressionVertexNormalWS, -500, 600)
+    wpo = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 500)
+    MEL.connect_material_expressions(nrm, "", wpo, "A")
+    MEL.connect_material_expressions(amp2, "", wpo, "B")
+    MEL.connect_material_property(wpo, "", unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    log("Material %s erstellt" % path)
+
+
 def make_materials():
     try:
         make_material("M_ShipWood")
         make_material("M_Sail", sail=True)
+        import_flags()
+        make_flag_material()
     except Exception as e:
         unreal.log_error("[Antillia] Materialien: %s" % e)
 

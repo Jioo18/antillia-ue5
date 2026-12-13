@@ -1,11 +1,13 @@
 #include "AntilliaShipGenerator.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 
 namespace
 {
-	enum ESection : int32 { SecHull = 0, SecDetail = 1, SecSpars = 2, SecRigging = 3, SecSails = 4, SecStern = 5, SecYards = 6 };
+	enum ESection : int32 { SecHull = 0, SecDetail = 1, SecSpars = 2, SecRigging = 3, SecSails = 4, SecStern = 5, SecYards = 6, SecFlag = 7, SecPennant = 8 };
 
 	// Vertex-Alpha = Rauheit (im Material an Roughness angeschlossen)
 	FLinearColor WithRough(const FLinearColor& C, float Rough) { return FLinearColor(C.R, C.G, C.B, Rough); }
@@ -193,6 +195,91 @@ void UAntilliaShipGenerator::BuildShip(const FShipBuildParams& InParams)
 	BuildSpars();
 	BuildRigging();
 	BuildSailGeometry(true);
+
+	FlagMID = nullptr;
+	PennantMID = nullptr;
+	if (FlagMaterial)
+	{
+		if (P.FlagTexture)
+		{
+			FlagMID = UMaterialInstanceDynamic::Create(FlagMaterial, this);
+			FlagMID->SetTextureParameterValue(TEXT("FlagTex"), P.FlagTexture);
+		}
+		if (P.PennantTexture)
+		{
+			PennantMID = UMaterialInstanceDynamic::Create(FlagMaterial, this);
+			PennantMID->SetTextureParameterValue(TEXT("FlagTex"), P.PennantTexture);
+		}
+	}
+	BuildFlags(true);
+}
+
+// Heckflagge am Flaggenstock und langer Wimpel am Grossmast; beide wehen nach Lee (Material bewegt das Tuch)
+void UAntilliaShipGenerator::BuildFlags(bool bCreate)
+{
+	if (MastList.Num() == 0) return;
+	const float DownWind = FMath::DegreesToRadians(CurWindRel + 180.f);
+	const FVector Dir(FMath::Cos(DownWind), FMath::Sin(DownWind), 0.f);
+	const float Droop = 0.12f * (1.f - FMath::Clamp(FMath::Abs(CurFill), 0.f, 1.f));
+	const int32 NU = 12, NV = 6;
+
+	auto MakeCloth = [&](FBuf& Bf, const FVector& Hoist, float Wf, float Hf, float TipScale)
+	{
+		const FLinearColor White(1.f, 1.f, 1.f, 0.8f);
+		const int32 Base = Bf.V.Num();
+		for (int32 v = 0; v <= NV; ++v)
+			for (int32 u = 0; u <= NU; ++u)
+			{
+				const float Tu = (float)u / NU, Tv = (float)v / NV;
+				const float Hh = Hf * FMath::Lerp(1.f, TipScale, Tu);
+				const FVector Pt = Hoist + Dir * (Tu * Wf) + FVector(0.f, 0.f, -(Tv - 0.5f) * Hh - Hf * 0.5f - Droop * Tu * Wf);
+				Bf.Add(Pt, White, FVector2D(Tu, Tv));
+			}
+		for (int32 v = 0; v < NV; ++v)
+			for (int32 u = 0; u < NU; ++u)
+			{
+				const int32 A = Base + v * (NU + 1) + u;
+				Bf.Quad(A, A + 1, A + NU + 2, A + NU + 1);
+			}
+	};
+
+	// Heckflagge: Flaggenstock am Heckspiegel
+	FBuf Fl;
+	{
+		const float Rz = RailHeightAt(-1.f);
+		const float StaffH = FMath::Clamp(0.35f * B, 250.f, 700.f);
+		const FVector Foot(-L * 0.5f - 0.02f * L, 0.f, Rz);
+		const float Wf = FMath::Clamp(0.6f * B, 220.f, 1100.f);
+		Fl.Tube(Foot, Foot + FVector(0, 0, StaffH), 5.f, 3.5f, SparCol, 6);
+		MakeCloth(Fl, Foot + FVector(0, 0, StaffH), Wf, Wf * 0.5f, 1.f);
+	}
+	// Wimpel: am Topp des Grossmastes
+	FBuf Pn;
+	{
+		const int32 MainIdx = MastList.Num() >= 2 ? 1 : 0;
+		const FMastInfo& Mi = MastList[MainIdx];
+		const FVector Top(Mi.X, 0.f, DeckZ - 40.f + Mi.Height + 30.f);
+		const float Wp = FMath::Clamp(0.5f * L, 600.f, 3000.f);
+		MakeCloth(Pn, Top + FVector(0, 0, 40.f), Wp, 60.f, 0.05f);
+	}
+
+	auto Push = [this, bCreate](FBuf& Bf, int32 Section, UMaterialInterface* Mat)
+	{
+		TArray<FVector> N;
+		TArray<FProcMeshTangent> Tan;
+		UKismetProceduralMeshLibrary::CalculateTangentsForMesh(Bf.V, Bf.T, Bf.UV, N, Tan);
+		if (bCreate)
+		{
+			CreateMeshSection_LinearColor(Section, Bf.V, Bf.T, N, Bf.UV, Bf.C, Tan, false);
+			if (Mat) SetMaterial(Section, Mat);
+		}
+		else
+		{
+			UpdateMeshSection_LinearColor(Section, Bf.V, N, Bf.UV, Bf.C, Tan);
+		}
+	};
+	if (FlagMID) Push(Fl, SecFlag, FlagMID);
+	if (PennantMID) Push(Pn, SecPennant, PennantMID);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -910,8 +997,13 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 	}
 }
 
-void UAntilliaShipGenerator::UpdateSails(float BraceDeg, float Fill, float SetAmount)
+void UAntilliaShipGenerator::UpdateSails(float BraceDeg, float Fill, float SetAmount, float WindRelDeg)
 {
+	if (FMath::Abs(FMath::FindDeltaAngleDegrees(CurWindRel, WindRelDeg)) > 1.f)
+	{
+		CurWindRel = WindRelDeg;
+		BuildFlags(false);
+	}
 	if (MastList.Num() == 0) return;
 	const float Dt = GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f;
 	const float NewBrace = FMath::FInterpTo(CurBrace, BraceDeg, Dt, 0.8f);

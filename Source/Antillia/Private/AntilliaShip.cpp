@@ -3,6 +3,7 @@
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaShipGenerator.h"
 #include "Materials/MaterialInterface.h"
+#include "Engine/Texture2D.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -149,6 +150,7 @@ void AAntilliaShip::ApplyClassStats()
 	Generator->SetVisibility(true);
 	if (!Generator->WoodMaterial) Generator->WoodMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipWood.M_ShipWood"));
 	if (!Generator->SailMaterial) Generator->SailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Sail.M_Sail"));
+	if (!Generator->FlagMaterial) Generator->FlagMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Flag.M_Flag"));
 
 	FShipBuildParams Bp;
 	Bp.Length = LengthM;
@@ -161,6 +163,14 @@ void AAntilliaShip::ApplyClassStats()
 	Bp.Castle = C->Rig == TEXT("galleon") ? 1.f : (Launched < 1720 ? 0.6f : 0.25f);
 	Bp.Paint = PaintForNation(Nation, Launched);
 	Bp.Seed = GetTypeHash(ShipDesign.IsNone() ? ShipClass : ShipDesign);
+	{
+		// Flagge nach Nation und Epoche (Frankreich: Lilienbanner bis 1790, danach Trikolore)
+		FString FlagName = Nation.ToString();
+		if (Nation == TEXT("FRA") && Launched < 1790) FlagName = TEXT("FRA_Royal");
+		const FString Path = FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *FlagName, *FlagName);
+		Bp.FlagTexture = LoadObject<UTexture2D>(nullptr, *Path);
+		Bp.PennantTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Textures/Flags/T_Pennant.T_Pennant"));
+	}
 	Generator->BuildShip(Bp);
 }
 
@@ -305,7 +315,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		const float Brace = FMath::Clamp(-FMath::Sign(Rel) * (180.f - FMath::Abs(Rel)) * 0.4f, -35.f, 35.f);
 		const float Fill = FMath::Abs(Rel) < 35.f ? -0.3f : FMath::Clamp(GetPointOfSailFactor() * WindFactor, 0.15f, 1.f);
 		const float SetAmount = Sails == ESailSetting::Full ? 1.f : (Sails == ESailSetting::Battle ? 0.65f : 0.f);
-		Generator->UpdateSails(Brace, Fill, SetAmount);
+		Generator->UpdateSails(Brace, Fill, SetAmount, Rel);
 	}
 
 	if (bShowDebugHud) DrawDebugHud();

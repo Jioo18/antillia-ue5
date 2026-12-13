@@ -10,6 +10,8 @@
 #include "AntilliaShipGenerator.generated.h"
 
 class UMaterialInterface;
+class UTexture2D;
+class UMaterialInstanceDynamic;
 
 /** Anstrich nach Nation und Epoche */
 USTRUCT(BlueprintType)
@@ -50,6 +52,9 @@ struct FShipBuildParams
 	/** Hohe Achterkastelle (Galeone, fruehe Schiffe) 0..1 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Castle = 0.3f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FShipPaint Paint;
+	/** Flagge der Nation (Heckflagge) und Wimpel am Grossmast */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TObjectPtr<UTexture2D> FlagTexture;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TObjectPtr<UTexture2D> PennantTexture;
 	/** Zufallssaat fuer kleine Abweichungen zwischen Schwesterschiffen */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Seed = 1;
 };
@@ -66,6 +71,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> WoodMaterial;
 	/** Segeltuch: zweiseitig, durchscheinend */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> SailMaterial;
+	/** Flaggentuch: weht per Material (Parameter FlagTex) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> FlagMaterial;
 
 	/** Baut das ganze Schiff neu */
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void BuildShip(const FShipBuildParams& InParams);
@@ -76,7 +83,7 @@ public:
 	 * @param Fill      Wie prall der Wind die Segel fuellt (0..1), negativ = back
 	 * @param SetAmount 0 = aufgegeit, 0.65 = Gefechtssegel (ohne Untersegel), 1 = volle Segel
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void UpdateSails(float BraceDeg, float Fill, float SetAmount);
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void UpdateSails(float BraceDeg, float Fill, float SetAmount, float WindRelDeg = 180.f);
 
 	/** Hoehe des Oberdecks ueber der Wasserlinie (cm), fuer Kamera und Effekte */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") float GetDeckHeight() const { return DeckZ; }
@@ -113,7 +120,10 @@ private:
 	FVector BowspritTip = FVector::ZeroVector;
 	FVector BowspritRoot = FVector::ZeroVector;
 
-	float CurBrace = 0.f, CurFill = 0.6f, CurSet = 0.65f;
+	float CurBrace = 0.f, CurFill = 0.6f, CurSet = 0.65f, CurWindRel = 180.f;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FlagMID;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PennantMID;
+	void BuildFlags(bool bCreate);
 	int32 SailVertexCount = 0;
 	bool bSailsFurledBuilt = false;
 };
