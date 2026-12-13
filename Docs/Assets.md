@@ -26,6 +26,48 @@ Die meisten zeigen eingeholte Segel. Für gesetzte Segel bauen wir eigene Segel-
 Noch zu finden: Linienschiff mit Takelage, Galeone, Fleute, Ostindienfahrer. Notfalls modellieren wir sie in Blender
 auf Basis eines der Rümpfe oben.
 
+### Regel: nur reine Segelschiffe
+
+Wunsch von Fabi (13.12.2026): Im Spiel fahren nur Schiffe, die **allein mit Segeln** fahren, keine Ruderschiffe.
+Damit fallen aus der Tabelle oben heraus: alle Schären-Fregatten (*Udema Ingeborg*, *Turuma*, *Aleksandr*,
+*Svjatoi Nikolai*, Hemmema), die Schebecke *Minerva*, die Kanonenschaluppe und die *Amphion* (alle mit Riemen).
+Am Modell der *Amadis* sind keine Riemen zu sehen, sie bleibt vorerst.
+
+### Geprüfte Kandidaten (Sketchfab-Suche, 13.12.2026)
+
+Nur Hochlader mit nachvollziehbarer Herkunft (Museum, eigene Modelle des Autors). Lizenz laut Sketchfab CC BY.
+
+| Spielklasse | Modell | Link | Hinweis |
+|---|---|---|---|
+| Linienschiff 1. Rang | *Soleil Royal* (Frankreich, 104 Kanonen, 1669) | [fan3d](https://sketchfab.com/3d-models/soleil-royal-44ba0c7a0ea94a2cafd55700ec9e2f25) | mit Takelage und Segeln, 351k |
+| Linienschiff 1. Rang | *Soleil Royal*, Museumsmodell | [Deutsches Schiffahrtsmuseum](https://sketchfab.com/3d-models/schiffsmodell-le-soleil-royal-5d385b1deb1d4c37b9293c71ccc18633) | nur Rumpf, Scan, 2,5 Mio. Dreiecke |
+| Linienschiff 3./4. Rang | Zweidecker mit 64 Kanonen, um 1700 | [Sjöhistoriska museet](https://sketchfab.com/3d-models/ship-of-the-line-c-1700-linjeskepp-ca-1700-3afea352a40045b0a638c9900f669ed4) | nur Rumpf, Takelage selbst bauen |
+| Kriegsschiff | *Scepter* (Schweden, 1615) | [Sjöhistoriska museet](https://sketchfab.com/3d-models/the-warship-scepter-1615-f03ad8fde4594b02bee7b27b2b56c893) | früher als 1715, als Galeone nutzbar |
+| Galeone | *Golden Hind* (nach Plänen) | [nedds](https://sketchfab.com/3d-models/galleon-model-6c02dbf602ee47f99606a3f575620467) | ohne Texturen |
+| Galeone / Handelsschiff | Fracht-Galeone | [Niumix z](https://sketchfab.com/3d-models/galleon-753b872659b44114ad56ec88b1746894) | mit Segeln |
+| Bewaffneter Transporter / Schaluppe | *HMS Bounty* (1784) | [fan3d](https://sketchfab.com/3d-models/bounty-1d13dbcab1224d54adef7dcf760ede5f) | 72k |
+| Bewaffneter Transporter / Schaluppe | *HMS Bounty* (1784) | [Arkikon](https://sketchfab.com/3d-models/hms-bounty-3a81e56c297a4bf197bca73c4d9704d2) | 82k, zweite Variante |
+| Schoner (eingebaut) | *Amadis* | [Museovirasto](https://sketchfab.com/3d-models/swedish-royal-yacht-amadis-1f320f9e96cd4a9d961d7b1553a2feed) | eingebaut |
+| Schoner | Handelsschoner, Schoner, Lotsenschoner | [gogiart](https://sketchfab.com/3d-models/merchant-schooner-4a5a10c4049e4ed98ce5bcbc831a0ddc) | eher 19. Jh., als Handelsschoner ok |
+| Kutter | Baltic cutter, Snapp-Opp-Typ | [Museovirasto](https://sketchfab.com/3d-models/baltic-cutter-snapp-opp-type-2b4afbe5ce054b2489fc11fc18e156ae) | reiner Segler prüfen |
+| Tartane | Tartane (Mittelmeer) | fan3d (Sketchfab-Profil) | kleines Handelsschiff |
+
+### Abgelehnt
+
+- **Mixmamo.studio** (HMS Victory, Santísima Trinidad, USS Constitution, HMS Implacable, Bucentaure, HMS Agamemnon,
+  HMS Pandora): lädt auch Modelle aus Spielen hoch (z. B. „ANNO 1401“). Herkunft unklar, darum nicht verwenden,
+  obwohl dort CC BY steht.
+- **LakoGibibi** (Queen Anne's Revenge, HMS Leopard, Poltava, Azov, Ingermanland, Black Pearl): Auswahl entspricht
+  den Schiffen eines bekannten Piratenspiels, Herkunft unklar.
+- **ediest** „HMS Victory“: Herkunft unklar (Werbeseite).
+- KI-generierte Modelle (z. B. „sloop of war“ von Meshy): nicht historisch genau.
+
+### HMS Victory, Santísima Trinidad und andere berühmte Schiffe
+
+Dafür gibt es derzeit **kein** frei lizenziertes Modell mit sauberer Herkunft. Kaufmodelle gibt es (z. B. CGTrader,
+ab ca. 22 $). Ohne Budget bleibt: selbst in Blender bauen, ausgehend vom Rumpf „Ship of the line c. 1700“ oder vom
+*Soleil Royal*, nach Originalplänen (Royal Museums Greenwich).
+
 ## Umgebung (kostenlos in UE5)
 
 - **Wasser:** Water-Plugin von UE5 (Water Body Ocean), in der Engine enthalten.
