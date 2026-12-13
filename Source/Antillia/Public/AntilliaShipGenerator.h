@@ -1,0 +1,118 @@
+// Schiffswerft im Code: erzeugt ein Segelschiff aus seinen historischen Daten.
+// Rumpf (Spantenloft mit Kimmung, Sprung, Einzug), Stueckpforten und Kanonen je Deck,
+// Heckspiegel mit Fensterreihen, Masten, Rahen, Bugspriet, Segel (gesetzt oder aufgegeit) und Takelage.
+// Koordinaten: Bug zeigt nach +X, Steuerbord +Y, Wasserlinie bei Z = 0. Einheiten: cm.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "ProceduralMeshComponent.h"
+#include "AntilliaShipGenerator.generated.h"
+
+class UMaterialInterface;
+
+/** Anstrich nach Nation und Epoche */
+USTRUCT(BlueprintType)
+struct FShipPaint
+{
+	GENERATED_BODY()
+
+	/** Rumpf zwischen den Pfortenbaendern */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Hull = FLinearColor(0.035f, 0.03f, 0.025f);
+	/** Band auf Hoehe der Stueckpforten (z. B. Ocker beim "Nelson-Schachbrett") */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Strake = FLinearColor(0.62f, 0.42f, 0.12f);
+	/** Pfortendeckel */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Lids = FLinearColor(0.035f, 0.03f, 0.025f);
+	/** Schanzkleid innen, Heckverzierung */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Trim = FLinearColor(0.45f, 0.06f, 0.04f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Deck = FLinearColor(0.42f, 0.33f, 0.22f);
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Sail = FLinearColor(0.80f, 0.74f, 0.62f);
+	/** Kupferbeschlag unter Wasser (ab ca. 1780 ueblich), sonst helles Unterwasserschiff */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bCoppered = true;
+};
+
+/** Bauparameter, die aus Schiffsklasse und historischem Entwurf entstehen */
+USTRUCT(BlueprintType)
+struct FShipBuildParams
+{
+	GENERATED_BODY()
+
+	/** Laenge Batteriedeck, Breite, Tiefgang in Metern */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Length = 27.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Beam = 7.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Draft = 3.f;
+	/** Anzahl geschlossener Batteriedecks (0 = Kanonen nur auf dem Oberdeck) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 GunDecks = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Guns = 12;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Masts = 2;
+	/** square, gaff, brigantine, galleon */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Rig = TEXT("gaff");
+	/** Hohe Achterkastelle (Galeone, fruehe Schiffe) 0..1 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Castle = 0.3f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FShipPaint Paint;
+	/** Zufallssaat fuer kleine Abweichungen zwischen Schwesterschiffen */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Seed = 1;
+};
+
+UCLASS(ClassGroup = (Antillia), meta = (BlueprintSpawnableComponent))
+class ANTILLIA_API UAntilliaShipGenerator : public UProceduralMeshComponent
+{
+	GENERATED_BODY()
+
+public:
+	UAntilliaShipGenerator(const FObjectInitializer& ObjectInitializer);
+
+	/** Material fuer Holz, Farbe und Tauwerk: nutzt Vertex-Farbe (RGB) und Rauheit (Alpha) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> WoodMaterial;
+	/** Segeltuch: zweiseitig, durchscheinend */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> SailMaterial;
+
+	/** Baut das ganze Schiff neu */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void BuildShip(const FShipBuildParams& InParams);
+
+	/**
+	 * Segel aktualisieren.
+	 * @param BraceDeg  Brassen der Rahen um den Mast (Grad, + = nach Steuerbord gedreht)
+	 * @param Fill      Wie prall der Wind die Segel fuellt (0..1), negativ = back
+	 * @param SetAmount 0 = aufgegeit, 0.65 = Gefechtssegel (ohne Untersegel), 1 = volle Segel
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void UpdateSails(float BraceDeg, float Fill, float SetAmount);
+
+	/** Hoehe des Oberdecks ueber der Wasserlinie (cm), fuer Kamera und Effekte */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") float GetDeckHeight() const { return DeckZ; }
+	/** Positionen der Stueckpforten (lokal), fuer Muendungsfeuer und Rauch. Seite: +1 Steuerbord, -1 Backbord */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") TArray<FVector> GetGunMuzzles(int32 Side) const;
+
+private:
+	struct FMastInfo
+	{
+		float X = 0.f;          // Position laengs (cm)
+		float Height = 0.f;     // Hoehe ueber Deck (cm)
+		bool bSquare = true;    // Rahsegel?
+		bool bSpanker = false;  // Gaffelsegel hinten am Mast
+		TArray<float> YardZ;    // Hoehe der Rahen
+		TArray<float> YardHalf; // halbe Rahlaenge
+	};
+
+	float HalfBeamAt(float U, float Z) const;
+	float KeelDepthAt(float U) const;
+	float RailHeightAt(float U) const;
+
+	void BuildHull();
+	void BuildGuns();
+	void BuildStern();
+	void BuildSpars();
+	void BuildRigging();
+	void BuildSailGeometry(bool bCreate);
+
+	FShipBuildParams P;
+	TArray<FMastInfo> MastList;
+	TArray<FVector> MuzzlesPort, MuzzlesStarboard;
+	float L = 2700.f, B = 750.f, D = 300.f, DeckZ = 200.f, BowspritLen = 0.f;
+	FVector BowspritTip = FVector::ZeroVector;
+	FVector BowspritRoot = FVector::ZeroVector;
+
+	float CurBrace = 0.f, CurFill = 0.6f, CurSet = 0.65f;
+	int32 SailVertexCount = 0;
+	bool bSailsFurledBuilt = false;
+};

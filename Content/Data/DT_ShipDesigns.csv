@@ -1,0 +1,49 @@
+---,DisplayName,ShipClass,Nation,Launched,Guns,Length,Beam,Crew,Note
+victory,HMS Victory,first,ENG,1765,104,56.7,15.8,850,Nelsons Flaggschiff bei Trafalgar
+royalgeorge,HMS Royal George,first,ENG,1756,100,54.6,15.6,850,Flaggschiff bei Quiberon 1759
+britannia,HMS Britannia,first,ENG,1762,100,54.2,15.6,850,
+royalsovereign,HMS Royal Sovereign,first,ENG,1786,100,55.2,15.9,850,Collingwoods Flaggschiff bei Trafalgar
+temeraire,HMS Temeraire,first,ENG,1798,98,56.1,15.5,738,Zweitrangiges Linienschiff (98)
+santisima,Santísima Trinidad,first,ESP,1769,112,61.4,16.2,1050,Später 136 Kanonen auf vier Decks
+santaana,Santa Ana,first,ESP,1784,112,59.6,16.6,1050,
+villedeparis,Ville de Paris,first,FRA,1764,104,56.0,15.6,1100,De Grasses Flaggschiff an der Chesapeake 1781
+bretagne,Bretagne,first,FRA,1766,100,56.0,15.3,1030,
+commercedemarseille,Commerce de Marseille,first,FRA,1788,118,63.7,16.4,1130,Océan-Klasse
+orient,L'Orient,first,FRA,1791,118,63.7,16.4,1130,Explodierte 1798 bei Abukir
+bellona,HMS Bellona,third,ENG,1760,74,51.4,14.3,650,Vorbild vieler britischer 74er
+bellerophon,HMS Bellerophon,third,ENG,1786,74,51.4,14.3,590,Billy Ruffian
+agamemnon,HMS Agamemnon,third,ENG,1781,64,48.8,13.6,500,Nelsons Lieblingsschiff
+sanjuan,San Juan Nepomuceno,third,ESP,1766,74,53.0,14.6,693,
+montanes,Montañés,third,ESP,1794,74,55.3,14.6,715,
+bucentaure,Bucentaure,third,FRA,1803,80,59.3,15.3,840,Villeneuves Flaggschiff bei Trafalgar
+redoutable,Redoutable,third,FRA,1791,74,55.9,14.4,643,
+duguaytrouin,Duguay-Trouin,third,FRA,1788,74,55.9,14.4,705,Téméraire-Klasse
+vrijheid,Vrijheid,third,NED,1782,74,52.0,14.0,550,Werte gerundet
+dannebroge,Dannebroge,third,DAN,1772,60,49.0,13.6,550,Werte gerundet
+leander,HMS Leander,fourth,ENG,1780,50,44.2,12.4,343,
+indefatigable,HMS Indefatigable,fourth,ENG,1784,44,48.8,13.5,330,1795 zur schweren Fregatte rasiert
+constitution,USS Constitution,fourth,USA,1797,44,53.3,13.3,450,Old Ironsides
+president,USS President,fourth,USA,1800,44,53.3,13.4,450,
+pallas,HMS Pallas,frigate,ENG,1757,32,39.2,10.6,220,
+diana,HMS Diana,frigate,ENG,1794,38,44.2,12.0,284,
+surprise,HMS Surprise,frigate,ENG,1794,28,38.4,9.8,200,Ex Unité (Frankreich)
+hermione,Hermione,frigate,FRA,1779,32,44.2,11.2,316,Brachte Lafayette nach Amerika
+bellepoule,La Belle Poule,frigate,FRA,1765,30,42.9,11.2,280,
+lutine,La Lutine,frigate,FRA,1779,32,43.9,11.4,240,Werte gerundet
+santabrigida,Santa Brígida,frigate,ESP,1785,34,44.0,12.0,300,Werte gerundet
+mercedes,Nuestra Señora de las Mercedes,frigate,ESP,1788,34,42.0,11.3,280,1804 vor Cádiz gesunken
+rose,HMS Rose,corvette,ENG,1757,20,33.9,9.3,160,
+bayonnaise,La Bayonnaise,corvette,FRA,1793,24,36.4,9.5,200,Werte gerundet
+queenanne,Queen Anne's Revenge,corvette,PIR,1710,40,31.0,7.6,300,Blackbeards Flaggschiff (ex La Concorde)
+royalfortune,Royal Fortune,corvette,PIR,1720,42,32.0,8.5,230,Bartholomew Roberts; Werte gerundet
+cruizer,HMS Cruizer,brig,ENG,1797,18,30.5,9.0,121,Cruizer-Klasse mit über 100 Schwesterschiffen
+speedy,HMS Speedy,brig,ENG,1782,14,24.1,7.8,90,Cochranes berühmte Brigg
+lexington,USS Lexington,brig,USA,1776,16,26.0,8.0,110,Werte gerundet
+pickle,HMS Pickle,schooner,ENG,1800,8,22.3,6.1,40,Brachte die Nachricht von Trafalgar nach England
+hannah,Hannah,schooner,USA,1775,4,23.0,6.5,40,Erstes Schiff der Kontinentalarmee; Werte gerundet
+amadis,Amadis,schooner,SWE,1783,4,20.0,5.5,30,Schwedische Königsyacht; 3D-Modell vorhanden (CC BY 4.0)
+revenge,Revenge,sloop,PIR,1717,10,20.0,6.5,70,Stede Bonnets Schaluppe; Werte gerundet
+william,William,sloop,PIR,1720,6,18.0,6.0,40,Calico Jack mit Anne Bonny und Mary Read; Werte gerundet
+gotheborg,Götheborg,indiaman,SWE,1738,30,40.9,11.0,140,Schwedischer Ostindienfahrer
+amsterdam,Amsterdam,indiaman,NED,1748,42,48.0,11.5,333,VOC-Schiff; Wrack bei Hastings
+sanjose,San José,galleon,ESP,1698,64,45.0,12.5,600,Schatzgaleone; 1708 vor Cartagena gesunken; Werte gerundet

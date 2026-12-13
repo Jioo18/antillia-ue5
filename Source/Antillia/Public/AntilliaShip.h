@@ -16,6 +16,7 @@ class UStaticMeshComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UDataTable;
+class UAntilliaShipGenerator;
 
 UCLASS()
 class ANTILLIA_API AAntilliaShip : public APawn
@@ -35,6 +36,8 @@ public:
 	/** Traeger fuer Seegang/Kraengung, damit die Kollisionsbox aufrecht bleibt */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<USceneComponent> MotionRoot;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UStaticMeshComponent> HullMesh;
+	/** Schiffswerft im Code: baut das Schiff aus seinen echten Massen, wenn kein Modell gesetzt ist */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UAntilliaShipGenerator> Generator;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schiff") TObjectPtr<UCameraComponent> Camera;
 
@@ -42,6 +45,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") TObjectPtr<UDataTable> ShipTable;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") TObjectPtr<UDataTable> WoodTable;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FName ShipClass = TEXT("schooner");
+	/** Historische Schiffe (DT_ShipDesigns) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") TObjectPtr<UDataTable> DesignTable;
+	/** z. B. victory, santisima, constitution. Leer = nur Schiffsklasse */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FName ShipDesign;
+	/** Immer die Werft im Code nutzen, auch wenn die Klasse ein fertiges Modell hat */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") bool bAlwaysGenerate = false;
+	/** Nation fuer Anstrich (ENG, ESP, FRA, NED, DAN, SWE, USA, PIR) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FName Nation = TEXT("ENG");
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") int32 Launched = 1780;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FName FrameWood = TEXT("cedar");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FName PlankWood = TEXT("cedar");
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FText ShipName = NSLOCTEXT("Antillia", "DefaultShip", "Fortuna");
@@ -63,6 +75,8 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") float TurnRateDeg = 6.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") bool bForeAftRig = true;
 
+	/** Vor Anker: Segel werden gezeigt, das Schiff faehrt aber nicht (Schaustueck, Hafen) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Fahrt") bool bAnchored = false;
 	/** Hoehe des Meeresspiegels in der Karte (cm) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Fahrt") float SeaLevel = 0.f;
 	/** Staerke des Seegangs (1 = normal) */

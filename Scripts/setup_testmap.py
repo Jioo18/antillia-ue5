@@ -39,6 +39,7 @@ TABLES = {
     "DT_Ports": "PortRow",
     "DT_Goods": "GoodRow",
     "DT_Nations": "NationRow",
+    "DT_ShipDesigns": "ShipDesignRow",
 }
 
 
@@ -68,6 +69,55 @@ def import_tables():
     for name in TABLES:
         ok = unreal.EditorAssetLibrary.does_asset_exist("/Game/Data/" + name)
         log("DataTable %s: %s" % (name, "ok" if ok else "FEHLT"))
+
+
+# ---------- 1b. Materialien fuer die Schiffswerft ----------
+MEL = unreal.MaterialEditingLibrary
+
+
+def make_material(name, sail=False):
+    path = "/Game/Materials/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        unreal.EditorAssetLibrary.delete_asset(path)
+    mat = asset_tools.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("two_sided", True)
+    vc = MEL.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -600, 0)
+    if sail:
+        # Segeltuch: Vertex-Farbe mal feines Leinenmuster, Licht scheint durch (Foliage-Modell)
+        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_TWO_SIDED_FOLIAGE)
+        MEL.connect_material_property(vc, "RGB", unreal.MaterialProperty.MP_BASE_COLOR)
+        sss = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -600, 300)
+        sss.set_editor_property("constant", unreal.LinearColor(0.42, 0.36, 0.26, 1.0))
+        MEL.connect_material_property(sss, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+        rough = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 200)
+        rough.set_editor_property("r", 0.95)
+        MEL.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    else:
+        # Holz und Farbe: RGB = Farbe, Alpha = Rauheit; leichte Holzmaserung per Rauschen
+        noise = MEL.create_material_expression(mat, unreal.MaterialExpressionNoise, -900, -200)
+        noise.set_editor_property("scale", 0.02)
+        noise.set_editor_property("output_min", 0.82)
+        noise.set_editor_property("output_max", 1.05)
+        mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, 0)
+        MEL.connect_material_expressions(vc, "RGB", mul, "A")
+        MEL.connect_material_expressions(noise, "", mul, "B")
+        MEL.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        MEL.connect_material_property(vc, "A", unreal.MaterialProperty.MP_ROUGHNESS)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    log("Material %s erstellt" % path)
+
+
+def make_materials():
+    try:
+        make_material("M_ShipWood")
+        make_material("M_Sail", sail=True)
+    except Exception as e:
+        unreal.log_error("[Antillia] Materialien: %s" % e)
+
+
+# Schiffe, die die Werft im Code nach echten Daten baut (Schaustuecke vor Anker)
+SHOWCASE = ["victory", "santisima", "bucentaure", "constitution", "hermione", "speedy", "queenanne", "pickle"]
 
 
 # ---------- 2. Karte ----------
@@ -178,10 +228,27 @@ def build_map():
         log("Kein Schiffsmodell gefunden, Platzhalter-Wuerfel gesetzt")
     ship.set_editor_property("auto_possess_player", unreal.AutoReceiveInput.PLAYER0)
 
+    # Historische Schiffe aus der Werft im Code, nebeneinander vor Anker
+    designs = unreal.load_asset("/Game/Data/DT_ShipDesigns")
+    y = 9000.0
+    for key in SHOWCASE:
+        s2 = spawn(unreal.AntilliaShip, (2000.0, y, 0), (0, 0, 0), key)
+        s2.set_editor_property("auto_possess_player", unreal.AutoReceiveInput.DISABLED)
+        s2.set_editor_property("ship_table", unreal.load_asset("/Game/Data/DT_Ships"))
+        s2.set_editor_property("wood_table", unreal.load_asset("/Game/Data/DT_Woods"))
+        s2.set_editor_property("design_table", designs)
+        s2.set_editor_property("ship_design", key)
+        s2.set_editor_property("anchored", True)
+        s2.set_editor_property("show_debug_hud", False)
+        s2.rerun_construction_scripts()
+        y += 6500.0
+    log("%d historische Schiffe aus der Werft gesetzt" % len(SHOWCASE))
+
     levels.save_current_level()
     log("Testkarte gespeichert: " + MAP_PATH)
 
 
 import_tables()
+make_materials()
 build_map()
 log("Fertig. Play druecken: A/D Ruder, W/S Segel, 1/2/3 Zeitraffer, rechte Maustaste Kamera.")

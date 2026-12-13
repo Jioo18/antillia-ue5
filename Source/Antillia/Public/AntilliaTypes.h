@@ -79,6 +79,25 @@ struct FShipClassRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UStaticMesh> Mesh;
 };
 
+/** Historisches Schiff (DT_ShipDesigns.csv): echte Masse, gehoert zu einer Schiffsklasse fuer Fahrwerte */
+USTRUCT(BlueprintType)
+struct FShipDesignRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
+	/** Zeile in DT_Ships (Fahrwerte, Takelung, Decks) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName ShipClass;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName Nation;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 Launched = 1750;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 Guns = 0;
+	/** Laenge Batteriedeck und Breite in Metern */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Length = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Beam = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 Crew = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Note;
+};
+
 /** Hafen (DT_Ports.csv). Lon/Lat in Grad. */
 USTRUCT(BlueprintType)
 struct FPortRow : public FTableRowBase

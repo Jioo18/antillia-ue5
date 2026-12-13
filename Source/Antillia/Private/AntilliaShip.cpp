@@ -1,6 +1,8 @@
 #include "AntilliaShip.h"
 #include "AntilliaWindSubsystem.h"
 #include "AntilliaTimeOfDay.h"
+#include "AntilliaShipGenerator.h"
+#include "Materials/MaterialInterface.h"
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -34,6 +36,9 @@ AAntilliaShip::AAntilliaShip()
 	HullMesh->SetupAttachment(MotionRoot);
 	HullMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	Generator = CreateDefaultSubobject<UAntilliaShipGenerator>(TEXT("Generator"));
+	Generator->SetupAttachment(MotionRoot);
+
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
 	CameraBoom->SetupAttachment(Collision);
 	CameraBoom->TargetArmLength = 6000.f;
@@ -63,8 +68,39 @@ void AAntilliaShip::BeginPlay()
 	HullPoints = MaxHull;
 }
 
+namespace
+{
+	FShipPaint PaintForNation(FName Nation, int32 Launched)
+	{
+		FShipPaint Pt;
+		const FLinearColor Black(0.025f, 0.022f, 0.02f), Ochre(0.58f, 0.40f, 0.11f), Red(0.32f, 0.04f, 0.03f);
+		const FLinearColor White(0.78f, 0.76f, 0.68f), Wood(0.24f, 0.14f, 0.07f);
+		Pt.Hull = Black; Pt.Strake = Ochre; Pt.Lids = Black; Pt.Trim = Red;
+		if (Nation == TEXT("ESP")) { Pt.Hull = FLinearColor(0.22f, 0.03f, 0.02f); Pt.Strake = White; Pt.Lids = Pt.Hull; }
+		else if (Nation == TEXT("FRA")) { Pt.Strake = FLinearColor(0.30f, 0.05f, 0.035f); }
+		else if (Nation == TEXT("NED")) { Pt.Hull = Wood; Pt.Trim = FLinearColor(0.08f, 0.22f, 0.10f); }
+		else if (Nation == TEXT("DAN")) { Pt.Strake = White; }
+		else if (Nation == TEXT("SWE")) { Pt.Hull = Wood; Pt.Strake = FLinearColor(0.05f, 0.16f, 0.36f); Pt.Lids = Pt.Strake; }
+		else if (Nation == TEXT("USA")) { Pt.Strake = White; }
+		else if (Nation == TEXT("PIR")) { Pt.Hull = FLinearColor(0.05f, 0.04f, 0.035f); Pt.Strake = FLinearColor(0.16f, 0.10f, 0.06f); Pt.Sail = FLinearColor(0.52f, 0.47f, 0.40f); }
+		Pt.bCoppered = Launched >= 1780;
+		if (Launched < 1760) Pt.Sail = Pt.Sail * 0.92f;
+		return Pt;
+	}
+}
+
 void AAntilliaShip::ApplyClassStats()
 {
+	// Historischer Entwurf ueberschreibt Klasse, Masse, Kanonen, Nation
+	const FShipDesignRow* Design = (DesignTable && !ShipDesign.IsNone()) ? DesignTable->FindRow<FShipDesignRow>(ShipDesign, TEXT("ApplyClassStats")) : nullptr;
+	if (Design)
+	{
+		ShipClass = Design->ShipClass;
+		Nation = Design->Nation;
+		Launched = Design->Launched;
+		ShipName = Design->DisplayName;
+	}
+
 	const FShipClassRow* C = ShipTable ? ShipTable->FindRow<FShipClassRow>(ShipClass, TEXT("ApplyClassStats")) : nullptr;
 	const FWoodRow* F = WoodTable ? WoodTable->FindRow<FWoodRow>(FrameWood, TEXT("ApplyClassStats")) : nullptr;
 	const FWoodRow* P = WoodTable ? WoodTable->FindRow<FWoodRow>(PlankWood, TEXT("ApplyClassStats")) : nullptr;
@@ -74,24 +110,56 @@ void AAntilliaShip::ApplyClassStats()
 	if (!F) F = &Default;
 	if (!P) P = &Default;
 
+	const float LengthM = (Design && Design->Length > 0.f) ? Design->Length : C->Length;
+	const float BeamM = (Design && Design->Beam > 0.f) ? Design->Beam : C->Beam;
+	const float DraftM = C->Draft * LengthM / FMath::Max(C->Length, 1.f);
+	const int32 Guns = (Design && Design->Guns > 0) ? Design->Guns : C->Guns;
+	const float SizeFactor = LengthM / FMath::Max(C->Length, 1.f);
+
 	// Gleiche Formeln wie im Browser-Prototyp: Spanten tragen mehr zur Struktur bei, Beplankung mehr zur Panzerung.
-	MaxHull = C->Hull * (F->HullMul * 0.6f + P->HullMul * 0.4f);
+	MaxHull = C->Hull * SizeFactor * SizeFactor * (F->HullMul * 0.6f + P->HullMul * 0.4f);
 	ArmorValue = C->Armor * (F->ArmorMul * 0.4f + P->ArmorMul * 0.6f);
 	MaxSpeedKnots = C->SpeedKn * (F->SpeedMul + P->SpeedMul) * 0.5f;
 	TurnRateDeg = C->TurnRate * (F->TurnMul + P->TurnMul) * 0.5f;
 	bForeAftRig = (C->Rig == TEXT("gaff") || C->Rig == TEXT("lateen"));
 
 	// Kollisionsbox an Schiffsgroesse anpassen (Meter -> cm)
-	Collision->SetBoxExtent(FVector(C->Length * 50.f, C->Beam * 50.f, C->Draft * 100.f));
-	CameraBoom->TargetArmLength = FMath::Max(3000.f, C->Length * 180.f);
+	Collision->SetBoxExtent(FVector(LengthM * 50.f, BeamM * 50.f, DraftM * 100.f));
+	CameraBoom->TargetArmLength = FMath::Max(3000.f, LengthM * 180.f);
 
-	if (!C->Mesh.IsNull())
+	UStaticMesh* Model = (!bAlwaysGenerate && !Design && !C->Mesh.IsNull()) ? C->Mesh.LoadSynchronous() : nullptr;
+	if (!Model && !bAlwaysGenerate && !Design && HullMesh->GetStaticMesh() && HullMesh->GetStaticMesh()->GetName() != TEXT("Cube"))
 	{
-		if (UStaticMesh* M = C->Mesh.LoadSynchronous())
-		{
-			HullMesh->SetStaticMesh(M);
-		}
+		Model = HullMesh->GetStaticMesh(); // im Editor gesetztes Modell behalten
 	}
+
+	if (Model)
+	{
+		HullMesh->SetStaticMesh(Model);
+		HullMesh->SetVisibility(true);
+		Generator->ClearAllMeshSections();
+		Generator->SetVisibility(false);
+		return;
+	}
+
+	// Schiffswerft im Code
+	HullMesh->SetVisibility(false);
+	Generator->SetVisibility(true);
+	if (!Generator->WoodMaterial) Generator->WoodMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipWood.M_ShipWood"));
+	if (!Generator->SailMaterial) Generator->SailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Sail.M_Sail"));
+
+	FShipBuildParams Bp;
+	Bp.Length = LengthM;
+	Bp.Beam = BeamM;
+	Bp.Draft = DraftM;
+	Bp.Guns = Guns;
+	Bp.Masts = C->Masts;
+	Bp.Rig = C->Rig;
+	Bp.GunDecks = Guns >= 50 ? C->Decks : (Guns >= 28 ? 1 : 0);
+	Bp.Castle = C->Rig == TEXT("galleon") ? 1.f : (Launched < 1720 ? 0.6f : 0.25f);
+	Bp.Paint = PaintForNation(Nation, Launched);
+	Bp.Seed = GetTypeHash(ShipDesign.IsNone() ? ShipClass : ShipDesign);
+	Generator->BuildShip(Bp);
 }
 
 float AAntilliaShip::RelativeWindDeg() const
@@ -190,7 +258,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	const float SailFactor = Sails == ESailSetting::Full ? 1.f : (Sails == ESailSetting::Battle ? 0.65f : 0.f);
 	const float WindFactor = FMath::Clamp(WindKn / 14.f, 0.25f, 1.35f);
 	const float HullFactor = 0.6f + 0.4f * HullPoints / FMath::Max(MaxHull, 1.f);
-	const float TargetKn = MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * HullFactor;
+	const float TargetKn = bAnchored ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * HullFactor;
 	// Grosse Schiffe beschleunigen traeger
 	const float Accel = TargetKn > SpeedKnots ? 0.35f : 0.5f;
 	SpeedKnots = FMath::FInterpTo(SpeedKnots, TargetKn, Dt, Accel);
@@ -228,6 +296,15 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	const float PitchWave = (FMath::Sin(SwellTime * 0.8f + 0.6f) * 1.6f + FMath::Sin(SwellTime * 1.9f) * 0.5f) * S;
 	const float RollWave = (FMath::Sin(SwellTime * 0.65f + 2.f) * 2.2f + FMath::Sin(SwellTime * 1.4f) * 0.7f) * S;
 	MotionRoot->SetRelativeLocationAndRotation(FVector(0.f, 0.f, Bob), FRotator(PitchWave, 0.f, Heel + RollWave));
+
+	// Segel: Rahen brassen, Fuellung nach Kurs zum Wind
+	if (Generator && Generator->IsVisible())
+	{
+		const float Brace = FMath::Clamp(-FMath::Sign(Rel) * (180.f - FMath::Abs(Rel)) * 0.4f, -35.f, 35.f);
+		const float Fill = FMath::Abs(Rel) < 35.f ? -0.3f : FMath::Clamp(GetPointOfSailFactor() * WindFactor, 0.15f, 1.f);
+		const float SetAmount = Sails == ESailSetting::Full ? 1.f : (Sails == ESailSetting::Battle ? 0.65f : 0.f);
+		Generator->UpdateSails(Brace, Fill, SetAmount);
+	}
 
 	if (bShowDebugHud) DrawDebugHud();
 }
