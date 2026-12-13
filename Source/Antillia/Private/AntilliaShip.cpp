@@ -73,16 +73,18 @@ namespace
 	FShipPaint PaintForNation(FName Nation, int32 Launched)
 	{
 		FShipPaint Pt;
-		const FLinearColor Black(0.025f, 0.022f, 0.02f), Ochre(0.58f, 0.40f, 0.11f), Red(0.32f, 0.04f, 0.03f);
-		const FLinearColor White(0.78f, 0.76f, 0.68f), Wood(0.24f, 0.14f, 0.07f);
+		const FLinearColor Black(0.018f, 0.016f, 0.014f), Ochre(0.40f, 0.25f, 0.055f), Red(0.20f, 0.022f, 0.016f);
+		const FLinearColor White(0.52f, 0.50f, 0.44f), Wood(0.16f, 0.09f, 0.045f);
 		Pt.Hull = Black; Pt.Strake = Ochre; Pt.Lids = Black; Pt.Trim = Red;
-		if (Nation == TEXT("ESP")) { Pt.Hull = FLinearColor(0.22f, 0.03f, 0.02f); Pt.Strake = White; Pt.Lids = Pt.Hull; }
+		if (Nation == TEXT("ESP")) { Pt.Hull = FLinearColor(0.16f, 0.02f, 0.014f); Pt.Strake = White; Pt.Lids = Pt.Hull; }
 		else if (Nation == TEXT("FRA")) { Pt.Strake = FLinearColor(0.30f, 0.05f, 0.035f); }
 		else if (Nation == TEXT("NED")) { Pt.Hull = Wood; Pt.Trim = FLinearColor(0.08f, 0.22f, 0.10f); }
 		else if (Nation == TEXT("DAN")) { Pt.Strake = White; }
 		else if (Nation == TEXT("SWE")) { Pt.Hull = Wood; Pt.Strake = FLinearColor(0.05f, 0.16f, 0.36f); Pt.Lids = Pt.Strake; }
 		else if (Nation == TEXT("USA")) { Pt.Strake = White; }
-		else if (Nation == TEXT("PIR")) { Pt.Hull = FLinearColor(0.05f, 0.04f, 0.035f); Pt.Strake = FLinearColor(0.16f, 0.10f, 0.06f); Pt.Sail = FLinearColor(0.52f, 0.47f, 0.40f); }
+		else if (Nation == TEXT("PIR")) { Pt.Hull = FLinearColor(0.05f, 0.04f, 0.035f); Pt.Strake = FLinearColor(0.16f, 0.10f, 0.06f); Pt.Sail = FLinearColor(0.30f, 0.27f, 0.22f); }
+		Pt.Deck = FLinearColor(0.17f, 0.12f, 0.07f);
+		if (Nation != TEXT("PIR")) Pt.Sail = FLinearColor(0.50f, 0.45f, 0.36f);
 		Pt.bCoppered = Launched >= 1780;
 		if (Launched < 1760) Pt.Sail = Pt.Sail * 0.92f;
 		return Pt;

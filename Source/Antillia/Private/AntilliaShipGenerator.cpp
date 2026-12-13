@@ -129,7 +129,7 @@ float UAntilliaShipGenerator::RailHeightAt(float U) const
 float UAntilliaShipGenerator::HalfBeamAt(float U, float Z) const
 {
 	// Grundriss in Hoehe der Wasserlinie
-	float Plan = U >= 0.f ? 1.f - FMath::Pow(U, 2.4f) : 1.f - FMath::Pow(-U, 4.f) * 0.42f;
+	float Plan = U >= 0.f ? 1.f - FMath::Pow(U, 2.4f) : 1.f - FMath::Pow(-U, 3.2f) * 0.5f;
 	Plan = FMath::Max(Plan, 0.f);
 
 	float W;
@@ -154,7 +154,7 @@ float UAntilliaShipGenerator::HalfBeamAt(float U, float Z) const
 	else
 	{
 		const float H = FMath::Clamp(Z / FMath::Max(RailHeightAt(U), 1.f), 0.f, 1.f);
-		const float Tumble = 1.f - 0.12f * H * H * (1.f - FMath::Abs(U));            // Einzug der Bordwand
+		const float Tumble = 1.f - 0.22f * H * H;                                       // Einzug der Bordwand (tumblehome)
 		const float Flare = 0.10f * H * FMath::Max(U - 0.6f, 0.f) / 0.4f;           // ausfallender Bug
 		W = Plan * (Tumble + Flare);
 	}
@@ -394,6 +394,108 @@ void UAntilliaShipGenerator::BuildGuns()
 			const FVector C(Back.X - 30.f, Back.Y * Y, Rz + 70.f);
 			Det.Tube(C - FVector(0, 0, 70.f), C, 4.f, 4.f, IronCol, 6);
 			Det.Box(C + FVector(0, 0, 30.f), FVector(22.f, 22.f, 32.f), FQuat::Identity, GoldCol);
+		}
+	}
+
+	// --- Decksausruestung, Galerien, Galion ---
+	{
+		const FLinearColor Grating(0.07f, 0.05f, 0.03f, 0.85f);
+		const FLinearColor Hammock(0.30f, 0.28f, 0.23f, 0.95f);
+		const FLinearColor BoatCol(0.20f, 0.12f, 0.06f, 0.7f);
+		auto DeckAt = [this](float Uq) { return RailHeightAt(Uq) - 110.f; };
+
+		// Graetings und Luken zwischen den Masten
+		for (float Ug : { 0.32f, 0.14f, -0.22f, -0.4f })
+		{
+			const float Wg = FMath::Min(0.09f * B, HalfBeamAt(Ug, DeckAt(Ug)) * 0.5f);
+			Det.Box(FVector(Ug * L * 0.5f, 0.f, DeckAt(Ug) + 12.f), FVector(0.025f * L, Wg, 12.f), FQuat::Identity, Grating);
+		}
+		// Gangspill
+		{
+			const float Uc = -0.3f;
+			const FVector Cb(Uc * L * 0.5f, 0.f, DeckAt(Uc));
+			Det.Tube(Cb, Cb + FVector(0, 0, 95.f), 0.035f * B, 0.03f * B, SparCol, 10);
+			Det.Box(Cb + FVector(0, 0, 80.f), FVector(0.06f * B, 6.f, 4.f), FQuat::Identity, SparCol);
+			Det.Box(Cb + FVector(0, 0, 80.f), FVector(6.f, 0.06f * B, 4.f), FQuat::Identity, SparCol);
+		}
+		// Steuerrad
+		{
+			const float Uw = -0.68f;
+			const FVector Wc(Uw * L * 0.5f, 0.f, DeckAt(Uw) + 110.f);
+			Det.Box(Wc - FVector(0, 0, 60.f), FVector(10.f, 25.f, 50.f), FQuat::Identity, SparCol);
+			const int32 Seg = 12;
+			for (int32 k = 0; k < Seg; ++k)
+			{
+				const float A0 = 2.f * PI * k / Seg, A1 = 2.f * PI * (k + 1) / Seg;
+				Det.Tube(Wc + FVector(12.f, 0.f, 0.f) + FVector(0, FMath::Cos(A0), FMath::Sin(A0)) * 75.f,
+					Wc + FVector(12.f, 0.f, 0.f) + FVector(0, FMath::Cos(A1), FMath::Sin(A1)) * 75.f, 4.f, 4.f, SparCol, 4);
+				if (k % 2 == 0) Det.Tube(Wc + FVector(12.f, 0, 0), Wc + FVector(12.f, 0, 0) + FVector(0, FMath::Cos(A0), FMath::Sin(A0)) * 95.f, 2.5f, 2.f, SparCol, 4);
+			}
+		}
+		// Beiboote mittschiffs (groessere Schiffe)
+		if (P.Guns >= 18)
+		{
+			const int32 NB = P.Guns >= 60 ? 2 : 1;
+			for (int32 bI = 0; bI < NB; ++bI)
+			{
+				const float Ub = 0.18f - bI * 0.14f;
+				const FVector Bc(Ub * L * 0.5f, (bI - (NB - 1) * 0.5f) * 0.2f * B, DeckAt(Ub) + 75.f);
+				const float BL = FMath::Clamp(0.1f * L, 450.f, 1000.f);
+				Det.Box(Bc, FVector(BL * 0.5f, 0.07f * B + 40.f, 35.f), FQuat::Identity, BoatCol);
+				Det.Box(Bc + FVector(0, 0, 30.f), FVector(BL * 0.44f, 0.06f * B + 30.f, 8.f), FQuat::Identity, Grating);
+				Det.Box(Bc + FVector(BL * 0.5f + 40.f, 0, 0), FVector(40.f, 0.035f * B + 20.f, 25.f), FQuat::Identity, BoatCol);
+			}
+		}
+		// Haengemattsnetze auf der Reling
+		if (P.Guns >= 20)
+		{
+			const int32 NH = 24;
+			for (float Side : { 1.f, -1.f })
+			{
+				for (int32 k = 0; k < NH; ++k)
+				{
+					const float Ua = FMath::Lerp(-0.62f, 0.5f, (float)k / NH);
+					const float Ub2 = FMath::Lerp(-0.62f, 0.5f, (float)(k + 1) / NH);
+					const FVector Pa = HullPoint(this, Ua, RailHeightAt(Ua), Side, L, RailMax, HB, RH, KD);
+					const FVector Pb = HullPoint(this, Ub2, RailHeightAt(Ub2), Side, L, RailMax, HB, RH, KD);
+					const FVector Mid = (Pa + Pb) * 0.5f - FVector(0, Side * 18.f, -22.f);
+					const FQuat Q = FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(Pb.Y - Pa.Y, Pb.X - Pa.X)), 0.f).Quaternion();
+					Det.Box(Mid, FVector((Pb - Pa).Size() * 0.5f + 2.f, 16.f, 22.f), Q, Hammock);
+				}
+			}
+		}
+		// Seitengalerien am Heck (Linienschiffe, Fregatten)
+		if (P.GunDecks >= 1)
+		{
+			const float Uq = -0.9f;
+			const float Z0 = P.GunDecks >= 2 ? 200.f + 210.f * (P.GunDecks - 1) - 40.f : 200.f + 60.f;
+			const float Z1 = RailHeightAt(Uq) - 20.f;
+			for (float Side : { 1.f, -1.f })
+			{
+				const FVector Hp = HullPoint(this, Uq, (Z0 + Z1) * 0.5f, Side, L, RailMax, HB, RH, KD);
+				const FVector Ctr(Hp.X, Hp.Y + Side * 32.f, (Z0 + Z1) * 0.5f);
+				Det.Box(Ctr, FVector(0.045f * L, 32.f, (Z1 - Z0) * 0.5f), FQuat::Identity, WithRough(P.Paint.Hull, 0.6f));
+				const int32 Tiers = FMath::Max(1, FMath::RoundToInt((Z1 - Z0) / 200.f));
+				for (int32 t = 0; t < Tiers; ++t)
+				{
+					const float Zt = Z0 + (t + 0.55f) * (Z1 - Z0) / Tiers;
+					Det.Box(FVector(Ctr.X, Ctr.Y + Side * 33.f, Zt), FVector(0.035f * L, 1.5f, 38.f), FQuat::Identity, WithRough(P.Paint.Strake, 0.5f));
+					Det.Box(FVector(Ctr.X, Ctr.Y + Side * 35.f, Zt), FVector(0.03f * L, 1.5f, 30.f), FQuat::Identity, GlassCol);
+				}
+				Det.Box(FVector(Ctr.X, Ctr.Y, Z1 + 25.f), FVector(0.05f * L, 40.f, 25.f), FQuat::Identity, GoldCol);
+			}
+		}
+		// Galion mit Galionsfigur
+		{
+			const float Zs = RailHeightAt(1.f) - 160.f;
+			const FVector Stem = HullPoint(this, 1.f, Zs, 1.f, L, RailMax, HB, RH, KD);
+			const FVector Tip = Stem + FVector(0.045f * L + 60.f, 0.f, 40.f);
+			Det.Tube(Stem - FVector(30.f, 0, 120.f), Tip, 0.02f * B + 12.f, 0.012f * B + 8.f, WithRough(P.Paint.Hull, 0.6f), 8);
+			Det.Tube(Tip - FVector(25.f, 0, 10.f), Tip + FVector(35.f, 0, 90.f), 0.018f * B + 14.f, 0.012f * B + 10.f, GoldCol, 8);
+			for (float Side : { 1.f, -1.f })
+			{
+				Det.Tube(Stem + FVector(-60.f, Side * 0.06f * B, 60.f), Tip + FVector(-20.f, Side * 8.f, 20.f), 4.f, 4.f, GoldCol, 4);
+			}
 		}
 	}
 
@@ -708,7 +810,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 				{
 					const float Tu = (float)u / NU * 2.f - 1.f;
 					const float Half = FMath::Lerp(TopHalf, BotHalf, Tv);
-					const float Belly = Fill * 0.13f * Height * (1.f - Tu * Tu * 0.7f) * FMath::Sin(Tv * PI * 0.9f + 0.15f);
+					const float Belly = Fill * 0.2f * Height * (1.f - Tu * Tu * 0.7f) * FMath::Sin(Tv * PI * 0.9f + 0.15f);
 					FVector Lp(Belly, Tu * Half, -Tv * Height);
 					FVector Lf(10.f + 8.f * FMath::Sin(Tu * 9.f), Tu * TopHalf * 0.92f, -25.f - Tv * 18.f);
 					const FRotator Rot(0.f, CurBrace, 0.f);
