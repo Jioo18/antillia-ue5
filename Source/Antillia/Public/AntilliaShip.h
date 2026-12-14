@@ -133,6 +133,7 @@ private:
 	int32 LogFrames = 0;
 	double LogRealSeconds = 0.0;
 	bool bWreckTestDone = false, bWreckTarget = false;
+	float LeadParallelYaw = 0.f; bool bHasLeadParallel = false; // Spitzenschiff: gewaehlte Richtung entlang der Gegnerlinie (Hysterese)
 	float WaveZ = 0.f;
 	/** KI: Kurs nach Linie, Gegner und Wind */
 	void UpdateAI(float DeltaSeconds);

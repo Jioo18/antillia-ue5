@@ -438,7 +438,16 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	const float RudderHealth = Damage ? FMath::Max(Damage->Rudder, 0.15f) : 1.f;
 	Rudder = FMath::FInterpTo(Rudder, (bOutOfAction ? 0.f : RudderInput) * RudderHealth, Dt, 2.5f);
 	const float Steerage = FMath::Clamp(SpeedKnots / 4.f, 0.15f, 1.f); // ohne Fahrt kaum Ruderwirkung
-	YawRate = FMath::FInterpTo(YawRate, Rudder * TurnRateDeg * Steerage, Dt, 1.5f);
+	// In den Wind geraten ("in irons"): ohne Fahrt wirkt das Ruder nicht. Wie damals Vorsegel back setzen: der Wind
+	// drueckt den Bug herum, bis das Schiff abfaellt und wieder Fahrt aufnimmt. Im Test lag sonst die Victory
+	// nach dem Wenden minutenlang mit dem Bug im Wind fest.
+	float IronsYaw = 0.f;
+	if (!bAnchored && !bOutOfAction && Sails != ESailSetting::Furled && SpeedKnots < 2.f)
+	{
+		const float RelW = RelativeWindDeg();
+		if (FMath::Abs(RelW) < (bForeAftRig ? 40.f : 55.f)) IronsYaw = -(RelW >= 0.f ? 1.f : -1.f) * TurnRateDeg * 0.5f;
+	}
+	YawRate = FMath::FInterpTo(YawRate, Rudder * TurnRateDeg * Steerage + IronsYaw, Dt, 1.5f);
 
 	FRotator Rot = GetActorRotation();
 	Rot.Yaw += YawRate * Dt;
@@ -453,7 +462,14 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	SetActorLocation(Loc + Move, true, &Hit);
 	if (Hit.bBlockingHit)
 	{
-		SpeedKnots *= 0.3f; // auf Grund gelaufen
+		if (Cast<AAntilliaShip>(Hit.GetActor()))
+		{
+			// Zwei Schiffe aneinander: vorher blieben sie fuer immer verkeilt (jedes Bild Fahrt * 0.3). Jetzt treiben sie
+			// langsam auseinander und reiben dabei Fahrt ab, wie zwei Rumpfe, die sich gegenseitig wegdruecken.
+			AddActorWorldOffset(Hit.Normal.GetSafeNormal2D() * 60.f * Dt, false);
+			SpeedKnots *= FMath::Pow(0.5f, Dt);
+		}
+		else SpeedKnots *= 0.3f; // auf Grund gelaufen
 	}
 
 	// --- Seegang und Kraengung (nur Optik) ---
@@ -604,14 +620,20 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		const float BearingYaw = (float)To.Rotation().Yaw;
 		const float EnemyYaw = EnemyHeading.IsNearlyZero() ? BearingYaw : (float)EnemyHeading.Rotation().Yaw;
 		// Parallel zum Gegner: gleiche oder Gegenrichtung, je nachdem was naeher am eigenen Kurs liegt
+		// Richtung entlang der feindlichen Linienachse: die zuletzt gewaehlte beibehalten (Hysterese). Vorher wurde jedes Bild
+		// die zum eigenen Kurs naechste genommen; wendete der Gegner, kippte auch unsere Wahl, und beide Spitzenschiffe
+		// drehten im Test immer wieder umeinander herum.
+		const float RefYaw = bHasLeadParallel ? LeadParallelYaw : MyYaw;
 		float Parallel = EnemyYaw;
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw + 180.f)) < FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw))) Parallel = EnemyYaw + 180.f;
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(RefYaw, EnemyYaw + 180.f)) < FMath::Abs(FMath::FindDeltaAngleDegrees(RefYaw, EnemyYaw))) Parallel = EnemyYaw + 180.f;
 		// Nach dem Passieren auf Gegenkurs liegt der Gegner achteraus: die Linie wendet nacheinander
 		// (das Spitzenschiff dreht, die Hinterleute folgen seinem Kielwasser) und greift auf gleichem Kurs erneut an
 		{
 			const FVector ParDirNow = FRotator(0.f, Parallel, 0.f).Vector();
 			if ((float)FVector::DotProduct(To, ParDirNow) < -30000.f) Parallel += 180.f;
 		}
+		LeadParallelYaw = FRotator::NormalizeAxis(Parallel);
+		bHasLeadParallel = true;
 		const float TowardSign = FMath::Sign(FMath::FindDeltaAngleDegrees(Parallel, BearingYaw));
 		if (Dist > 150000.f) { OutYaw = Parallel + TowardSign * 40.f; OutState = TEXT("naehert sich dem Gegner"); return; }
 
@@ -654,6 +676,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		{
 			// Station im Kielwasser des Vordermanns: auf seiner Spur eine Kabellaenge zurueck
 			FVector Station = Ahead->GetActorLocation() - Ahead->GetActorForwardVector() * LineSpacing;
+			int32 StationIdx = -1;
 			{
 				float Walked = 0.f;
 				FVector Prev = Ahead->GetActorLocation();
@@ -663,6 +686,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 					if (Walked + Seg >= LineSpacing)
 					{
 						Station = FMath::Lerp(Prev, Ahead->Trail[i], (LineSpacing - Walked) / FMath::Max(Seg, 1.f));
+						StationIdx = i;
 						break;
 					}
 					Walked += Seg;
@@ -676,10 +700,41 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 			const float Blend = FMath::Clamp((StationDist - 3000.f) / 12000.f, 0.f, 1.f);
 			const float Correction = FMath::Clamp(FMath::FindDeltaAngleDegrees(AheadYaw, (float)ToStation.Rotation().Yaw), -25.f, 25.f) * FMath::Clamp(StationDist / 6000.f, 0.f, 1.f);
 			DesiredYaw = AheadYaw + Correction + FMath::FindDeltaAngleDegrees(AheadYaw + Correction, (float)ToStation.Rotation().Yaw) * Blend; // Winkel ueber den kurzen Weg mischen
+			// Im Kielwasser bleiben: dem Weg des Vordermanns folgen statt direkt auf die Station zu halten. Wendet die Linie,
+			// laeuft jeder Hinterlemann erst bis zum Wendepunkt weiter und dreht dort (Wenden nacheinander). Vorher schnitten
+			// die Hinterleute die Kurve ab, liefen dem zurueckkommenden Spitzenschiff in die Seite und verkeilten sich.
+			if (StationIdx > 0)
+			{
+				const TArray<FVector>& T = Ahead->Trail;
+				int32 Best = -1; float BestD = TNumericLimits<float>::Max();
+				for (int32 i = 0; i <= StationIdx; ++i)
+				{
+					const float D = (float)FVector::Dist2D(T[i], Me);
+					if (D < BestD) { BestD = D; Best = i; }
+				}
+				if (Best >= 0 && BestD < 30000.f)
+				{
+					const float LookAhead = FMath::Max(6000.f, BestD * 1.5f);
+					FVector Aim = Station, P = T[Best];
+					float W = 0.f;
+					for (int32 i = Best + 1; i < T.Num(); ++i)
+					{
+						const float S = (float)FVector::Dist2D(P, T[i]);
+						if (W + S >= LookAhead) { Aim = FMath::Lerp(P, T[i], (LookAhead - W) / FMath::Max(S, 1.f)); break; }
+						W += S; P = T[i];
+					}
+					DesiredYaw = (float)(Aim - Me).Rotation().Yaw;
+				}
+			}
 			// Ist die Station vor mir (zu weit zurueck) -> mehr Segel, hinter mir (aufgelaufen) -> weniger
 			const float Along = (float)FVector::DotProduct(ToStation, GetActorForwardVector());
+			// Nur bremsen, wenn der Vordermann vor uns in gleicher Richtung laeuft. Beim Wenden kommt er auf
+			// Gegenkurs dicht vorbei; vorher bargen die Hinterleute dann alle Segel, lagen mit 0 kn fest und
+			// konnten ohne Fahrt nicht mehr drehen (im Test minutenlang).
+			const bool bSameWay = FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, AheadYaw)) < 70.f;
+			const bool bAheadInFront = (float)FVector::DotProduct(Ahead->GetActorLocation() - Me, GetActorForwardVector()) > 0.f;
 			if (Along > 4000.f) WantSails = ESailSetting::Full;
-			else if (Along < -4000.f || (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) < LineSpacing * 0.55f) WantSails = ESailSetting::Furled;
+			else if (bSameWay && (Along < -4000.f || (bAheadInFront && (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) < LineSpacing * 0.55f))) WantSails = ESailSetting::Furled;
 			AIState = FString::Printf(TEXT("Linie Platz %d, %.0f m hinter %s"), LineIndex + 1, (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) / 100.f, *Ahead->ShipName.ToString());
 		}
 	}
@@ -721,10 +776,15 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 
 	// Drehen: bei grossen Kursaenderungen nicht durch den Wind wenden, sondern halsen
 	float Delta = FMath::FindDeltaAngleDegrees(MyYaw, DesiredYaw);
-	if (FMath::Abs(Delta) > 60.f)
+	// Den ganzen Drehbogen pruefen (vorher nur seine Mitte): fuehrt er durch den Wind, andersherum drehen (halsen)
+	if (FMath::Abs(Delta) > 30.f)
 	{
-		const float Mid = MyYaw + Delta * 0.5f;
-		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Mid, WindFrom)) < NoGo) Delta -= FMath::Sign(Delta) * 360.f;
+		bool bThroughWind = false;
+		for (float S = 0.15f; S < 1.f; S += 0.15f)
+		{
+			if (FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw + Delta * S, WindFrom)) < NoGo - 10.f) { bThroughWind = true; break; }
+		}
+		if (bThroughWind) Delta -= FMath::Sign(Delta) * 360.f;
 	}
 	RudderInput = FMath::Clamp(Delta / 25.f, -1.f, 1.f);
 
@@ -752,9 +812,12 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 			{
 				// Er laeuft vor uns her: zur Seite halten, nur ganz nah die Segel bergen
 				RudderInput = FMath::Clamp(RudderInput - FMath::Sign(Ang == 0.f ? 1.f : Ang) * 0.8f, -1.f, 1.f);
-				WantSails = D < HullLengthM * 130.f ? ESailSetting::Furled : ESailSetting::Battle;
+				// Liegt er still, bringt Segelbergen nichts: mit Fahrt drumherum steuern
+				WantSails = (D < HullLengthM * 130.f && O->SpeedKnots > 1.f) ? ESailSetting::Furled : ESailSetting::Battle;
 			}
 		}
 	}
+	// Ohne Fahrt wirkt das Ruder nicht: muss das Schiff noch drehen, nicht mit geborgenen Segeln liegen bleiben
+	if (WantSails == ESailSetting::Furled && SpeedKnots < 1.5f && FMath::Abs(Delta) > 20.f) WantSails = ESailSetting::Battle;
 	Sails = WantSails;
 }

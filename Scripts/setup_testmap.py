@@ -321,10 +321,10 @@ def make_fx_materials():
         sat = MEL.create_material_expression(mat, unreal.MaterialExpressionSaturate, -650, 750)
         MEL.connect_material_expressions(dp, "", sat, "")
         pw = MEL.create_material_expression(mat, unreal.MaterialExpressionPower, -500, 750)
-        pw.set_editor_property("const_exponent", 6.0)
+        pw.set_editor_property("const_exponent", 8.0)  # enger um die Sonne
         MEL.connect_material_expressions(sat, "", pw, "Base")
         sc = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -500, 650)
-        sc.set_editor_property("constant", unreal.LinearColor(2.4, 1.8, 1.1, 1.0))
+        sc.set_editor_property("constant", unreal.LinearColor(0.9, 0.55, 0.22, 1.0))  # 2.4/1.8/1.1 brannte gegen die Sonne zu strukturlosem Weiss aus; waermer und schwaecher
         bl = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 700)
         MEL.connect_material_expressions(sc, "", bl, "A")
         MEL.connect_material_expressions(pw, "", bl, "B")
