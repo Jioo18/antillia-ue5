@@ -1,0 +1,80 @@
+// Spielstand (Slot "Antillia"): Zeit, Wind, Kasse, Ladung, Maerkte, Laufbahn und die eigene Flotte mit Schaeden
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/SaveGame.h"
+#include "AntilliaSave.generated.h"
+
+USTRUCT()
+struct FAntilliaSavedStock
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Port;
+	UPROPERTY() FName Good;
+	UPROPERTY() float Stock = 0.f;
+	UPROPERTY() float Target = 0.f;
+};
+
+USTRUCT()
+struct FAntilliaSavedShip
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Design;
+	UPROPERTY() FName ShipClass;
+	UPROPERTY() FString Name;
+	UPROPERTY() FName FrameWood;
+	UPROPERTY() FName PlankWood;
+	UPROPERTY() int32 FleetIndex = 0;
+	UPROPERTY() FVector Location = FVector::ZeroVector;
+	UPROPERTY() float Yaw = 0.f;
+	UPROPERTY() uint8 Sails = 0;
+	UPROPERTY() bool bAnchored = false;
+	// Schaeden und Mannschaft
+	UPROPERTY() TArray<float> HullSections;
+	UPROPERTY() TArray<float> MastHealth;
+	UPROPERTY() float SailHealth = 1.f;
+	UPROPERTY() float Rudder = 1.f;
+	UPROPERTY() int32 Crew = 0;
+	UPROPERTY() float Morale = 100.f;
+	UPROPERTY() float Water = 0.f;
+	UPROPERTY() float TowFatigue = 0.f;
+};
+
+UCLASS()
+class ANTILLIA_API UAntilliaSaveGame : public USaveGame
+{
+	GENERATED_BODY()
+public:
+	static constexpr const TCHAR* SlotName = TEXT("Antillia");
+
+	UPROPERTY() int32 Version = 1;
+	UPROPERTY() FString SavedAt;
+	UPROPERTY() FString Reason;
+	UPROPERTY() FString Map;
+
+	// Zeit
+	UPROPERTY() float Hour = 14.f;
+	UPROPERTY() int32 Day = 1;
+	UPROPERTY() int32 Month = 3;
+	UPROPERTY() int32 Year = 1715;
+	UPROPERTY() int32 CampaignDay = 0;
+	// Wind
+	UPROPERTY() float WindFromDeg = 70.f;
+	UPROPERTY() float WindKnots = 14.f;
+	// Handel
+	UPROPERTY() int32 Gold = 0;
+	UPROPERTY() TMap<FName, int32> Cargo;
+	UPROPERTY() TMap<FName, float> AvgCost;
+	UPROPERTY() TArray<FAntilliaSavedStock> Markets;
+	UPROPERTY() int32 MarketDay = -1;
+	// Laufbahn
+	UPROPERTY() uint8 Career = 0;
+	UPROPERTY() FName PlayerNation;
+	UPROPERTY() TArray<FName> Wanted;
+	UPROPERTY() int32 Prizes = 0;
+	// Flotte: Eintrag 0 ist das Flaggschiff
+	UPROPERTY() TArray<FAntilliaSavedShip> Fleet;
+	// Kurs des Rudergaengers (Ziel auf der Seekarte)
+	UPROPERTY() bool bHasCourse = false;
+	UPROPERTY() FVector2D CourseTarget = FVector2D::ZeroVector;
+};

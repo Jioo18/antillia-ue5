@@ -85,6 +85,7 @@ public:
 	/** Nur fuer Tests: Mast Index sofort brechen (Hoehe 0..1, Fallrichtung im Schiffssystem) */
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Schaden") void DebugBreakMast(int32 Index, float Height01, FVector LocalDir) { HitMast(Index, Height01, 1.0e6f, LocalDir); }
 
+	void HitMast(int32 Index, float Height01, float Damage, const FVector& LocalDir);
 private:
 	struct FHole
 	{
@@ -99,7 +100,6 @@ private:
 	float PumpTonsPerMin = 2.f;
 
 	void Casualty(int32 Count);
-	void HitMast(int32 Index, float Height01, float Damage, const FVector& LocalDir);
 
 	TObjectPtr<UAntilliaShipGenerator> Generator;
 	float LengthCm = 3000.f, BeamCm = 800.f, DraftCm = 300.f, DeckCm = 200.f;

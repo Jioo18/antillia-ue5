@@ -177,6 +177,7 @@ bool AAntilliaShip::BuyShip(const FYardOffer& Offer, bool bAsFlagship, AAntillia
 	S->bShowDebugHud = false;
 	S->Team = Team;
 	S->bPlayerFleet = true;
+	S->LineSpacing = 22500.f; // Begleiter: Ziel 200-250 m hinter dem Vordermann
 	S->TimeScaleCache = TimeScaleCache;
 	S->FinishSpawning(Xf);
 
@@ -193,6 +194,7 @@ bool AAntilliaShip::BuyShip(const FYardOffer& Offer, bool bAsFlagship, AAntillia
 		APlayerController* PC = Cast<APlayerController>(GetController());
 		S->FleetIndex = 0;
 		FleetIndex = MaxIdx + 1;
+		LineSpacing = 22500.f;
 		S->NearPort = Port;
 		S->bPortOpen = true;
 		S->bYardOpen = true;
@@ -339,21 +341,25 @@ void AAntilliaShip::FleetTestTick(APlayerController* PC)
 	{
 		bYardOpen = false; bPortOpen = false; bAnchored = false;
 		Sails = ESailSetting::Full;
-		if (AAntilliaPort* Dest = FindPort(TEXT("montego"))) SetCourse(FVector2D(Dest->Anchorage.X, Dest->Anchorage.Y));
-		UE_LOG(LogTemp, Display, TEXT("[Flotte] abgelegt, Kurs Montego Bay: %s, %d Wegpunkte, gefahren: %s"), bHasCourse ? TEXT("ja") : TEXT("nein"), CourseWaypoints.Num(), IsPlayerControlled() ? TEXT("ja") : TEXT("nein"));
+		FString DestId = TEXT("montego");
+		FParse::Value(FCommandLine::Get(), TEXT("AntilliaFleetDest="), DestId);
+		if (AAntilliaPort* Dest = FindPort(*DestId)) SetCourse(FVector2D(Dest->Anchorage.X, Dest->Anchorage.Y));
+		UE_LOG(LogTemp, Display, TEXT("[Flotte] abgelegt, Kurs %s: %s, %d Wegpunkte, gefahren: %s"), *DestId, bHasCourse ? TEXT("ja") : TEXT("nein"), CourseWaypoints.Num(), IsPlayerControlled() ? TEXT("ja") : TEXT("nein"));
 		++Step;
 	}
 	else if (Step == 6)
 	{
 		if (T > NextLog) { NextLog += 15.f; LogFleet(TEXT("Unterwegs")); }
-		if (T > 110.f) ++Step;
+		static float TabTime = 110.f;
+		static bool bTabRead = FParse::Value(FCommandLine::Get(), TEXT("AntilliaFleetTab="), TabTime);
+		if (T > TabTime) ++Step;
 	}
 	else if (Step == 7)
 	{
 		SwitchToNextShip(PC);
 		++Step;
 	}
-	else if (Step == 8 && T > 115.f)
+	else if (Step == 8)
 	{
 		LogFleet(TEXT("Nach Tab"));
 		++Step;

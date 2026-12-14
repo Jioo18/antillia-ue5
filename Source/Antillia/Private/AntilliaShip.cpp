@@ -287,6 +287,7 @@ void AAntilliaShip::SwitchToNextShip(APlayerController* PC)
 		// Das bisherige Flaggschiff reiht sich hinten ein, die anderen ruecken auf
 		for (AAntilliaShip* S : Fleet) if (S != this && S != Next && S->FleetIndex > Idx) --S->FleetIndex;
 		FleetIndex = Fleet.Num() - 1;
+		LineSpacing = 22500.f;
 		bPlayerFleet = true;
 		bPortOpen = false;
 		bYardOpen = false;
@@ -320,6 +321,7 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC) { RudderInput = 0.f; return; }
+	if (SaveLoadTick(PC)) { RudderInput = 0.f; return; } // geladen: evtl. ist jetzt ein anderes Schiff das Flaggschiff
 
 	if (HandlePortInput(PC)) { RudderInput = 0.f; return; }
 	if (HandleChartInput(PC)) return; // Rudergaenger steuert bei offener Karte weiter (Ruder dort gesetzt)
@@ -340,6 +342,15 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	if (PC->WasInputKeyJustPressed(EKeys::S) || PC->WasInputKeyJustPressed(EKeys::Down))
 	{
 		Sails = Sails == ESailSetting::Full ? ESailSetting::Battle : ESailSetting::Furled;
+	}
+
+	// Verholen: H bringt die Boote aus (nur bei wenig Fahrt) oder holt sie wieder ein
+	if (PC->WasInputKeyJustPressed(EKeys::H))
+	{
+		if (bTowing) SetTowing(false, TEXT("Befehl"));
+		else if (SpeedKnots >= 3.f) { if (GEngine) GEngine->AddOnScreenDebugMessage(22, 4.f, FColor(240, 140, 110), TEXT("Zu viel Fahrt fuer die Boote (unter 3 kn)")); }
+		else if (EnemyNear(200000.f)) { if (GEngine) GEngine->AddOnScreenDebugMessage(22, 4.f, FColor(240, 140, 110), TEXT("Feind in Sicht: keine Boote aussetzen")); }
+		else SetTowing(true, TEXT("Befehl"));
 	}
 
 	// Anker: G wirft oder lichtet den Anker (X ist Kettenkugeln)
@@ -507,7 +518,9 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	const float DamageFactor = Damage ? Damage->GetSpeedFactor() : 1.f;
 	// Gestrichene Flagge: beidrehen; sinkend: keine Fahrt mehr
 	const bool bOutOfAction = Damage && Damage->IsOutOfAction();
-	const float TargetKn = (bAnchored || bOutOfAction) ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * DamageFactor;
+	float TargetKn = (bAnchored || bOutOfAction) ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * DamageFactor;
+	UpdateTowing(Dt, TargetKn);
+	if (bTowing && !bAnchored && !bOutOfAction) TargetKn = FMath::Max(TargetKn, GetTowKnots());
 	if (Damage) HullPoints = MaxHull * Damage->GetHullFraction();
 	// Grosse Schiffe beschleunigen traeger
 	const float Accel = TargetKn > SpeedKnots ? 0.35f : 0.5f;
@@ -516,12 +529,13 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	// --- Ruder und Drehung ---
 	const float RudderHealth = Damage ? FMath::Max(Damage->Rudder, 0.15f) : 1.f;
 	Rudder = FMath::FInterpTo(Rudder, (bOutOfAction ? 0.f : RudderInput) * RudderHealth, Dt, 2.5f);
-	const float Steerage = FMath::Clamp(SpeedKnots / 4.f, 0.15f, 1.f); // ohne Fahrt kaum Ruderwirkung
+	// ohne Fahrt kaum Ruderwirkung; beim Schleppen ziehen die Boote den Bug in die gewuenschte Richtung
+	const float Steerage = bTowing ? FMath::Max(0.6f, FMath::Clamp(SpeedKnots / 4.f, 0.15f, 1.f)) : FMath::Clamp(SpeedKnots / 4.f, 0.15f, 1.f);
 	// In den Wind geraten ("in irons"): ohne Fahrt wirkt das Ruder nicht. Wie damals Vorsegel back setzen: der Wind
 	// drueckt den Bug herum, bis das Schiff abfaellt und wieder Fahrt aufnimmt. Im Test lag sonst die Victory
 	// nach dem Wenden minutenlang mit dem Bug im Wind fest.
 	float IronsYaw = 0.f;
-	if (!bAnchored && !bOutOfAction && Sails != ESailSetting::Furled && SpeedKnots < 2.f)
+	if (!bAnchored && !bOutOfAction && !bTowing && Sails != ESailSetting::Furled && SpeedKnots < 2.f)
 	{
 		const float RelW = RelativeWindDeg();
 		if (FMath::Abs(RelW) < (bForeAftRig ? 40.f : 55.f)) IronsYaw = -(RelW >= 0.f ? 1.f : -1.f) * TurnRateDeg * 0.5f;
@@ -915,14 +929,35 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		}
 	}
 
+	// Begleiter: mindestens 150 m zu jedem Schiff der eigenen Flotte, das vor uns liegt (nicht nur zum Vordermann).
+	// Im Test lief die Cruizer bis auf 28 m an das Flaggschiff heran.
+	if (bEscort)
+	{
+		for (AAntilliaShip* O : GetPlayerFleet())
+		{
+			if (O == this) continue;
+			const FVector ToO = O->GetActorLocation() - Me;
+			if ((float)ToO.Size2D() < 15000.f && FVector::DotProduct(ToO, GetActorForwardVector()) > 0.f)
+			{
+				WantSails = ESailSetting::Furled;
+				DesiredYaw = MyYaw + (FVector::DotProduct(ToO, GetActorRightVector()) >= 0.f ? -35.f : 35.f);
+				AIState += FString::Printf(TEXT(" (Abstand zu %s halten)"), *O->ShipName.ToString());
+				break;
+			}
+		}
+	}
+
 	// Untiefen meiden (auf See): liegt auf dem Wunschkurs zu flaches Wasser, den naechsten freien und segelbaren Kurs
 	// waehlen. Vorher liefen Piraten im Gefecht vor Port Royal auf Grund.
 	if (Team == 0)
 	{
 		bool bAvoided = false;
-		DesiredYaw = SteerClearOfShoals(DesiredYaw, WindFrom, NoGo + 6.f, DeltaSeconds, bAvoided);
+		DesiredYaw = SteerClearOfShoals(DesiredYaw, WindFrom, bTowing ? 0.f : NoGo + 6.f, DeltaSeconds, bAvoided);
 		if (bAvoided) AIState += TEXT(" (Untiefe voraus)");
 	}
+	// Schleppende Schiffe muessen nicht kreuzen; ist der Wunschkurs wieder segelbar, Boote einholen
+	if (bTowing && bAutoTow && TowTime > 60.f && FMath::Abs(FMath::FindDeltaAngleDegrees(DesiredYaw, WindFrom)) >= NoGo + 16.f) SetTowing(false, TEXT("Kurs wieder segelbar"));
+	if (!bTowing)
 	// Nicht in den Wind steuern
 	{
 		const float Rel = FMath::FindDeltaAngleDegrees(DesiredYaw, WindFrom);
@@ -1181,6 +1216,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 			bAnchored = true;
 			MarketSel = 0;
 			Eco->LastTradeText.Reset();
+			SaveGameState(*FString::Printf(TEXT("Einlaufen in %s"), *Port->PortName.ToString()));
 		}
 		return false;
 	}
@@ -1333,8 +1369,10 @@ float AAntilliaShip::CourseRudder(float DeltaSeconds)
 	const float NoGo = (bForeAftRig ? 50.f : 65.f) + 6.f;
 	const float MyYaw = (float)GetActorRotation().Yaw;
 	float Desired = FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X));
+	// Beim Schleppen spielt der Wind keine Rolle: direkt zum Ziel. Ist der Kurs wieder segelbar, die Boote einholen.
+	if (bTowing && bAutoTow && TowTime > 60.f && FMath::Abs(FMath::FindDeltaAngleDegrees(Desired, WindFrom)) >= NoGo + 4.f) SetTowing(false, TEXT("Kurs wieder segelbar"));
 	const float Rel = FMath::FindDeltaAngleDegrees(Desired, WindFrom);
-	if (FMath::Abs(Rel) < NoGo)
+	if (!bTowing && FMath::Abs(Rel) < NoGo)
 	{
 		// Ziel liegt im Wind: kreuzen, Schlaege von einigen Minuten abwechselnd auf beiden Bugen
 		TackTimer -= DeltaSeconds;
@@ -1361,7 +1399,8 @@ float AAntilliaShip::CourseRudder(float DeltaSeconds)
 	// Untiefen voraus? Naechsten freien, segelbaren Kurs nehmen. Vorher drehte das Schiff bei Flachwasser voraus
 	// jedes Bild 45 Grad weg; vor Port Royal schaukelte sich die Pallas so in den Wind und lag mit 0,1 kn fest.
 	bool bAvoided = false;
-	Desired = SteerClearOfShoals(Desired, WindFrom, NoGo, DeltaSeconds, bAvoided);
+	Desired = SteerClearOfShoals(Desired, WindFrom, bTowing ? 0.f : NoGo, DeltaSeconds, bAvoided);
+	CourseAimDist = (float)To.Size();
 	return FMath::Clamp(FMath::FindDeltaAngleDegrees(MyYaw, Desired) / 25.f, -1.f, 1.f);
 }
 

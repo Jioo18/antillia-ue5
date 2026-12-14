@@ -47,6 +47,7 @@ void AAntilliaHUD::DrawHUD()
 				for (const FName& N : Career->Wanted) W += (W.IsEmpty() ? TEXT("") : TEXT(", ")) + UAntilliaCareer::NationName(N);
 				Line += FString::Printf(TEXT("   |   gesucht von: %s"), *W);
 			}
+			if (Ship->IsTowing()) Line += FString::Printf(TEXT("   |   Boote schleppen (%.1f kn, Mannschaft %.0f %% muede)"), Ship->GetTowKnots(), Ship->GetTowFatigue() * 100.f);
 			float Tw0 = 0.f, Th0 = 0.f;
 			UFont* F0 = GEngine->GetMediumFont();
 			GetTextSize(Line, Tw0, Th0, F0, 1.1f * Sc0);

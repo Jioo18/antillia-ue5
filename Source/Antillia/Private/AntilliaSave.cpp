@@ -1,0 +1,360 @@
+// Spielstand: F5 speichert, F9 laedt, beim Einlaufen in einen Hafen wird automatisch gespeichert.
+// Beim Start einer Seekarte wird ein vorhandener Spielstand geladen (-AntilliaNewGame: frischer Start).
+// Testlaeufe (Schalter mit "Test") benutzen den Slot "AntilliaTest", damit sie keinen echten Spielstand ueberschreiben.
+#include "AntilliaSave.h"
+#include "AntilliaShip.h"
+#include "AntilliaPort.h"
+#include "AntilliaEconomy.h"
+#include "AntilliaCareer.h"
+#include "AntilliaShipDamage.h"
+#include "AntilliaTimeOfDay.h"
+#include "AntilliaWindSubsystem.h"
+#include "AntilliaWorldTerrain.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/DateTime.h"
+#include "InputCoreTypes.h"
+
+namespace
+{
+	FString SaveSlot()
+	{
+		return FString(FCommandLine::Get()).Contains(TEXT("Test")) ? TEXT("AntilliaTest") : UAntilliaSaveGame::SlotName;
+	}
+
+	AAntilliaTimeOfDay* FindTime(UWorld* W)
+	{
+		for (TActorIterator<AAntilliaTimeOfDay> It(W); It; ++It) return *It;
+		return nullptr;
+	}
+
+	void SaveShip(const AAntilliaShip* S, FAntilliaSavedShip& O)
+	{
+		O.Design = S->ShipDesign;
+		O.ShipClass = S->ShipClass;
+		O.Name = S->ShipName.ToString();
+		O.FrameWood = S->FrameWood;
+		O.PlankWood = S->PlankWood;
+		O.FleetIndex = S->FleetIndex;
+		O.Location = S->GetActorLocation();
+		O.Yaw = (float)S->GetActorRotation().Yaw;
+		O.Sails = (uint8)S->Sails;
+		O.bAnchored = S->bAnchored;
+		O.TowFatigue = S->GetTowFatigue();
+		if (const UAntilliaShipDamage* D = S->Damage)
+		{
+			O.HullSections = D->HullSections;
+			O.MastHealth = D->MastHealth;
+			O.SailHealth = D->Sails;
+			O.Rudder = D->Rudder;
+			O.Crew = D->Crew;
+			O.Morale = D->Morale;
+			O.Water = D->Water;
+		}
+	}
+
+	void ApplyShipDamage(AAntilliaShip* S, const FAntilliaSavedShip& O)
+	{
+		UAntilliaShipDamage* D = S->Damage;
+		if (!D) return;
+		// Gebrochene Masten wirklich brechen lassen (damit Rigg und Fahrt stimmen), danach die Werte setzen
+		for (int32 i = 0; i < O.MastHealth.Num() && i < D->MastHealth.Num(); ++i)
+		{
+			if (O.MastHealth[i] <= 0.f && D->MastHealth[i] > 0.f) D->HitMast(i, 0.5f, 10.f, FVector(0.f, 1.f, 0.f));
+			D->MastHealth[i] = O.MastHealth[i];
+		}
+		if (O.HullSections.Num() == D->HullSections.Num()) D->HullSections = O.HullSections;
+		D->Sails = O.SailHealth;
+		D->Rudder = O.Rudder;
+		D->Crew = FMath::Clamp(O.Crew, 0, D->MaxCrew);
+		D->Morale = O.Morale;
+		D->Water = O.Water;
+		S->HullPoints = S->MaxHull * D->GetHullFraction();
+	}
+}
+
+void UAntilliaEconomy::ExportState(UAntilliaSaveGame* S) const
+{
+	S->Gold = Gold;
+	S->Cargo = Cargo;
+	S->AvgCost = AvgCost;
+	S->MarketDay = LastDay;
+	S->Markets.Reset();
+	for (const TPair<FName, TMap<FName, FStock>>& P : Markets)
+	{
+		for (const TPair<FName, FStock>& G : P.Value)
+		{
+			FAntilliaSavedStock& E = S->Markets.AddDefaulted_GetRef();
+			E.Port = P.Key;
+			E.Good = G.Key;
+			E.Stock = G.Value.Stock;
+			E.Target = G.Value.Target;
+		}
+	}
+}
+
+void UAntilliaEconomy::ImportState(const UAntilliaSaveGame* S)
+{
+	Gold = S->Gold;
+	Cargo = S->Cargo;
+	AvgCost = S->AvgCost;
+	LastDay = S->MarketDay;
+	for (const FAntilliaSavedStock& E : S->Markets)
+	{
+		EnsureMarket(E.Port); // Ziele und unbekannte Waren aus der Tabelle, dann die gespeicherten Bestaende
+		FStock& St = Markets.FindOrAdd(E.Port).FindOrAdd(E.Good);
+		St.Stock = E.Stock;
+		St.Target = E.Target;
+	}
+}
+
+FString AAntilliaShip::DescribeGameState() const
+{
+	const UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
+	const UAntilliaCareer* Car = GetGameInstance()->GetSubsystem<UAntilliaCareer>();
+	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+	const AAntilliaTimeOfDay* Time = FindTime(GetWorld());
+	FString Out = FString::Printf(TEXT("Datum %s | Wind aus %.0f | Kasse %d | Ladung"),
+		Time ? *Time->GetDateText().ToString() : TEXT("-"), Wind ? Wind->GetWindFromDeg() : -1.f, Eco ? Eco->Gold : -1);
+	if (Eco)
+	{
+		TArray<FName> Keys;
+		Eco->Cargo.GetKeys(Keys);
+		Keys.Sort(FNameLexicalLess());
+		for (const FName& K : Keys) Out += FString::Printf(TEXT(" %s=%d"), *K.ToString(), Eco->Cargo[K]);
+		TArray<FPortMarketEntry> M = const_cast<UAntilliaEconomy*>(Eco)->GetMarket(TEXT("portroyal"));
+		Out += TEXT(" | Markt Port Royal");
+		for (int32 i = 0; i < M.Num() && i < 3; ++i) Out += FString::Printf(TEXT(" %s=%d"), *M[i].Good.ToString(), M[i].Stock);
+	}
+	if (Car)
+	{
+		TArray<FName> W = Car->Wanted.Array();
+		W.Sort(FNameLexicalLess());
+		FString Ws;
+		for (const FName& N : W) Ws += N.ToString() + TEXT(" ");
+		Out += FString::Printf(TEXT(" | Laufbahn %d %s, gesucht: %s, Prisen %d"), (int32)Car->Career, *Car->PlayerNation.ToString(), *Ws, Car->Prizes);
+	}
+	for (const AAntilliaShip* S : GetPlayerFleet())
+	{
+		Out += FString::Printf(TEXT(" | %d %s (%s) bei %.0f/%.0f Kurs %.0f, Rumpf %.0f%%, Mannschaft %d"), S->FleetIndex, *S->ShipName.ToString(), *S->ShipDesign.ToString(),
+			S->GetActorLocation().X / 1000.f, S->GetActorLocation().Y / 1000.f, (float)S->GetActorRotation().Yaw,
+			S->Damage ? S->Damage->GetHullFraction() * 100.f : -1.f, S->Damage ? S->Damage->Crew : -1);
+	}
+	return Out;
+}
+
+bool AAntilliaShip::SaveGameState(const TCHAR* Reason)
+{
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	UAntilliaCareer* Car = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+	if (!Eco || !Car) return false;
+	UAntilliaSaveGame* S = Cast<UAntilliaSaveGame>(UGameplayStatics::CreateSaveGameObject(UAntilliaSaveGame::StaticClass()));
+	S->SavedAt = FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M"));
+	S->Reason = Reason;
+	S->Map = GetWorld()->GetMapName();
+	if (const AAntilliaTimeOfDay* T = FindTime(GetWorld()))
+	{
+		S->Hour = T->Hour; S->Day = T->Day; S->Month = T->Month; S->Year = T->Year; S->CampaignDay = T->CampaignDay;
+	}
+	if (const UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>())
+	{
+		S->WindFromDeg = W->GetWindFromDeg();
+		S->WindKnots = W->GetWindKnots();
+	}
+	Eco->ExportState(S);
+	S->Career = (uint8)Car->Career;
+	S->PlayerNation = Car->PlayerNation;
+	S->Wanted = Car->Wanted.Array();
+	S->Prizes = Car->Prizes;
+	for (const AAntilliaShip* F : GetPlayerFleet()) SaveShip(F, S->Fleet.AddDefaulted_GetRef());
+	S->bHasCourse = bHasCourse;
+	S->CourseTarget = CourseTarget;
+
+	const bool bOk = UGameplayStatics::SaveGameToSlot(S, SaveSlot(), 0);
+	UE_LOG(LogTemp, Display, TEXT("[Spielstand] gespeichert (%s, Slot %s): %s"), Reason, *SaveSlot(), bOk ? TEXT("ok") : TEXT("FEHLER"));
+	if (GEngine && IsPlayerControlled())
+	{
+		GEngine->AddOnScreenDebugMessage(23, 4.f, bOk ? FColor(240, 210, 120) : FColor(240, 120, 110), bOk ? FString::Printf(TEXT("Spielstand gespeichert (%s)"), Reason) : TEXT("Spielstand konnte nicht gespeichert werden"));
+	}
+	return bOk;
+}
+
+AAntilliaShip* AAntilliaShip::LoadGameState()
+{
+	if (!UGameplayStatics::DoesSaveGameExist(SaveSlot(), 0)) return nullptr;
+	const UAntilliaSaveGame* S = Cast<UAntilliaSaveGame>(UGameplayStatics::LoadGameFromSlot(SaveSlot(), 0));
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	UAntilliaCareer* Car = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!S || !Eco || !Car || !PC || S->Fleet.Num() == 0) return nullptr;
+
+	if (AAntilliaTimeOfDay* T = FindTime(GetWorld()))
+	{
+		T->Hour = S->Hour; T->Day = S->Day; T->Month = S->Month; T->Year = S->Year; T->CampaignDay = S->CampaignDay;
+	}
+	if (UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>()) W->SetWind(S->WindFromDeg, S->WindKnots);
+	Eco->ImportState(S);
+	Car->Career = (ECareer)S->Career;
+	Car->PlayerNation = S->PlayerNation;
+	Car->Wanted = TSet<FName>(S->Wanted);
+	Car->Prizes = S->Prizes;
+
+	// Flotte: alle bisherigen Begleiter fort, das Flaggschiff behalten, wenn es dasselbe Schiff ist
+	for (AAntilliaShip* F : GetPlayerFleet()) if (F != this) F->Destroy();
+	auto Spawn = [&](const FAntilliaSavedShip& O, bool bFlag) -> AAntilliaShip*
+	{
+		const FTransform Xf(FRotator(0.f, O.Yaw, 0.f), FVector(O.Location.X, O.Location.Y, GetActorLocation().Z));
+		AAntilliaShip* N = GetWorld()->SpawnActorDeferred<AAntilliaShip>(AAntilliaShip::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!N) return nullptr;
+		N->AutoPossessPlayer = EAutoReceiveInput::Disabled;
+		N->AutoPossessAI = EAutoPossessAI::Disabled;
+		N->ShipTable = ShipTable;
+		N->WoodTable = WoodTable;
+		N->DesignTable = DesignTable;
+		N->ShipDesign = O.Design;
+		N->ShipClass = O.ShipClass;
+		N->FrameWood = O.FrameWood;
+		N->PlankWood = O.PlankWood;
+		N->ForceNation = Car->GetPlayerFlag();
+		N->bAlwaysGenerate = true;
+		N->bAutoFire = !bFlag;
+		N->bShowDebugHud = bFlag;
+		N->Team = Team;
+		N->bPlayerFleet = true;
+		N->LineSpacing = 22500.f;
+		N->TimeScaleCache = TimeScaleCache;
+		N->FinishSpawning(Xf);
+		N->ShipName = FText::FromString(O.Name);
+		return N;
+	};
+
+	AAntilliaShip* Flag = this;
+	const FAntilliaSavedShip& F0 = S->Fleet[0];
+	if (F0.Design != ShipDesign || F0.ShipClass != ShipClass)
+	{
+		Flag = Spawn(F0, true);
+		if (!Flag) return nullptr;
+		PC->Possess(Flag);
+		bShowDebugHud = false;
+	}
+	else
+	{
+		SetActorLocation(FVector(F0.Location.X, F0.Location.Y, GetActorLocation().Z));
+		SetActorRotation(FRotator(0.f, F0.Yaw, 0.f));
+		ShipName = FText::FromString(F0.Name);
+	}
+	Flag->bPlayerFleet = S->Fleet.Num() > 1;
+	Flag->FleetIndex = 0;
+	Flag->Sails = (ESailSetting)F0.Sails;
+	Flag->bAnchored = F0.bAnchored;
+	Flag->SpeedKnots = 0.f;
+	Flag->bPortOpen = false;
+	Flag->bYardOpen = false;
+	Flag->TowFatigue = F0.TowFatigue;
+	Flag->bTowing = false;
+	ApplyShipDamage(Flag, F0);
+	for (int32 i = 1; i < S->Fleet.Num(); ++i)
+	{
+		if (AAntilliaShip* E = Spawn(S->Fleet[i], false))
+		{
+			E->FleetIndex = S->Fleet[i].FleetIndex;
+			E->Sails = (ESailSetting)S->Fleet[i].Sails;
+			E->bAnchored = S->Fleet[i].bAnchored;
+			E->TowFatigue = S->Fleet[i].TowFatigue;
+			ApplyShipDamage(E, S->Fleet[i]);
+		}
+	}
+	Flag->bHasCourse = false;
+	if (S->bHasCourse) Flag->SetCourse(S->CourseTarget);
+	Flag->SetFlagNation(Car->GetPlayerFlag());
+	Flag->UpdateFleetCargo();
+	if (Flag != this) Destroy();
+
+	UE_LOG(LogTemp, Display, TEXT("[Spielstand] geladen (gespeichert %s, %s, Slot %s)"), *S->SavedAt, *S->Reason, *SaveSlot());
+	if (GEngine) GEngine->AddOnScreenDebugMessage(23, 5.f, FColor(240, 210, 120), FString::Printf(TEXT("Spielstand geladen (%s, %s)"), *S->SavedAt, *S->Reason));
+	return Flag;
+}
+
+bool AAntilliaShip::SaveLoadTick(APlayerController* PC)
+{
+	// F5 speichern, F9 laden
+	if (PC->WasInputKeyJustPressed(EKeys::F5)) SaveGameState(TEXT("F5"));
+	if (PC->WasInputKeyJustPressed(EKeys::F9)) return LoadGameState() != nullptr;
+
+	// Beim Start einer Seekarte einmal laden (nicht mit -AntilliaNewGame, nicht in Testlaeufen ohne -AntilliaLoadGame)
+	static TWeakObjectPtr<UWorld> CheckedWorld;
+	if (CheckedWorld.Get() != GetWorld() && GetWorld()->GetTimeSeconds() > 1.5f)
+	{
+		CheckedWorld = GetWorld();
+		const TCHAR* Cmd = FCommandLine::Get();
+		const bool bSea = TActorIterator<AAntilliaWorldTerrain>(GetWorld()) ? true : false;
+		const bool bWant = FParse::Param(Cmd, TEXT("AntilliaLoadGame")) || (!FParse::Param(Cmd, TEXT("AntilliaNewGame")) && !FString(Cmd).Contains(TEXT("Test")));
+		if (bSea && bWant && LoadGameState()) return true;
+	}
+	static bool bLoadLogged = false;
+	if (!bLoadLogged && FParse::Param(FCommandLine::Get(), TEXT("AntilliaLoadGame")) && GetWorld()->GetTimeSeconds() > 4.f)
+	{
+		bLoadLogged = true;
+		UE_LOG(LogTemp, Display, TEXT("[Spielstand] nach dem Start: %s"), *DescribeGameState());
+	}
+
+	// Speichertest: -AntilliaSaveTest
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AntilliaSaveTest"));
+	static int32 Step = 0;
+	static FString Before;
+	if (!bTest || Step > 2) return false;
+	const float T = GetWorld()->GetTimeSeconds();
+	UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
+	UAntilliaCareer* Car = GetGameInstance()->GetSubsystem<UAntilliaCareer>();
+	if (Step == 0 && T > 6.f)
+	{
+		// Einen Begleiter kaufen, Laufbahn und Ladung setzen, Schaden nehmen, dann speichern
+		AAntilliaPort* Best = nullptr;
+		for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It) if (It->PortId == FName(TEXT("portroyal"))) Best = *It;
+		Eco->Gold = 40000;
+		if (Best) { TArray<FYardOffer> O = GetYardOffers(Best); if (O.Num() > 0) BuyShip(O[0], false, Best); }
+		Eco->Gold = 12345;
+		Eco->Cargo.Add(TEXT("sugar"), 20);
+		Eco->Cargo.Add(TEXT("rum"), 7);
+		Eco->Buy(TEXT("portroyal"), TEXT("coffee"), 5);
+		Car->Prizes = 3;
+		Car->Wanted.Add(TEXT("ESP"));
+		if (Damage) { Damage->HullSections[0] *= 0.5f; Damage->Crew -= 11; }
+		if (UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>()) W->SetWind(205.f, 9.f);
+		Before = DescribeGameState();
+		UE_LOG(LogTemp, Display, TEXT("[Spielstand] vorher: %s"), *Before);
+		SaveGameState(TEXT("Test"));
+		++Step;
+	}
+	else if (Step == 1 && T > 9.f)
+	{
+		// Alles verstellen
+		for (AAntilliaShip* F : GetPlayerFleet()) if (F != this) F->Destroy();
+		bPlayerFleet = false;
+		Eco->Gold = 1;
+		Eco->Sell(TEXT("portroyal"), TEXT("coffee"), 5);
+		Eco->Cargo.Reset();
+		Car->Prizes = 0;
+		Car->Wanted.Reset();
+		if (Damage) { Damage->HullSections[0] = Damage->HullSections[1]; Damage->Crew = Damage->MaxCrew; }
+		if (UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>()) W->SetWind(20.f, 20.f);
+		SetActorLocation(GetActorLocation() + FVector(300000.f, 0.f, 0.f));
+		UE_LOG(LogTemp, Display, TEXT("[Spielstand] verstellt: %s"), *DescribeGameState());
+		++Step;
+	}
+	else if (Step == 2 && T > 11.f)
+	{
+		++Step;
+		AAntilliaShip* Flag = LoadGameState();
+		const FString After = Flag ? Flag->DescribeGameState() : FString(TEXT("(nicht geladen)"));
+		UE_LOG(LogTemp, Display, TEXT("[Spielstand] nachher: %s"), *After);
+		UE_LOG(LogTemp, Display, TEXT("[Spielstand] Vergleich: %s"), After == Before ? TEXT("GLEICH") : TEXT("ABWEICHUNG"));
+		return true;
+	}
+	return false;
+}

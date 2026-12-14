@@ -42,6 +42,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Antillia|Handel") int32 GetCargoUsed() const;
 
+	/** Spielstand */
+	void ExportState(class UAntilliaSaveGame* S) const;
+	void ImportState(const class UAntilliaSaveGame* S);
+
 	UPROPERTY(BlueprintReadWrite, Category = "Antillia|Handel") int32 Gold = 2500;
 	UPROPERTY(BlueprintReadWrite, Category = "Antillia|Handel") int32 CargoCapacity = 90;
 	UPROPERTY(BlueprintReadOnly, Category = "Antillia|Handel") TMap<FName, int32> Cargo;

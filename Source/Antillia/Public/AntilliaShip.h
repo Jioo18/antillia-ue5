@@ -167,6 +167,15 @@ public:
 	/** Schaetzwert dieses Schiffs (Kaufpreis der Klasse, Holz, Kanonen, Zustand) */
 	int32 GetShipValue() const;
 	static constexpr int32 MaxEscorts = 3;
+	/** Spielstand (Slot "Antillia"): F5 speichern, F9 laden, automatisch beim Einlaufen */
+	bool SaveGameState(const TCHAR* Reason);
+	/** Laedt den Spielstand; gibt das (evtl. neue) Flaggschiff zurueck */
+	AAntilliaShip* LoadGameState();
+	FString DescribeGameState() const;
+	/** Verholen: Boote schleppen das Schiff (Fahrt in Knoten) */
+	float GetTowKnots() const;
+	bool IsTowing() const { return bTowing; }
+	float GetTowFatigue() const { return TowFatigue; }
 
 	// --- Seekarte und Kurs ---
 	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") bool IsChartOpen() const { return bChartOpen; }
@@ -195,6 +204,19 @@ private:
 	void UpdateFleetCargo();
 	void FleetTestTick(class APlayerController* PC);
 	bool bBattleCam = false;
+	// Verholen (Boote schleppen das Schiff)
+	bool bTowing = false;
+	bool bAutoTow = false;
+	float TowFatigue = 0.f;
+	float TowSlowTime = 0.f;
+	float TowCheck = 0.f;
+	float TowProgressTimer = 0.f, TowLastAimDist = -1.f, CourseAimDist = 0.f;
+	bool bTowStuck = false;
+	float TowTime = 0.f, TowBlockedTime = 0.f;
+	void UpdateTowing(float Dt, float WindTargetKn);
+	bool SaveLoadTick(class APlayerController* PC);
+	void SetTowing(bool bOn, const TCHAR* Why);
+	bool EnemyNear(float RangeCm) const;
 	bool bBattleCamActive = false;
 	float PortCheckTimer = 0.f;
 	TWeakObjectPtr<AAntilliaShip> PrizeInReach;
