@@ -983,10 +983,10 @@ void UAntilliaShipGenerator::BuildRigging()
 
 	// (Tauwerk kommt unten ins schattenlose Mesh; der Abschnitt bleibt leer, damit die Nummern der anderen gleich bleiben)
 
-	// Tauwerk ohne Schattenwurf. Untersucht mit -AntilliaShadowTest: Stage, Pardunen und Wanten warfen mit den weichen
-	// Schatten (Virtual Shadow Maps) breite, gestrichelte, geschwungene Baender auf die gewoelbten Rahsegel, die durch das
-	// Tuch (Two Sided Foliage) auch von der Lichtseite her dunkel durchschienen. Echte Tauschatten sind duenne, blasse
-	// Linien. Masten und Rahen werfen weiter Schatten (das ist richtig und ergibt nur schmale, weiche Streifen).
+	// Tauwerk ohne Schattenwurf: das dichte Netz aus Wanten und Webeleinen machte die Schatten auf den Segeln streifig.
+	// Nachtrag nach weiteren Tests mit -AntilliaShadowTest (4 = ohne Masten, 7 = ohne Rahen): die breiten, geschwungenen
+	// dunklen Baender auf den Rahsegeln sind die Schatten der Masten auf dem gewoelbten Tuch (tiefe Sonne von achtern),
+	// durch das Tuch (Two Sided Foliage) auch von vorn sichtbar. Das ist richtig und bleibt. Offen: ihr gestrichelter Rand.
 	if (!LadderMesh)
 	{
 		LadderMesh = NewObject<UProceduralMeshComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, TEXT("Wanten"));

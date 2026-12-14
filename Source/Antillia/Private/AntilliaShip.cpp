@@ -251,6 +251,7 @@ void AAntilliaShip::ApplyClassStats()
 		if (ShadowTest == 4) Generator->SetMeshSectionVisible(2, false);
 		if (ShadowTest == 5 && Generator->GetRiggingMesh()) Generator->GetRiggingMesh()->SetVisibility(false);
 		if (ShadowTest == 6) { Generator->SetMeshSectionVisible(4, false); }
+		if (ShadowTest == 7) Generator->SetMeshSectionVisible(6, false);
 	}
 }
 
