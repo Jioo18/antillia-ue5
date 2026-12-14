@@ -109,6 +109,8 @@ public:
 	/** Andere Flagge hissen */
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void SetFlagTexture(UTexture2D* Tex);
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void BreakMast(int32 Index, float Frac, FVector FallDirLocal);
+	/** Tauwerk (eigenes Mesh ohne Schattenwurf) */
+	UProceduralMeshComponent* GetRiggingMesh() const { return LadderMesh; }
 
 private:
 	struct FMastInfo
@@ -146,6 +148,7 @@ private:
 	float BuiltBrace = 0.f, BuiltFill = 0.6f, BuiltSet = 0.65f, SinceSailBuild = 0.f;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FlagMID;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PennantMID;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LadderMesh;
 	void BuildFlags(bool bCreate);
 	int32 SailVertexCount = 0;
 	int32 YardVertexCount = 0;

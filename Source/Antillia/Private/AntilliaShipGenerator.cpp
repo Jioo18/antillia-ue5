@@ -872,6 +872,7 @@ void UAntilliaShipGenerator::BuildSpars()
 void UAntilliaShipGenerator::BuildRigging()
 {
 	FBuf Rg;
+	FBuf Ld; // Wanten, Webeleinen, Jungfern: eigenes Mesh ohne Schattenwurf (siehe unten)
 	auto HB = [this](float U, float Z) { return HalfBeamAt(U, Z); };
 	auto RH = [this](float U) { return RailHeightAt(U); };
 	auto KD = [this](float U) { return KeelDepthAt(U); };
@@ -916,9 +917,9 @@ void UAntilliaShipGenerator::BuildRigging()
 				for (const FVector& De : { LowDe, UpDe })
 				{
 					// geschlossene, gewoelbte Scheibe (zwei flache Kegel mit Rand)
-					Rg.Tube(De - Dir * 6.f, De - Dir * 3.f, 0.5f, DeR, DeadeyeCol, 10);
-					Rg.Tube(De - Dir * 3.f, De + Dir * 3.f, DeR, DeR, DeadeyeCol, 10);
-					Rg.Tube(De + Dir * 3.f, De + Dir * 6.f, DeR, 0.5f, DeadeyeCol, 10);
+					Ld.Tube(De - Dir * 6.f, De - Dir * 3.f, 0.5f, DeR, DeadeyeCol, 10);
+					Ld.Tube(De - Dir * 3.f, De + Dir * 3.f, DeR, DeR, DeadeyeCol, 10);
+					Ld.Tube(De + Dir * 3.f, De + Dir * 6.f, DeR, 0.5f, DeadeyeCol, 10);
 				}
 				// Taljereep durch die drei Loecher
 				const FVector Up = FVector::CrossProduct(Dir, FVector(1.f, 0.f, 0.f)).GetSafeNormal();
@@ -927,10 +928,10 @@ void UAntilliaShipGenerator::BuildRigging()
 				{
 					const float Ang = 2.f * PI * h / 3.f;
 					const FVector O = (Up * FMath::Cos(Ang) + Fw * FMath::Sin(Ang)) * DeR * 0.5f;
-					Rg.Tube(LowDe + O, UpDe + O, Rr * 0.45f, Rr * 0.45f, RopeCol, 3);
+					Ld.Tube(LowDe + O, UpDe + O, Rr * 0.45f, Rr * 0.45f, RopeCol, 3);
 				}
 				// Wante beginnt an der oberen Jungfer
-				Rg.Tube(UpDe, Bt, Rr, Rr, RopeCol, 4);
+				Ld.Tube(UpDe, Bt, Rr, Rr, RopeCol, 4);
 				// Puettingeisen: vom unteren Jungfernauge schraeg nach unten am Rumpf entlang, mit Bolzenkopf
 				const float Drop = FMath::Clamp(0.22f * B, 90.f, 260.f);
 				const FVector HullLow = HullPoint(this, Xo / (L * 0.5f), Rail - 38.f - Drop, Side, L, RailMax, HB, RH, KD) + FVector(-Dir.X * Drop * 0.35f, Side * 3.f, 0.f);
@@ -945,7 +946,7 @@ void UAntilliaShipGenerator::BuildRigging()
 				const float T = (float)r / NRat;
 				for (int32 s = 0; s < NShrouds - 1; ++s)
 				{
-					Rg.Tube(FMath::Lerp(Lower[s], Upper[s], T), FMath::Lerp(Lower[s + 1], Upper[s + 1], T), Rr * 0.5f, Rr * 0.5f, RopeCol, 3);
+					Ld.Tube(FMath::Lerp(Lower[s], Upper[s], T), FMath::Lerp(Lower[s + 1], Upper[s + 1], T), Rr * 0.5f, Rr * 0.5f, RopeCol, 3);
 				}
 			}
 			// Stengewanten
@@ -954,7 +955,7 @@ void UAntilliaShipGenerator::BuildRigging()
 				const float TopHalfW = 0.15f * B * H / (3.4f * B) + 25.f;
 				for (int32 s = 0; s < 3; ++s)
 				{
-					Rg.Tube(MastPt(TopFrac) + FVector(-s * 25.f, Side * TopHalfW, 0.f), MastPt(0.70f) + FVector(0.f, Side * 10.f, 0.f), Rr * 0.7f, Rr * 0.7f, RopeCol, 4);
+					Ld.Tube(MastPt(TopFrac) + FVector(-s * 25.f, Side * TopHalfW, 0.f), MastPt(0.70f) + FVector(0.f, Side * 10.f, 0.f), Rr * 0.7f, Rr * 0.7f, RopeCol, 4);
 				}
 			}
 			// Pardunen nach achtern
@@ -980,7 +981,22 @@ void UAntilliaShipGenerator::BuildRigging()
 		}
 	}
 
-	Rg.Commit(this, SecRigging, WoodMaterial);
+	// (Tauwerk kommt unten ins schattenlose Mesh; der Abschnitt bleibt leer, damit die Nummern der anderen gleich bleiben)
+
+	// Tauwerk ohne Schattenwurf. Untersucht mit -AntilliaShadowTest: Stage, Pardunen und Wanten warfen mit den weichen
+	// Schatten (Virtual Shadow Maps) breite, gestrichelte, geschwungene Baender auf die gewoelbten Rahsegel, die durch das
+	// Tuch (Two Sided Foliage) auch von der Lichtseite her dunkel durchschienen. Echte Tauschatten sind duenne, blasse
+	// Linien. Masten und Rahen werfen weiter Schatten (das ist richtig und ergibt nur schmale, weiche Streifen).
+	if (!LadderMesh)
+	{
+		LadderMesh = NewObject<UProceduralMeshComponent>(GetOwner() ? (UObject*)GetOwner() : (UObject*)this, TEXT("Wanten"));
+		LadderMesh->SetupAttachment(this);
+		LadderMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		LadderMesh->SetCastShadow(false);
+		if (GetWorld()) LadderMesh->RegisterComponent();
+	}
+	Ld.Commit(LadderMesh, 0, WoodMaterial);
+	Rg.Commit(LadderMesh, 1, WoodMaterial);
 }
 
 // ---------------------------------------------------------------------------------------------

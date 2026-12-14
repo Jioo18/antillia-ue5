@@ -208,6 +208,11 @@ void AAntilliaShip::ApplyClassStats()
 	// Schiffswerft im Code
 	HullMesh->SetVisibility(false);
 	Generator->SetVisibility(true);
+	{
+		// Diagnose: -AntilliaShadowTest=1 schaltet den Schattenwurf des ganzen Schiffs ab
+		int32 ShadowTest = 0;
+		if (FParse::Value(FCommandLine::Get(), TEXT("AntilliaShadowTest="), ShadowTest) && ShadowTest == 1) Generator->SetCastShadow(false);
+	}
 	if (!Generator->WoodMaterial) Generator->WoodMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipWood.M_ShipWood"));
 	if (!Generator->HullMaterial) Generator->HullMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipHull.M_ShipHull"));
 	// Segeltuch mit Bahnen, Naehten und Reffbaendern; das alte M_Sail (nur Farbe) nur noch als Rueckfall
@@ -238,6 +243,15 @@ void AAntilliaShip::ApplyClassStats()
 		Bp.PennantTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Textures/Flags/T_Pennant.T_Pennant"));
 	}
 	Generator->BuildShip(Bp);
+	{
+		int32 ShadowTest = 0;
+		FParse::Value(FCommandLine::Get(), TEXT("AntilliaShadowTest="), ShadowTest);
+		if (ShadowTest == 2) { Generator->SetMeshSectionVisible(2, false); Generator->SetMeshSectionVisible(3, false); Generator->SetMeshSectionVisible(6, false); }
+		if (ShadowTest == 3) Generator->SetMeshSectionVisible(3, false);
+		if (ShadowTest == 4) Generator->SetMeshSectionVisible(2, false);
+		if (ShadowTest == 5 && Generator->GetRiggingMesh()) Generator->GetRiggingMesh()->SetVisibility(false);
+		if (ShadowTest == 6) { Generator->SetMeshSectionVisible(4, false); }
+	}
 }
 
 float AAntilliaShip::RelativeWindDeg() const
