@@ -740,8 +740,19 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 			// Abstand zum Vordermann hat Vorrang vor der Station: sonst setzten die Hinterleute nach dem Wenden
 			// volle Segel (Station "voraus") und liefen bis auf 30-70 m auf
 			const float GapAhead = (float)FVector::Dist2D(Me, Ahead->GetActorLocation());
-			if (bSameWay && bAheadInFront && GapAhead < LineSpacing * 0.75f) WantSails = ESailSetting::Furled;
-			else if (bSameWay && bAheadInFront && GapAhead < LineSpacing * 0.9f) WantSails = ESailSetting::Battle;
+			if (bSameWay && bAheadInFront && GapAhead < LineSpacing * 0.85f) WantSails = ESailSetting::Furled; // 0.75/0.9 ergab im Test im Mittel nur 110-150 m
+			else if (bSameWay && bAheadInFront && GapAhead < LineSpacing) WantSails = ESailSetting::Battle;
+			// Auf dem Weg zum Wendepunkt (noch Gegenkurs), waehrend der Vordermann dort langsam abfaellt: nicht mit vollen
+			// Segeln heranstuermen. Im Test kroch die beschaedigte Bucentaure nach der Wende mit 1 kn hoch am Wind, und die
+			// Trinidad lief mit Kurs auf den Wendepunkt bis auf 25 m an sie heran.
+			// Nur wenn er wirklich vor dem Bug liegt: kommt das gewendete Spitzenschiff seitlich auf Gegenkurs vorbei
+			// (Kontermarsch), weiterlaufen. Sonst lagen Temeraire und Bellerophon eine Minute lang still.
+			else if (!bSameWay && FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, (float)(Ahead->GetActorLocation() - Me).Rotation().Yaw)) < 30.f)
+			{
+				if (GapAhead < LineSpacing * 0.5f) WantSails = ESailSetting::Furled;
+				else if (GapAhead < LineSpacing) WantSails = ESailSetting::Battle;
+				else if (Along > 4000.f) WantSails = ESailSetting::Full;
+			}
 			else if (Along > 4000.f) WantSails = ESailSetting::Full;
 			else if (bSameWay && Along < -4000.f) WantSails = ESailSetting::Furled;
 			AIState = FString::Printf(TEXT("Linie Platz %d, %.0f m hinter %s"), LineIndex + 1, (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) / 100.f, *Ahead->ShipName.ToString());
@@ -776,9 +787,12 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	// Nicht in den Wind steuern
 	{
 		const float Rel = FMath::FindDeltaAngleDegrees(DesiredYaw, WindFrom);
-		if (FMath::Abs(Rel) < NoGo)
+		// "Voll und bei": ein paar Grad Luft zur Grenze. Genau an der Grenze pendelten Schiffe um 55 Grad am Wind
+		// und krochen mit gut 1 kn (Polare 0.52 statt 0.72 bei 70 Grad).
+		const float Limit = NoGo + 6.f;
+		if (FMath::Abs(Rel) < Limit)
 		{
-			DesiredYaw = WindFrom - (Rel >= 0.f ? 1.f : -1.f) * NoGo;
+			DesiredYaw = WindFrom - (Rel >= 0.f ? 1.f : -1.f) * Limit;
 			AIState += TEXT(" (hoch am Wind)");
 		}
 	}
