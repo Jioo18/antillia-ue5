@@ -1,9 +1,10 @@
-﻿#include "AntilliaShip.h"
+#include "AntilliaShip.h"
 #include "AntilliaWindSubsystem.h"
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaShipGenerator.h"
 #include "AntilliaShipDamage.h"
 #include "AntilliaGunnery.h"
+#include "AntilliaBattleFX.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/Texture2D.h"
 #include "Components/BoxComponent.h"
@@ -360,6 +361,16 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	HandleInput(DeltaSeconds);
 
+	// Kielwasser-Spur fuer die Kiellinie
+	TrailTimer += DeltaSeconds * TimeScaleCache;
+	if (TrailTimer > 1.5f)
+	{
+		TrailTimer = 0.f;
+		Trail.Add(GetActorLocation());
+		if (Trail.Num() > 300) Trail.RemoveAt(0);
+	}
+	if (!IsPlayerControlled() && bAIControl && Team != 0 && !bAnchored) UpdateAI(DeltaSeconds * TimeScaleCache);
+
 	// Schadenstest (-AntilliaWreckTest=<Entwurf>): nach 5 s bricht der Grossmast dieses Schiffs,
 	// dazu Treffer an Steuerbord unter der Wasserlinie -> es laeuft voll, kraengt und sinkt.
 	if (Damage && !bWreckTestDone)
@@ -500,6 +511,21 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		Generator->UpdateSails(Brace, Fill, SetAmount, Rel);
 	}
 
+	// Brand und Explosion sichtbar machen
+	if (Damage)
+	{
+		if (UAntilliaBattleFX* FX = GetWorld()->GetSubsystem<UAntilliaBattleFX>())
+		{
+			const FVector Deck = GetActorLocation() + FVector(0.f, 0.f, GetDeckHeightCm() + 150.f + SinkZ);
+			if (Damage->Fire > 0.f && !Damage->bSinking) FX->AddFireSmoke(Deck + GetActorForwardVector() * FMath::FRandRange(-0.3f, 0.3f) * HullLengthM * 100.f, Damage->Fire, DeltaSeconds);
+			if (Damage->bExploded && !bExplosionShown)
+			{
+				bExplosionShown = true;
+				FX->AddExplosion(Deck, FMath::Clamp(HullLengthM / 50.f, 0.4f, 1.5f));
+			}
+		}
+	}
+
 	if (bShowDebugHud) DrawDebugHud();
 }
 
@@ -511,7 +537,7 @@ void AAntilliaShip::DrawDebugHud() const
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Time = It->GetDateText().ToString(); break; }
 
 	static const TCHAR* SailNames[] = { TEXT("Gerefft"), TEXT("Gefechtssegel"), TEXT("Volle Segel") };
-	const FString Line = FString::Printf(TEXT("%s  |  %.1f kn  |  %s  |  %s  |  Wind %s %.0f kn aus %.0fÂ°  |  Ruder %+.0f%%  |  %s  |  Zeit x%.0f"),
+	const FString Line = FString::Printf(TEXT("%s  |  %.1f kn  |  %s  |  %s  |  Wind %s %.0f kn aus %.0f\u00B0  |  Ruder %+.0f%%  |  %s  |  Zeit x%.0f"),
 		*ShipName.ToString(), SpeedKnots, SailNames[(int32)Sails], *GetPointOfSailName().ToString(),
 		Wind ? *Wind->GetWindDescription().ToString() : TEXT("-"), Wind ? Wind->GetWindKnots() : 0.f,
 		Wind ? FMath::Fmod(Wind->GetWindFromDeg() + 360.f, 360.f) : 0.f, Rudder * 100.f, *Time, TimeScaleCache);
@@ -520,4 +546,170 @@ void AAntilliaShip::DrawDebugHud() const
 		TEXT("A/D Ruder  |  W/S Segel  |  Q/E Breitseite Bb/Stb  |  Z Rund, X Ketten, C Kartaetschen, V Doppel  |  G Anker  |  Tab naechstes Schiff  |  1/2/3 Zeitraffer"));
 	if (Damage) GEngine->AddOnScreenDebugMessage(3, 0.f, FColor(230, 170, 150), Damage->GetStatusText());
 	if (Gunnery) GEngine->AddOnScreenDebugMessage(4, 0.f, FColor(200, 210, 170), Gunnery->GetStatusText());
+}
+
+void AAntilliaShip::UpdateAI(float DeltaSeconds)
+{
+	// Linientaktik um 1800:
+	// - Linienschiffe fahren in Kiellinie, jedes im Kielwasser seines Vordermanns, etwa eine Kabellaenge Abstand.
+	// - Das Spitzenschiff fuehrt die Linie an den Gegner heran und dann parallel zu ihm (auf ca. 300-400 m).
+	// - Fregatten fahren nicht in der Linie, sondern auf der dem Feind abgewandten Seite (Signale wiederholen).
+	// - Niemand steuert in den Wind: Rahsegler kommen nur ca. 65 Grad, Gaffelschiffe ca. 50 Grad an den Wind.
+	if (!Damage || !Generator) return;
+	if (Damage->IsOutOfAction())
+	{
+		RudderInput = 0.f;
+		AIState = Damage->bStruck ? TEXT("Flagge gestrichen") : TEXT("sinkt");
+		return;
+	}
+	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+	const float WindFrom = Wind ? Wind->GetWindFromDeg() : 70.f;
+	const float NoGo = bForeAftRig ? 50.f : 65.f;
+	const float MyYaw = (float)GetActorRotation().Yaw;
+	const FVector Me = GetActorLocation();
+
+	TArray<AAntilliaShip*> OwnLine, OwnAll, Enemies;
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+	{
+		AAntilliaShip* Other = *It;
+		if (!Other->Damage || Other->Damage->IsOutOfAction()) continue;
+		if (Other->Team == Team)
+		{
+			OwnAll.Add(Other);
+			if (Other->IsLineShip() && !Other->bAnchored) OwnLine.Add(Other);
+		}
+		else if (Other->Team != 0) Enemies.Add(Other);
+	}
+
+	// Lage des Gegners
+	FVector EnemyCenter = FVector::ZeroVector, EnemyHeading = FVector::ZeroVector;
+	for (const AAntilliaShip* E : Enemies) { EnemyCenter += E->GetActorLocation(); EnemyHeading += E->GetActorForwardVector(); }
+	const bool bEnemy = Enemies.Num() > 0;
+	if (bEnemy) EnemyCenter /= Enemies.Num();
+
+	// Kurs fuer ein fuehrendes Schiff: heran, dann parallel
+	auto LeadCourse = [&](float& OutYaw, FString& OutState)
+	{
+		if (!bEnemy) { OutYaw = MyYaw; OutState = TEXT("haelt Kurs"); return; }
+		const FVector To = EnemyCenter - Me;
+		const float Dist = (float)To.Size2D();
+		const float BearingYaw = (float)To.Rotation().Yaw;
+		const float EnemyYaw = EnemyHeading.IsNearlyZero() ? BearingYaw : (float)EnemyHeading.Rotation().Yaw;
+		// Parallel zum Gegner: gleiche oder Gegenrichtung, je nachdem was naeher am eigenen Kurs liegt
+		float Parallel = EnemyYaw;
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw + 180.f)) < FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw))) Parallel = EnemyYaw + 180.f;
+		const float TowardSign = FMath::Sign(FMath::FindDeltaAngleDegrees(Parallel, BearingYaw));
+		if (Dist > 80000.f) { OutYaw = Parallel + TowardSign * 40.f; OutState = TEXT("naehert sich dem Gegner"); }
+		else if (Dist < 25000.f) { OutYaw = Parallel - TowardSign * 15.f; OutState = TEXT("vergroessert Abstand"); }
+		else { OutYaw = Parallel + TowardSign * FMath::Clamp((Dist - 40000.f) / 40000.f * 20.f, -10.f, 20.f); OutState = TEXT("im Gefecht, parallel zum Gegner"); }
+	};
+
+	float DesiredYaw = MyYaw;
+	ESailSetting WantSails = ESailSetting::Battle;
+	AAntilliaShip* Ahead = nullptr;
+
+	if (IsLineShip())
+	{
+		for (AAntilliaShip* O : OwnLine)
+		{
+			if (O != this && O->LineIndex < LineIndex && (!Ahead || O->LineIndex > Ahead->LineIndex)) Ahead = O;
+		}
+		if (!Ahead)
+		{
+			LeadCourse(DesiredYaw, AIState);
+			AIState = TEXT("Spitzenschiff: ") + AIState;
+		}
+		else
+		{
+			// Station im Kielwasser des Vordermanns: auf seiner Spur eine Kabellaenge zurueck
+			FVector Station = Ahead->GetActorLocation() - Ahead->GetActorForwardVector() * LineSpacing;
+			{
+				float Walked = 0.f;
+				FVector Prev = Ahead->GetActorLocation();
+				for (int32 i = Ahead->Trail.Num() - 1; i >= 0; --i)
+				{
+					const float Seg = (float)FVector::Dist2D(Prev, Ahead->Trail[i]);
+					if (Walked + Seg >= LineSpacing)
+					{
+						Station = FMath::Lerp(Prev, Ahead->Trail[i], (LineSpacing - Walked) / FMath::Max(Seg, 1.f));
+						break;
+					}
+					Walked += Seg;
+					Prev = Ahead->Trail[i];
+				}
+			}
+			const FVector ToStation = Station - Me;
+			const float StationDist = (float)ToStation.Size2D();
+			const float AheadYaw = (float)Ahead->GetActorRotation().Yaw;
+			// Weit weg: direkt hin; nahe: Kurs des Vordermanns plus kleine Korrektur
+			const float Blend = FMath::Clamp((StationDist - 3000.f) / 12000.f, 0.f, 1.f);
+			const float Correction = FMath::Clamp(FMath::FindDeltaAngleDegrees(AheadYaw, (float)ToStation.Rotation().Yaw), -25.f, 25.f) * FMath::Clamp(StationDist / 6000.f, 0.f, 1.f);
+			DesiredYaw = AheadYaw + Correction + FMath::FindDeltaAngleDegrees(AheadYaw + Correction, (float)ToStation.Rotation().Yaw) * Blend; // Winkel ueber den kurzen Weg mischen
+			// Ist die Station vor mir (zu weit zurueck) -> mehr Segel, hinter mir (aufgelaufen) -> weniger
+			const float Along = (float)FVector::DotProduct(ToStation, GetActorForwardVector());
+			if (Along > 4000.f) WantSails = ESailSetting::Full;
+			else if (Along < -4000.f || (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) < LineSpacing * 0.55f) WantSails = ESailSetting::Furled;
+			AIState = FString::Printf(TEXT("Linie Platz %d, %.0f m hinter %s"), LineIndex + 1, (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) / 100.f, *Ahead->ShipName.ToString());
+		}
+	}
+	else
+	{
+		if (OwnLine.Num() > 0 && bEnemy)
+		{
+			// Unterstuetzung: auf der abgewandten Seite der eigenen Linie, auf Hoehe ihrer Mitte
+			FVector LineCenter = FVector::ZeroVector, LineFwd = FVector::ZeroVector;
+			for (const AAntilliaShip* L : OwnLine) { LineCenter += L->GetActorLocation(); LineFwd += L->GetActorForwardVector(); }
+			LineCenter /= OwnLine.Num();
+			LineFwd = LineFwd.GetSafeNormal2D();
+			FVector Away = (LineCenter - EnemyCenter).GetSafeNormal2D();
+			const FVector Station = LineCenter + Away * 45000.f;
+			const FVector ToStation = Station - Me;
+			const float LineYaw = LineFwd.IsNearlyZero() ? MyYaw : (float)LineFwd.Rotation().Yaw;
+			const float Blend = FMath::Clamp(((float)ToStation.Size2D() - 5000.f) / 15000.f, 0.f, 1.f);
+			DesiredYaw = LineYaw + FMath::FindDeltaAngleDegrees(LineYaw, (float)ToStation.Rotation().Yaw) * Blend;
+			const float Along = (float)FVector::DotProduct(ToStation, GetActorForwardVector());
+			WantSails = Along > 6000.f ? ESailSetting::Full : (Along < -6000.f ? ESailSetting::Furled : ESailSetting::Battle);
+			AIState = TEXT("Wiederholer auf der abgewandten Seite");
+		}
+		else
+		{
+			// Einzelschiff oder nur Fregatten: selbst den Gegner angreifen
+			LeadCourse(DesiredYaw, AIState);
+		}
+	}
+
+	// Nicht in den Wind steuern
+	{
+		const float Rel = FMath::FindDeltaAngleDegrees(DesiredYaw, WindFrom);
+		if (FMath::Abs(Rel) < NoGo)
+		{
+			DesiredYaw = WindFrom - (Rel >= 0.f ? 1.f : -1.f) * NoGo;
+			AIState += TEXT(" (hoch am Wind)");
+		}
+	}
+
+	// Drehen: bei grossen Kursaenderungen nicht durch den Wind wenden, sondern halsen
+	float Delta = FMath::FindDeltaAngleDegrees(MyYaw, DesiredYaw);
+	if (FMath::Abs(Delta) > 60.f)
+	{
+		const float Mid = MyYaw + Delta * 0.5f;
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(Mid, WindFrom)) < NoGo) Delta -= FMath::Sign(Delta) * 360.f;
+	}
+	RudderInput = FMath::Clamp(Delta / 25.f, -1.f, 1.f);
+
+	// Zusammenstoesse vermeiden: Schiff direkt voraus -> abdrehen und Segel kuerzen
+	for (const AAntilliaShip* O : OwnAll)
+	{
+		if (O == this) continue;
+		const FVector To = O->GetActorLocation() - Me;
+		const float D = (float)To.Size2D();
+		if (D > HullLengthM * 250.f) continue;
+		const float Ang = FMath::FindDeltaAngleDegrees(MyYaw, (float)To.Rotation().Yaw);
+		if (FMath::Abs(Ang) < 30.f)
+		{
+			RudderInput = FMath::Clamp(RudderInput - FMath::Sign(Ang == 0.f ? 1.f : Ang) * 0.8f, -1.f, 1.f);
+			WantSails = ESailSetting::Furled;
+		}
+	}
+	Sails = WantSails;
 }

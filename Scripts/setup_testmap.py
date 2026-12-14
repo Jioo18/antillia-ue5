@@ -214,12 +214,136 @@ def make_flag_material():
     log("Material %s erstellt" % path)
 
 
+def _fresh_material(name):
+    path = "/Game/Materials/" + name
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        mat = unreal.load_asset(path)
+        MEL.delete_all_material_expressions(mat)
+    else:
+        mat = asset_tools.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    mat.set_editor_property("used_with_instanced_static_meshes", True)
+    return mat, path
+
+
+def _custom(mat, idx, x, y):
+    c = MEL.create_material_expression(mat, unreal.MaterialExpressionPerInstanceCustomData, x, y)
+    c.set_editor_property("data_index", idx)
+    return c
+
+
+def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400):
+    """Weicher Rand fuer Kugel-Partikel: (1 - Fresnel) * Rauschen * Deckkraft, ueber Dither maskiert
+    (TSR glaettet das Raster; keine Sortierprobleme, Rauch wirft Schatten)."""
+    fr = MEL.create_material_expression(mat, unreal.MaterialExpressionFresnel, x, y)
+    fr.set_editor_property("exponent", 1.6)
+    inv = MEL.create_material_expression(mat, unreal.MaterialExpressionOneMinus, x + 150, y)
+    MEL.connect_material_expressions(fr, "", inv, "")
+    noise = MEL.create_material_expression(mat, unreal.MaterialExpressionNoise, x, y + 150)
+    noise.set_editor_property("scale", noise_scale)
+    noise.set_editor_property("levels", 4)
+    noise.set_editor_property("output_min", 0.15)
+    noise.set_editor_property("output_max", 1.3)
+    m1 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 300, y)
+    MEL.connect_material_expressions(inv, "", m1, "A")
+    MEL.connect_material_expressions(noise, "", m1, "B")
+    m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 450, y)
+    MEL.connect_material_expressions(m1, "", m2, "A")
+    MEL.connect_material_expressions(opacity_in, "", m2, "B")
+    dith = MEL.create_material_expression(mat, unreal.MaterialExpressionDitherTemporalAA, x + 600, y)
+    MEL.connect_material_expressions(m2, "", dith, "Alpha")
+    MEL.connect_material_property(dith, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+
+
+def make_fx_materials():
+    """Gefechtseffekte (C++: UAntilliaBattleFX). Daten je Instanz: 0 Deckkraft, 1 Gluehen, 2 Dunkelheit."""
+    # Pulverdampf, Brandrauch, Holzstaub
+    mat, path = _fresh_material("M_Smoke")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+    op = _custom(mat, 0, -1100, 400)
+    glow = _custom(mat, 1, -700, 0)
+    dark = _custom(mat, 2, -700, -200)
+    white = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -700, -400)
+    white.set_editor_property("constant", unreal.LinearColor(0.66, 0.64, 0.6, 1.0))
+    black = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -700, -300)
+    black.set_editor_property("constant", unreal.LinearColor(0.05, 0.045, 0.04, 1.0))
+    lerp = MEL.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -450, -300)
+    MEL.connect_material_expressions(white, "", lerp, "A")
+    MEL.connect_material_expressions(black, "", lerp, "B")
+    MEL.connect_material_expressions(dark, "", lerp, "Alpha")
+    MEL.connect_material_property(lerp, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    MEL.connect_material_property(lerp, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
+    fire = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -700, 100)
+    fire.set_editor_property("constant", unreal.LinearColor(12.0, 5.0, 1.2, 1.0))
+    em = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, 50)
+    MEL.connect_material_expressions(fire, "", em, "A")
+    MEL.connect_material_expressions(glow, "", em, "B")
+    MEL.connect_material_property(em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    r = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -450, 200)
+    r.set_editor_property("r", 1.0)
+    MEL.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    _soft_edge_opacity(mat, op, 0.0016)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+
+    # Muendungsfeuer: unbeleuchtet, additiv
+    mat, path = _fresh_material("M_MuzzleFlash")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    k = _custom(mat, 0, -800, 0)
+    col = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -800, -150)
+    col.set_editor_property("constant", unreal.LinearColor(60.0, 26.0, 7.0, 1.0))
+    fr = MEL.create_material_expression(mat, unreal.MaterialExpressionFresnel, -800, 150)
+    fr.set_editor_property("exponent", 1.2)
+    inv = MEL.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -650, 150)
+    MEL.connect_material_expressions(fr, "", inv, "")
+    m1 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -500, 0)
+    MEL.connect_material_expressions(col, "", m1, "A")
+    MEL.connect_material_expressions(k, "", m1, "B")
+    m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 50)
+    MEL.connect_material_expressions(m1, "", m2, "A")
+    MEL.connect_material_expressions(inv, "", m2, "B")
+    MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+
+    # Gischt der Einschlaege
+    mat, path = _fresh_material("M_Spray")
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    op = _custom(mat, 0, -1100, 400)
+    col = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -600, -100)
+    col.set_editor_property("constant", unreal.LinearColor(0.78, 0.84, 0.86, 1.0))
+    MEL.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    r = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 100)
+    r.set_editor_property("r", 0.35)
+    MEL.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    _soft_edge_opacity(mat, op, 0.006)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+
+    # Holzsplitter
+    mat, path = _fresh_material("M_Splinter")
+    col = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -600, -100)
+    col.set_editor_property("constant", unreal.LinearColor(0.32, 0.22, 0.12, 1.0))
+    MEL.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    r = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -600, 100)
+    r.set_editor_property("r", 0.85)
+    MEL.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    log("Gefechtseffekt-Materialien erstellt (M_Smoke, M_MuzzleFlash, M_Spray, M_Splinter)")
+
+
 def make_materials():
     try:
         make_material("M_ShipWood")
         make_material("M_Sail", sail=True)
         import_flags()
         make_flag_material()
+    except Exception as e:
+        unreal.log_error("[Antillia] Materialien: %s" % e)
+    try:
+        make_fx_materials()
     except Exception as e:
         unreal.log_error("[Antillia] Materialien: %s" % e)
 
@@ -409,6 +533,7 @@ def build_map():
         y += 7000.0
 
     # Testgefecht
+    line_pos = {}
     for key, team, x, dy, yaw in BATTLE:
         b = spawn(unreal.AntilliaShip, (x, BATTLE_Y + dy, 0), (0, yaw, 0), "Gefecht_" + key)
         b.set_editor_property("auto_possess_player", unreal.AutoReceiveInput.DISABLED)
@@ -418,6 +543,9 @@ def build_map():
         b.set_editor_property("ship_design", key)
         b.set_editor_property("team", team)
         b.set_editor_property("auto_fire", True)
+        # Platz in der Kiellinie in Reihenfolge der Liste (Fregatten zaehlen nicht, die KI erkennt sie selbst)
+        b.set_editor_property("line_index", line_pos.get(team, 0))
+        line_pos[team] = line_pos.get(team, 0) + 1
         b.set_editor_property("show_debug_hud", False)
         b.apply_class_stats()
     cam = spawn(unreal.CameraActor, (0.0, BATTLE_Y - 30000.0, 6000.0), (-10, 70, 0), "Gefechtskamera")

@@ -71,6 +71,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") int32 Team = 0;
 	/** KI-Schiff: feuert selbststaendig, wenn ein Gegner querab liegt */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") bool bAutoFire = false;
+	/** KI steuert das Schiff, wenn es nicht vom Spieler gefahren wird und einem Team (1+) angehoert */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") bool bAIControl = true;
+	/** Platz in der Kiellinie (0 = Spitzenschiff) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") int32 LineIndex = 0;
+	/** Abstand zum Vordermann in der Linie (cm). Historisch etwa eine Kabellaenge (185 m). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") float LineSpacing = 18500.f;
+	/** Was die KI gerade tut (fuer Anzeige und Tests) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Gefecht") FString AIState;
+	/** Linienschiff (mind. 50 Kanonen) oder Unterstuetzung (Fregatten und Kleinere) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Gefecht") bool IsLineShip() const { return GunCount >= 50; }
 
 	// --- Zustand ---
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Fahrt") ESailSetting Sails = ESailSetting::Battle;
@@ -122,6 +132,12 @@ private:
 	float BattleLogTimer = 0.f;
 	bool bWreckTestDone = false, bWreckTarget = false;
 	float WaveZ = 0.f;
+	/** KI: Kurs nach Linie, Gegner und Wind */
+	void UpdateAI(float DeltaSeconds);
+	/** Kielwasser-Spur (Weltpositionen), damit die Hinterleute genau im Kielwasser folgen */
+	TArray<FVector> Trail;
+	float TrailTimer = 0.f;
+	bool bExplosionShown = false;
 	float WavePitch = 0.f;
 	float WaveRoll = 0.f;
 	void SetTimeScale(float Scale);

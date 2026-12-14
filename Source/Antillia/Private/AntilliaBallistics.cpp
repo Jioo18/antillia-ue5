@@ -2,6 +2,7 @@
 #include "AntilliaShip.h"
 #include "AntilliaShipDamage.h"
 #include "AntilliaShipGenerator.h"
+#include "AntilliaBattleFX.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
@@ -63,6 +64,8 @@ void UAntilliaBallistics::Tick(float DeltaTime)
 	{
 		if (IsValid(*It) && It->Damage) Ships.Add(*It);
 	}
+
+	UAntilliaBattleFX* FX = World->GetSubsystem<UAntilliaBattleFX>();
 
 	// In kleinen Schritten rechnen, damit schnelle Kugeln keine Rumpfe ueberspringen
 	const float Dt = FMath::Min(DeltaTime, 0.05f);
@@ -130,6 +133,7 @@ void UAntilliaBallistics::Tick(float DeltaTime)
 			const FVector WorldHit = HitShip->Generator->GetComponentTransform().TransformPosition(HitLocal);
 			HitShip->Damage->ApplyHit(HitLocal, DirLocal, Ball.Pounds, Ball.Vel.Size(), Ball.Ammo);
 			OnImpact.Broadcast(WorldHit, Ball.Vel, Ball.Pounds, false);
+			if (FX) FX->AddImpact(WorldHit, Ball.Vel, bRig ? Ball.Pounds * 0.3f : Ball.Pounds, false);
 			if (bRig)
 			{
 				// Durchschlagt Segel und Tauwerk und fliegt weiter
@@ -147,6 +151,7 @@ void UAntilliaBallistics::Tick(float DeltaTime)
 			const float Horizontal = FVector(Ball.Vel.X, Ball.Vel.Y, 0.f).Size();
 			const bool bSkip = Ball.Bounces < 3 && Ball.Ammo == EAmmoType::Round && Horizontal > 12000.f && FMath::Abs(Ball.Vel.Z) < Horizontal * 0.12f;
 			OnImpact.Broadcast(FVector(Ball.Pos.X, Ball.Pos.Y, SeaLevel), Ball.Vel, Ball.Pounds, true);
+			if (FX) FX->AddImpact(FVector(Ball.Pos.X, Ball.Pos.Y, SeaLevel), Ball.Vel, bSkip ? Ball.Pounds * 0.6f : Ball.Pounds, true);
 			if (bSkip)
 			{
 				Ball.Pos.Z = SeaLevel + 1.f;

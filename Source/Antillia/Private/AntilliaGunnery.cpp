@@ -3,6 +3,7 @@
 #include "AntilliaShipDamage.h"
 #include "AntilliaShipGenerator.h"
 #include "AntilliaBallistics.h"
+#include "AntilliaBattleFX.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -106,6 +107,20 @@ void UAntilliaGunnery::FireGun(const FPendingShot& Shot)
 	}
 	const FVector Muzzle = Xf.TransformPosition(MuzzleLocal);
 
+	// Kaliber je Batteriedeck: unten die schwersten Kanonen, darueber leichtere
+	// (Victory: 32 / 24 / 12 Pfund; ein 74er: 32 / 18 Pfund; Achterdeck und Back: leichte Kanonen)
+	float GunPounds = Pounds;
+	if (Muzzles.Num() > 0)
+	{
+		float MinZ = TNumericLimits<float>::Max(), MaxZ = -TNumericLimits<float>::Max();
+		for (const FVector& M : Muzzles) { MinZ = FMath::Min(MinZ, (float)M.Z); MaxZ = FMath::Max(MaxZ, (float)M.Z); }
+		const int32 Decks = FMath::RoundToInt((MaxZ - MinZ) / 210.f) + 1;
+		const int32 DeckIdx = FMath::RoundToInt(((float)MuzzleLocal.Z - MinZ) / 210.f);
+		if (Decks >= 3) GunPounds *= DeckIdx == 0 ? 1.f : (DeckIdx == 1 ? 0.75f : 0.375f);
+		else if (Decks == 2) GunPounds *= DeckIdx == 0 ? 1.f : 0.56f;
+		GunPounds = FMath::Max(GunPounds, 3.f);
+	}
+
 	// Richtung: quer zur Bordwand im Weltraum (ohne Kraengung), Rohre lassen sich ca. 15 Grad schwenken
 	const FVector Fwd = Ship->GetActorForwardVector().GetSafeNormal2D();
 	const FVector Out = FVector::CrossProduct(FVector::UpVector, Fwd) * (float)Shot.Side; // Up x Fwd = Steuerbord (+Y)
@@ -154,13 +169,14 @@ void UAntilliaGunnery::FireGun(const FPendingShot& Shot)
 	const FVector Dir = (H2 * FMath::Cos(ER) + FVector::UpVector * FMath::Sin(ER)).GetSafeNormal();
 
 	const FVector ShipVel = Fwd * Ship->SpeedKnots * 51.4444f;
-	Ballistics->Fire(Muzzle, Dir * V + ShipVel, Pounds, Gun.Loaded, Ship);
+	Ballistics->Fire(Muzzle, Dir * V + ShipVel, GunPounds, Gun.Loaded, Ship);
 	if (Gun.Loaded == EAmmoType::Double)
 	{
 		const FVector Dir2 = Dir.RotateAngleAxis(FMath::FRandRange(-0.8f, 0.8f), FVector::UpVector);
-		Ballistics->Fire(Muzzle, Dir2 * V * 0.97f + ShipVel, Pounds, EAmmoType::Double, Ship);
+		Ballistics->Fire(Muzzle, Dir2 * V * 0.97f + ShipVel, GunPounds, EAmmoType::Double, Ship);
 	}
-	OnGunFired.Broadcast(Muzzle, Dir, Pounds, Ship);
+	if (UAntilliaBattleFX* FX = World->GetSubsystem<UAntilliaBattleFX>()) FX->AddMuzzle(Muzzle, Dir, GunPounds, ShipVel);
+	OnGunFired.Broadcast(Muzzle, Dir, GunPounds, Ship);
 
 	Gun.Loaded = Ammo;
 	Gun.Reload = BaseReloadSeconds() * FMath::FRandRange(0.9f, 1.15f);

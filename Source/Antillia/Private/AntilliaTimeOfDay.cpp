@@ -130,7 +130,7 @@ void AAntilliaTimeOfDay::AdvanceDay()
 
 FText AAntilliaTimeOfDay::GetDateText() const
 {
-	static const TCHAR* Months[12] = { TEXT("Januar"), TEXT("Februar"), TEXT("März"), TEXT("April"), TEXT("Mai"), TEXT("Juni"),
+	static const TCHAR* Months[12] = { TEXT("Januar"), TEXT("Februar"), TEXT("M\u00E4rz"), TEXT("April"), TEXT("Mai"), TEXT("Juni"),
 		TEXT("Juli"), TEXT("August"), TEXT("September"), TEXT("Oktober"), TEXT("November"), TEXT("Dezember") };
 	const int32 H = FMath::FloorToInt(Hour);
 	const int32 M = FMath::FloorToInt((Hour - H) * 60.f);

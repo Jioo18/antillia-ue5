@@ -164,19 +164,21 @@ void UAntilliaShipDamage::ApplyHit(FVector LocalPoint, FVector LocalDir, float P
 	if (Pen < Thickness)
 	{
 		// Abpraller: Delle, ein paar Splitter innen
-		HullSections[Section] -= Cal * 0.25f;
+		HullSections[Section] -= Cal * 0.1f;
 		Morale -= 0.05f;
 		return;
 	}
 
 	const float Excess = FMath::Clamp((Pen - Thickness) / FMath::Max(Thickness, 1.f), 0.f, 2.f);
 	const float Rake = (bRakeStern || bRakeBow) ? 3.f : 1.f;
-	HullSections[Section] -= Cal * 1.6f * (1.f + 0.3f * Excess) * (bRakeStern ? 1.6f : 1.f);
+	// Ein Linienschiff hielt stundenlanges Feuer aus: einzelne Treffer schwaechen die Struktur nur wenig
+	HullSections[Section] -= Cal * 0.5f * (1.f + 0.3f * Excess) * (bRakeStern ? 1.6f : 1.f);
 
 	// Splitter: je duenner die Kugel durchkommt, desto mehr und groessere Splitter (langsame Kugeln sind schlimmer)
 	const bool bOnDeck = LocalPoint.Z > DeckCm - 60.f;
-	float Expected = Cal / 10.f * Rake * (1.6f - 0.4f * Excess) * CrewDensity;
-	if (Ammo == EAmmoType::Grape) Expected = (bOnDeck ? 6.f : 1.5f) * FMath::Sqrt(Cal / 12.f) * Rake * CrewDensity;
+	// Mittelwert: ein 32-Pfuender-Treffer kostet etwa einen Mann (Trafalgar: Victory 159 Tote und Verwundete bei Hunderten Treffern)
+	float Expected = Cal / 40.f * Rake * (1.6f - 0.4f * Excess) * CrewDensity;
+	if (Ammo == EAmmoType::Grape) Expected = (bOnDeck ? 2.5f : 0.5f) * FMath::Sqrt(Cal / 12.f) * Rake * CrewDensity;
 	if (LocalPoint.Z < -40.f) Expected *= 0.15f; // im Raum stehen kaum Leute
 	Casualty(FMath::RoundToInt(Expected * FMath::FRandRange(0.f, 2.f)));
 
@@ -399,7 +401,7 @@ FString UAntilliaShipDamage::GetStatusText() const
 	if (bExploded) State = TEXT("  |  IN DIE LUFT GEFLOGEN");
 	else if (bSinking) State = TEXT("  |  SINKT");
 	else if (bStruck) State = TEXT("  |  FLAGGE GESTRICHEN");
-	return FString::Printf(TEXT("Rumpf %.0f%%  |  Wasser %.0f/%.0f t (+%.1f t/min, %d Lecks)  |  Schlagseite %.1f°  |  Segel %.0f%%  |  Masten %s|  Ruder %.0f%%  |  Crew %d/%d  |  Moral %.0f  |  Kanonen Bb %d / Stb %d%s%s"),
+	return FString::Printf(TEXT("Rumpf %.0f%%  |  Wasser %.0f/%.0f t (+%.1f t/min, %d Lecks)  |  Schlagseite %.1f\u00B0  |  Segel %.0f%%  |  Masten %s|  Ruder %.0f%%  |  Crew %d/%d  |  Moral %.0f  |  Kanonen Bb %d / Stb %d%s%s"),
 		GetHullFraction() * 100.f, Water, ReserveTons, LeakRate, GetOpenLeaks(), GetListDeg(), Sails * 100.f, *Masts, Rudder * 100.f,
 		Crew, MaxCrew, Morale, GunsPort, GunsStarboard, Fire > 0.f ? *FString::Printf(TEXT("  |  FEUER %.0f%%"), Fire * 100.f) : TEXT(""), *State);
 }
