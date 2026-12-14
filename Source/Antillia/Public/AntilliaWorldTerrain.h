@@ -46,6 +46,14 @@ public:
 
 	bool EnsureLoaded();
 
+	/** Seekarte im Stil einer alten Karte (Pergament, Kuestenlinie, Bergschatten), einmal erzeugt */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Karte") class UTexture2D* GetChartTexture();
+	/** Umrechnung Welt <-> Kartenkoordinaten 0..1 */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") FVector2D WorldToChart(FVector2D WorldXY) const;
+	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") FVector2D ChartToWorld(FVector2D Chart) const;
+	/** Seitenverhaeltnis der Karte (Breite / Hoehe) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") float GetChartAspect() const { return H > 0 ? (float)W / H : 1.78f; }
+
 private:
 	static constexpr int32 TileCells = 128;
 	struct FTile
@@ -56,6 +64,7 @@ private:
 	};
 	TMap<FIntPoint, FTile> Tiles;
 	TArray<uint16> Raw;
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> ChartTex;
 	TMap<FIntPoint, float> TileMaxHeight;
 	int32 W = 0, H = 0;
 	bool bLoadFailed = false;

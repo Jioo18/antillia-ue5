@@ -6,6 +6,8 @@
 #include "AntilliaGunnery.h"
 #include "AntilliaBattleFX.h"
 #include "AntilliaPort.h"
+#include "AntilliaHUD.h"
+#include "AntilliaWorldTerrain.h"
 #include "AntilliaEconomy.h"
 #include "Engine/GameInstance.h"
 #include "Materials/MaterialInterface.h"
@@ -292,11 +294,15 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	if (!PC) { RudderInput = 0.f; return; }
 
 	if (HandlePortInput(PC)) { RudderInput = 0.f; return; }
+	if (HandleChartInput(PC)) { RudderInput = 0.f; return; }
 
 	// Ruder: A/D (oder Pfeiltasten)
 	RudderInput = 0.f;
 	if (PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left))  RudderInput -= 1.f;
 	if (PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right)) RudderInput += 1.f;
+	// Manuelles Ruder hebt den Kurs auf, sonst steuert der Rudergaenger zum Ziel auf der Seekarte
+	if (RudderInput != 0.f) bHasCourse = false;
+	else if (bHasCourse) RudderInput = CourseRudder(DeltaSeconds * TimeScaleCache);
 
 	// Segel: W mehr, S weniger
 	if (PC->WasInputKeyJustPressed(EKeys::W) || PC->WasInputKeyJustPressed(EKeys::Up))
@@ -979,4 +985,89 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 		bAnchored = false;
 	}
 	return true;
+}
+
+bool AAntilliaShip::HandleChartInput(APlayerController* PC)
+{
+	if (PC->WasInputKeyJustPressed(EKeys::M))
+	{
+		bChartOpen = !bChartOpen;
+		PC->bShowMouseCursor = bChartOpen;
+	}
+	if (!bChartOpen) return false;
+
+	// Klick auf die Karte setzt den Kurs, Rechtsklick hebt ihn auf
+	AAntilliaHUD* Hud = Cast<AAntilliaHUD>(PC->GetHUD());
+	AAntilliaWorldTerrain* Terrain = nullptr;
+	for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It) { Terrain = *It; break; }
+	float Mx = 0.f, My = 0.f;
+	if (Hud && Terrain && PC->GetMousePosition(Mx, My) && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	{
+		const FBox2D R = Hud->ChartRect;
+		if (R.bIsValid && Mx >= R.Min.X && Mx <= R.Max.X && My >= R.Min.Y && My <= R.Max.Y)
+		{
+			const FVector2D Uv((Mx - R.Min.X) / (R.Max.X - R.Min.X), (My - R.Min.Y) / (R.Max.Y - R.Min.Y));
+			const FVector2D Wp = Terrain->ChartToWorld(Uv);
+			if (Terrain->GetHeightAt(Wp) < Terrain->SeaLevel - 300.f)
+			{
+				SetCourse(Wp);
+				// Mit Kurs unter Segel gehen
+				if (Sails == ESailSetting::Furled) Sails = ESailSetting::Full;
+				bAnchored = false;
+			}
+		}
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton)) ClearCourse();
+	// Ruder und Segel bleiben bedienbar? Nein: Karte ist offen, das Schiff segelt mit dem Rudergaenger weiter
+	RudderInput = bHasCourse ? CourseRudder(GetWorld()->GetDeltaSeconds() * TimeScaleCache) : 0.f;
+	return true;
+}
+
+float AAntilliaShip::CourseRudder(float DeltaSeconds)
+{
+	const FVector2D Me(GetActorLocation().X, GetActorLocation().Y);
+	const FVector2D To = CourseTarget - Me;
+	if (To.Size() < 150000.f)
+	{
+		// angekommen (1,5 km): Segel bergen
+		bHasCourse = false;
+		Sails = ESailSetting::Furled;
+		return 0.f;
+	}
+	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+	const float WindFrom = Wind ? Wind->GetWindFromDeg() : 70.f;
+	const float NoGo = (bForeAftRig ? 50.f : 65.f) + 6.f;
+	const float MyYaw = (float)GetActorRotation().Yaw;
+	float Desired = FMath::RadiansToDegrees(FMath::Atan2(To.Y, To.X));
+	const float Rel = FMath::FindDeltaAngleDegrees(Desired, WindFrom);
+	if (FMath::Abs(Rel) < NoGo)
+	{
+		// Ziel liegt im Wind: kreuzen, Schlaege von einigen Minuten abwechselnd auf beiden Bugen
+		TackTimer -= DeltaSeconds;
+		if (TackSide == 0) TackSide = Rel >= 0.f ? 1 : -1;
+		if (TackTimer <= 0.f)
+		{
+			TackSide = -TackSide;
+			TackTimer = FMath::Clamp((float)To.Size() / 200000.f * 60.f, 60.f, 300.f);
+		}
+		Desired = WindFrom - TackSide * NoGo;
+	}
+	else
+	{
+		TackSide = 0;
+	}
+	// Untiefen voraus? Dann abdrehen zur Seeseite
+	for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It)
+	{
+		const FVector Ahead = GetActorLocation() + GetActorForwardVector() * FMath::Max(40000.f, SpeedKnots * 51.44f * 60.f);
+		if (It->GetHeightAt(FVector2D(Ahead.X, Ahead.Y)) > It->SeaLevel - 500.f)
+		{
+			const FVector L = GetActorLocation() + GetActorForwardVector().RotateAngleAxis(-35.f, FVector::UpVector) * 40000.f;
+			const FVector R = GetActorLocation() + GetActorForwardVector().RotateAngleAxis(35.f, FVector::UpVector) * 40000.f;
+			const bool bLeftFree = It->GetHeightAt(FVector2D(L.X, L.Y)) < It->SeaLevel - 500.f;
+			Desired = MyYaw + (bLeftFree ? -45.f : 45.f);
+		}
+		break;
+	}
+	return FMath::Clamp(FMath::FindDeltaAngleDegrees(MyYaw, Desired) / 25.f, -1.f, 1.f);
 }

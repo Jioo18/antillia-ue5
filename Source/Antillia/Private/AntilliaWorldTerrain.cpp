@@ -8,6 +8,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Engine/World.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
 
 AAntilliaWorldTerrain::AAntilliaWorldTerrain()
 {
@@ -172,7 +174,7 @@ void AAntilliaWorldTerrain::BuildTile(const FIntPoint& Key, int32 Step, bool bCo
 	FTile& Tile = Tiles.FindOrAdd(Key);
 	if (!Tile.Mesh)
 	{
-		Tile.Mesh = NewObject<UProceduralMeshComponent>(this);
+		Tile.Mesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient); // nicht mit der Karte speichern (sonst ~78 MB)
 		Tile.Mesh->bUseAsyncCooking = true;
 		Tile.Mesh->SetupAttachment(RootComponent);
 		Tile.Mesh->RegisterComponent();
@@ -230,4 +232,64 @@ void AAntilliaWorldTerrain::BuildTile(const FIntPoint& Key, int32 Step, bool bCo
 	Tile.Mesh->CreateMeshSection_LinearColor(0, V, Tri, Nrm, UV, Col, Tan, bCollision);
 	if (Material) Tile.Mesh->SetMaterial(0, Material);
 	Tile.Mesh->SetCollisionEnabled(bCollision ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+}
+
+FVector2D AAntilliaWorldTerrain::WorldToChart(FVector2D WorldXY) const
+{
+	if (W == 0 || H == 0) return FVector2D::ZeroVector;
+	const FVector2D P = (WorldXY - Origin()) / CellCm;
+	return FVector2D(P.X / W, P.Y / H);
+}
+
+FVector2D AAntilliaWorldTerrain::ChartToWorld(FVector2D Chart) const
+{
+	return Origin() + FVector2D(Chart.X * W, Chart.Y * H) * CellCm;
+}
+
+UTexture2D* AAntilliaWorldTerrain::GetChartTexture()
+{
+	if (ChartTex) return ChartTex;
+	if (!EnsureLoaded()) return nullptr;
+	const int32 Ds = 4;
+	const int32 Tw = W / Ds, Th = H / Ds;
+	TArray<FColor> Px;
+	Px.SetNumUninitialized(Tw * Th);
+	auto Hs = [&](int32 X, int32 Y) { return HeightPx(X * Ds, Y * Ds); };
+	for (int32 y = 0; y < Th; ++y)
+	{
+		for (int32 x = 0; x < Tw; ++x)
+		{
+			const float Hm = Hs(x, y);
+			const bool bLand = Hm > 0.f;
+			// Pergament; Land ockerbraun und nach Hoehe/Hang schattiert, Kuesten dunkel, Untiefen leicht getoent
+			FLinearColor C(0.88f, 0.80f, 0.62f);
+			if (bLand)
+			{
+				const float Shade = FMath::Clamp((Hs(x - 1, y - 1) - Hs(x + 1, y + 1)) / 60.f, -0.4f, 0.4f);
+				C = FMath::Lerp(FLinearColor(0.78f, 0.66f, 0.45f), FLinearColor(0.55f, 0.43f, 0.27f), FMath::Clamp(Hm / 600.f, 0.f, 1.f));
+				C = C * (1.f + Shade);
+			}
+			else if (Hm > -6.f) C = FLinearColor(0.80f, 0.76f, 0.62f); // Untiefen/Schelf
+			bool bCoast = false;
+			for (int32 dy = -1; dy <= 1 && !bCoast; ++dy)
+				for (int32 dx = -1; dx <= 1; ++dx)
+					if ((Hs(x + dx, y + dy) > 0.f) != bLand) { bCoast = true; break; }
+			if (bCoast) C = FLinearColor(0.28f, 0.18f, 0.09f);
+			// Gradnetz alle 5 Grad (160 Pixel je Grad bei voller Aufloesung)
+			const int32 Gx = x * Ds, Gy = y * Ds;
+			const int32 PxDeg = FMath::RoundToInt(400000.f / CellCm);
+			const int32 LonOff = FMath::RoundToInt((5.f - FMath::Fmod(FMath::Abs(LonWest), 5.f)) * PxDeg);
+			const int32 LatOff = FMath::RoundToInt((5.f - FMath::Fmod(FMath::Abs(LatNorth), 5.f)) * PxDeg);
+			if (((Gx + LonOff) % (5 * PxDeg)) < Ds || ((Gy + LatOff) % (5 * PxDeg)) < Ds) C = C * 0.82f;
+			Px[y * Tw + x] = C.ToFColor(true);
+		}
+	}
+	ChartTex = UTexture2D::CreateTransient(Tw, Th, PF_B8G8R8A8);
+	if (!ChartTex) return nullptr;
+	void* Data = ChartTex->GetPlatformData()->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+	FMemory::Memcpy(Data, Px.GetData(), Px.Num() * sizeof(FColor));
+	ChartTex->GetPlatformData()->Mips[0].BulkData.Unlock();
+	ChartTex->SRGB = true;
+	ChartTex->UpdateResource();
+	return ChartTex;
 }

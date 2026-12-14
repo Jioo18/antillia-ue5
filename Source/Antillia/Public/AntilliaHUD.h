@@ -13,6 +13,10 @@ class ANTILLIA_API AAntilliaHUD : public AHUD
 public:
 	virtual void DrawHUD() override;
 
+	/** Bildschirmrechteck der Seekarte (fuer Mausklicks) */
+	FBox2D ChartRect = FBox2D(ForceInit);
+
 private:
 	void DrawMarket(class AAntilliaShip* Ship, class AAntilliaPort* Port);
+	void DrawChart(class AAntilliaShip* Ship);
 };

@@ -130,6 +130,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Antillia|Hafen") bool IsPortScreenOpen() const { return bPortOpen; }
 	UFUNCTION(BlueprintPure, Category = "Antillia|Hafen") int32 GetMarketSelection() const { return MarketSel; }
 
+	// --- Seekarte und Kurs ---
+	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") bool IsChartOpen() const { return bChartOpen; }
+	/** Kurs auf einen Punkt (Welt); das Schiff steuert selbst, kreuzt gegen den Wind */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Karte") void SetCourse(FVector2D WorldXY) { CourseTarget = WorldXY; bHasCourse = true; TackSide = 0; }
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Karte") void ClearCourse() { bHasCourse = false; }
+	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") bool HasCourse() const { return bHasCourse; }
+	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") FVector2D GetCourseTarget() const { return CourseTarget; }
+
 private:
 	float RelativeWindDeg() const;
 	/** Tastatur und Maus direkt abfragen, damit keine Input-Assets noetig sind */
@@ -140,6 +148,15 @@ private:
 	bool bPortOpen = false;
 	int32 MarketSel = 0;
 	float PortCheckTimer = 0.f;
+	bool bChartOpen = false;
+	bool bHasCourse = false;
+	FVector2D CourseTarget = FVector2D::ZeroVector;
+	/** Kreuzen: aktueller Bug (-1/+1), Zeit auf diesem Schlag */
+	int32 TackSide = 0;
+	float TackTimer = 0.f;
+	bool HandleChartInput(class APlayerController* PC);
+	/** Autopilot zum Kursziel; gibt den Ruderausschlag zurueck */
+	float CourseRudder(float DeltaSeconds);
 	void SwitchToNextShip(class APlayerController* PC);
 
 	TWeakObjectPtr<class UWaterBodyComponent> WaterBody;

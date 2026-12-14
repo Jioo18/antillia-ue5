@@ -6,6 +6,11 @@
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/GameInstance.h"
+#include "Engine/Texture2D.h"
+#include "AntilliaWorldTerrain.h"
+#include "AntilliaWindSubsystem.h"
+#include "AntilliaTimeOfDay.h"
+#include "EngineUtils.h"
 
 namespace
 {
@@ -19,6 +24,12 @@ void AAntilliaHUD::DrawHUD()
 	Super::DrawHUD();
 	AAntilliaShip* Ship = Cast<AAntilliaShip>(GetOwningPawn());
 	if (!Ship || !Canvas) return;
+	ChartRect = FBox2D(ForceInit);
+	if (Ship->IsChartOpen())
+	{
+		DrawChart(Ship);
+		return;
+	}
 	AAntilliaPort* Port = Ship->GetNearPort();
 	if (!Port) return;
 
@@ -120,4 +131,98 @@ void AAntilliaHUD::DrawMarket(AAntilliaShip* Ship, AAntilliaPort* Port)
 	if (!Eco->LastTradeText.IsEmpty()) DrawText(Eco->LastTradeText, InkD, X0 + 36.f * Sc, Y, Font, 1.3f * Sc);
 	Y += 50.f * Sc;
 	DrawText(TEXT("W/S waehlen    B kaufen    N verkaufen    Umschalt: 10 Stueck    F ablegen"), InkSoft, X0 + 36.f * Sc, Y, Font, 1.15f * Sc);
+}
+
+void AAntilliaHUD::DrawChart(AAntilliaShip* Ship)
+{
+	AAntilliaWorldTerrain* Terrain = nullptr;
+	for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It) { Terrain = *It; break; }
+	UTexture2D* Tex = Terrain ? Terrain->GetChartTexture() : nullptr;
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Small = GEngine->GetSmallFont();
+	DrawRect(FLinearColor(0.02f, 0.015f, 0.01f, 0.92f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	if (!Tex)
+	{
+		DrawText(TEXT("Keine Seekarte auf dieser Karte (nur in der Karibik)  -  M schliessen"), Parchment, 60.f * Sc, 60.f * Sc, Font, 1.4f * Sc);
+		return;
+	}
+	// Karte einpassen
+	const float Margin = 60.f * Sc;
+	float Wc = Canvas->ClipX - 2.f * Margin, Hc = Wc / Terrain->GetChartAspect();
+	if (Hc > Canvas->ClipY - 2.f * Margin - 60.f * Sc) { Hc = Canvas->ClipY - 2.f * Margin - 60.f * Sc; Wc = Hc * Terrain->GetChartAspect(); }
+	const float X0 = (Canvas->ClipX - Wc) * 0.5f, Y0 = Margin + 50.f * Sc;
+	ChartRect = FBox2D(FVector2D(X0, Y0), FVector2D(X0 + Wc, Y0 + Hc));
+	DrawRect(FLinearColor(0.35f, 0.24f, 0.12f), X0 - 6.f * Sc, Y0 - 6.f * Sc, Wc + 12.f * Sc, Hc + 12.f * Sc);
+	DrawTextureSimple(Tex, X0, Y0, Wc / Tex->GetSizeX());
+
+	auto ToScreen = [&](const FVector2D& Wp) { const FVector2D U = Terrain->WorldToChart(Wp); return FVector2D(X0 + U.X * Wc, Y0 + U.Y * Hc); };
+
+	// Haefen mit Nationalfarbe
+	for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
+	{
+		const FVector2D P = ToScreen(FVector2D(It->GetActorLocation().X, It->GetActorLocation().Y));
+		const FName N = It->Nation;
+		FLinearColor C(0.15f, 0.12f, 0.1f);
+		if (N == TEXT("ENG")) C = FLinearColor(0.6f, 0.05f, 0.04f);
+		else if (N == TEXT("ESP")) C = FLinearColor(0.75f, 0.55f, 0.02f);
+		else if (N == TEXT("FRA")) C = FLinearColor(0.08f, 0.15f, 0.55f);
+		else if (N == TEXT("NED")) C = FLinearColor(0.85f, 0.35f, 0.02f);
+		else if (N == TEXT("DAN")) C = FLinearColor(0.7f, 0.1f, 0.2f);
+		else if (N == TEXT("SWE")) C = FLinearColor(0.1f, 0.35f, 0.7f);
+		else if (N == TEXT("PIR")) C = FLinearColor(0.02f, 0.02f, 0.02f);
+		const float R = 5.f * Sc;
+		DrawRect(Ink, P.X - R - 1.f, P.Y - R - 1.f, 2.f * R + 2.f, 2.f * R + 2.f);
+		DrawRect(C, P.X - R, P.Y - R, 2.f * R, 2.f * R);
+		DrawText(It->PortName.ToString(), Ink, P.X + 8.f * Sc, P.Y - 9.f * Sc, Small, 1.05f * Sc);
+	}
+
+	// Kurs
+	const FVector2D Me = ToScreen(FVector2D(Ship->GetActorLocation().X, Ship->GetActorLocation().Y));
+	if (Ship->HasCourse())
+	{
+		const FVector2D T = ToScreen(Ship->GetCourseTarget());
+		// gestrichelte Linie
+		const FVector2D D = T - Me;
+		const int32 Seg = FMath::Max(1, FMath::RoundToInt(D.Size() / (12.f * Sc)));
+		for (int32 i = 0; i < Seg; i += 2)
+		{
+			const FVector2D A = Me + D * ((float)i / Seg), B = Me + D * (FMath::Min(i + 1, Seg) / (float)Seg);
+			DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(0.55f, 0.05f, 0.03f), 2.f * Sc);
+		}
+		DrawLine(T.X - 8.f * Sc, T.Y - 8.f * Sc, T.X + 8.f * Sc, T.Y + 8.f * Sc, FLinearColor(0.55f, 0.05f, 0.03f), 3.f * Sc);
+		DrawLine(T.X - 8.f * Sc, T.Y + 8.f * Sc, T.X + 8.f * Sc, T.Y - 8.f * Sc, FLinearColor(0.55f, 0.05f, 0.03f), 3.f * Sc);
+	}
+	// Eigenes Schiff als Pfeil
+	{
+		const FVector F3 = Ship->GetActorForwardVector();
+		const FVector2D F(F3.X, F3.Y);
+		const FVector2D Rt(-F.Y, F.X);
+		const float S = 14.f * Sc;
+		const FVector2D Tip = Me + F * S, L = Me - F * S * 0.6f - Rt * S * 0.6f, R = Me - F * S * 0.6f + Rt * S * 0.6f;
+		const FLinearColor Sh(0.02f, 0.02f, 0.02f);
+		DrawLine(Tip.X, Tip.Y, L.X, L.Y, Sh, 3.f * Sc);
+		DrawLine(L.X, L.Y, R.X, R.Y, Sh, 3.f * Sc);
+		DrawLine(R.X, R.Y, Tip.X, Tip.Y, Sh, 3.f * Sc);
+	}
+	// Windrose: Pfeil wohin der Wind blaest
+	FString WindTxt;
+	if (const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>())
+	{
+		const FVector Wd = Wind->GetWindToDirection();
+		const FVector2D C(X0 + Wc - 70.f * Sc, Y0 + 70.f * Sc);
+		const FVector2D E = C + FVector2D(Wd.X, Wd.Y).GetSafeNormal() * 45.f * Sc;
+		const FVector2D S0 = C - FVector2D(Wd.X, Wd.Y).GetSafeNormal() * 45.f * Sc;
+		DrawLine(S0.X, S0.Y, E.X, E.Y, Ink, 3.f * Sc);
+		const FVector2D Bk = (S0 - E).GetSafeNormal() * 14.f * Sc;
+		const FVector2D Pp(-Bk.Y, Bk.X);
+		DrawLine(E.X, E.Y, E.X + Bk.X + Pp.X * 0.6f, E.Y + Bk.Y + Pp.Y * 0.6f, Ink, 3.f * Sc);
+		DrawLine(E.X, E.Y, E.X + Bk.X - Pp.X * 0.6f, E.Y + Bk.Y - Pp.Y * 0.6f, Ink, 3.f * Sc);
+		WindTxt = FString::Printf(TEXT("Wind %s, %.0f kn"), *Wind->GetWindDescription().ToString(), Wind->GetWindKnots());
+		DrawText(TEXT("Wind"), Ink, C.X - 18.f * Sc, C.Y + 52.f * Sc, Small, 1.1f * Sc);
+	}
+	FString Date;
+	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Date = It->GetDateText().ToString(); break; }
+	DrawText(FString::Printf(TEXT("Seekarte der Karibik   %s"), *Date), Parchment, X0, Margin - 4.f * Sc, GEngine->GetLargeFont(), 1.5f * Sc);
+	DrawText(FString::Printf(TEXT("Linksklick: Kurs setzen   Rechtsklick: Kurs aufheben   M: Karte schliessen   %s"), *WindTxt), Parchment, X0, Y0 + Hc + 14.f * Sc, Font, 1.1f * Sc);
 }
