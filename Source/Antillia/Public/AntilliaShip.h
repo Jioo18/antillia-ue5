@@ -261,6 +261,17 @@ private:
 	float BoardRelKnots(const AAntilliaShip* O) const;
 	/** KI (vor allem Piraten): laengsseits gehen, wenn das Entern lohnt. true = Kurs und Segel gesetzt */
 	bool BoardingApproach(const TArray<AAntilliaShip*>& Enemies, float& OutYaw, ESailSetting& OutSails, FString& OutState);
+	// Aufkreuzen (KI)
+	int32 BeatSide = 0, BeatTacks = 0, BeatTestStep = 0;
+	float BeatLegTime = 0.f, BeatTurnTime = 0.f, BeatTestTimer = 0.f, BeatLogTimer = 0.f;
+	/** Ziel im Wind: Kurs fuer den aktuellen Schlag am Wind (sonst DesiredYaw unveraendert) */
+	float BeatCourse(float DesiredYaw, float DistCm, float WindFrom, float Dt, bool& bBeating);
+	bool MayTackThroughWind() const;
+	void BeatTest(float Dt);
+public:
+	/** Winkel zum Wind mit der besten Hoehe (VMG) nach der Polare */
+	float GetBeatAngle() const;
+private:
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> TowMesh;
 	float TowAnim = 0.f, TowBuildTimer = 0.f;
 	bool bOutOfActionCache = false;

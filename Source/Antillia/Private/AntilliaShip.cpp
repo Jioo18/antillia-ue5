@@ -1023,6 +1023,17 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		}
 	}
 
+	// Ziel im Wind: aufkreuzen (Spitzenschiffe, Einzelfahrer, Piraten; nicht wer im Kielwasser folgt)
+	BeatTurnTime -= DeltaSeconds;
+	if (!bTowing && !Ahead && !bEscort)
+	{
+		float Dist = 100000.f;
+		for (const AAntilliaShip* E : Enemies) Dist = FMath::Min(Dist, (float)FVector::Dist2D(E->GetActorLocation(), Me));
+		bool bBeat = false;
+		DesiredYaw = BeatCourse(DesiredYaw, Dist, WindFrom, DeltaSeconds, bBeat);
+		if (bBeat) AIState += FString::Printf(TEXT(" (kreuzt auf, %s, %d Wenden)"), BeatSide > 0 ? TEXT("Backbordbug") : TEXT("Steuerbordbug"), BeatTacks);
+	}
+
 	// Untiefen meiden (auf See): liegt auf dem Wunschkurs zu flaches Wasser, den naechsten freien und segelbaren Kurs
 	// waehlen. Vorher liefen Piraten im Gefecht vor Port Royal auf Grund.
 	if (Team == 0)
@@ -1057,7 +1068,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		{
 			if (FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw + Delta * S, WindFrom)) < NoGo - 10.f) { bThroughWind = true; break; }
 		}
-		if (bThroughWind) Delta -= FMath::Sign(Delta) * 360.f;
+		if (bThroughWind && !MayTackThroughWind()) Delta -= FMath::Sign(Delta) * 360.f; // halsen; nach einem Kreuzschlag darf gewendet werden
 	}
 	RudderInput = FMath::Clamp(Delta / 25.f, -1.f, 1.f);
 

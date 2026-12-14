@@ -536,7 +536,7 @@ bool AAntilliaShip::BoardingApproach(const TArray<AAntilliaShip*>& Enemies, floa
 	if (BoardCooldown > 0.f || !Damage || IsBoarding()) return false;
 	const FVector Me = GetActorLocation();
 	AAntilliaShip* E = nullptr;
-	float Best = 80000.f; // ab 800 m
+	float Best = 150000.f; // ab 1,5 km
 	for (AAntilliaShip* O : Enemies)
 	{
 		if (!O || O->IsBoarding() || !O->Damage) continue;
@@ -567,8 +567,10 @@ bool AAntilliaShip::BoardingApproach(const TArray<AAntilliaShip*>& Enemies, floa
 	if (Gap < 15000.f)
 	{
 		// Fahrt angleichen: wer vorausschiesst, kuerzt Segel; wer zurueckfaellt, setzt mehr
-		if (Ahead > 1500.f || SpeedKnots > E->SpeedKnots + 1.5f) OutSails = ESailSetting::Furled;
-		else if (Ahead < -2500.f) OutSails = ESailSetting::Full;
+		// Erst kurz vor dem Ziel Segel bergen: liegt der Gegner still, kroch der Pirat sonst 150 m mit 1,5 kn heran
+		if (Ahead > 1500.f && Gap < 6000.f) OutSails = ESailSetting::Furled;
+		else if (Gap < 5000.f && SpeedKnots > E->SpeedKnots + 2.5f) OutSails = ESailSetting::Furled;
+		else if (Ahead < -2500.f && Gap > 3000.f) OutSails = ESailSetting::Full;
 		else OutSails = ESailSetting::Battle;
 	}
 	else OutSails = ESailSetting::Full;
@@ -582,7 +584,8 @@ void AAntilliaShip::BoardingTest(float Dt)
 	// gleichem Kurs. "player": der Spieler wirft nach 10 s die Enterhaken. "ai": der Pirat entscheidet selbst.
 	static FString Mode;
 	static const bool bTest = FParse::Value(FCommandLine::Get(), TEXT("AntilliaBoardTest="), Mode);
-	if (!bTest || !IsPlayerControlled() || BoardTestStep >= 3) return;
+	BeatTest(Dt);
+	if (!bTest || Mode == TEXT("windward") || !IsPlayerControlled() || BoardTestStep >= 3) return;
 	BoardTestTimer += Dt;
 	if (BoardTestStep == 0 && BoardTestTimer > 8.f)
 	{
