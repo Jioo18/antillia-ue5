@@ -557,7 +557,9 @@ bool AAntilliaShip::BoardingApproach(const TArray<AAntilliaShip*>& Enemies, floa
 	const FVector ToP = P - Me;
 	const float DistP = (float)ToP.Size2D();
 	const float EYaw = (float)Fe.Rotation().Yaw;
-	const float BearP = (float)ToP.Rotation().Yaw;
+	float BearP = (float)ToP.Rotation().Yaw;
+	// noch weit (ueber 80 m): den Abfangpunkt ansteuern, nicht sein Heck
+	if (DistP > 8000.f && E->SpeedKnots > 1.f) { float Iy = 0.f, Is = 0.f; if (InterceptCourse(E, Iy, Is)) BearP = Iy + FMath::FindDeltaAngleDegrees(Iy, BearP) * FMath::Clamp(1.f - (DistP - 8000.f) / 30000.f, 0.f, 0.7f); }
 	// weit weg: auf den Punkt zu; nah: auf seinen Kurs eindrehen und langsam seitlich heran
 	const float Blend = FMath::Clamp((DistP - 2000.f) / 12000.f, 0.f, 1.f);
 	const float Close = FMath::Clamp(FMath::FindDeltaAngleDegrees(EYaw, (float)(E->GetActorLocation() - Me).Rotation().Yaw), -12.f, 12.f);
@@ -585,7 +587,7 @@ void AAntilliaShip::BoardingTest(float Dt)
 	static FString Mode;
 	static const bool bTest = FParse::Value(FCommandLine::Get(), TEXT("AntilliaBoardTest="), Mode);
 	BeatTest(Dt);
-	if (!bTest || Mode == TEXT("windward") || !IsPlayerControlled() || BoardTestStep >= 3) return;
+	if (!bTest || Mode == TEXT("windward") || Mode == TEXT("chase") || Mode == TEXT("flee") || !IsPlayerControlled() || BoardTestStep >= 3) return;
 	BoardTestTimer += Dt;
 	if (BoardTestStep == 0 && BoardTestTimer > 8.f)
 	{

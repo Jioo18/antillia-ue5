@@ -89,8 +89,9 @@ void AAntilliaShip::BeatTest(float Dt)
 	// -AntilliaBoardTest=windward (mit -AntilliaPirateNear): Spieler liegt beigedreht im offenen Wasser, der Pirat
 	// 800 m genau in Lee. Er muss aufkreuzen, um laengsseits zu kommen.
 	static FString Mode;
-	static const bool bTest = FParse::Value(FCommandLine::Get(), TEXT("AntilliaBoardTest="), Mode) && Mode == TEXT("windward");
+	static const bool bTest = FParse::Value(FCommandLine::Get(), TEXT("AntilliaBoardTest="), Mode) && (Mode == TEXT("windward") || Mode == TEXT("chase") || Mode == TEXT("flee"));
 	if (!bTest || !IsPlayerControlled()) return;
+	if (Mode != TEXT("windward")) { ChaseTest(Dt, Mode == TEXT("flee")); return; }
 	BeatTestTimer += Dt;
 	Sails = ESailSetting::Furled;
 	if (BeatTestStep == 0 && BeatTestTimer > 8.f)
@@ -147,5 +148,175 @@ void AAntilliaShip::BeatTest(float Dt)
 				break;
 			}
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Abfangkurs: Statt dem Heck des Ziels nachzulaufen, den Punkt ansteuern, an dem beide zugleich ankommen.
+// Fuer jede Zeit t (5 s-Schritte bis 30 min) liegt das Ziel bei P + V*t. Erreichbar ist der Punkt, wenn die eigene
+// Fahrt auf dem Kurs dorthin (nach der Polare; im Wind die Hoehe beim Aufkreuzen) in t mindestens so weit traegt.
+// Der frueheste erreichbare Punkt ist der Abfangpunkt.
+
+float AAntilliaShip::PotentialKnots(float CourseYaw) const
+{
+	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+	const float WindFrom = Wind ? Wind->GetWindFromDeg() : 70.f;
+	const float WindKn = Wind ? Wind->GetWindKnots() : 14.f;
+	const float WindFactor = FMath::Clamp(WindKn / 14.f, 0.25f, 1.35f);
+	const float DamageFactor = Damage ? Damage->GetSpeedFactor() : 1.f;
+	const float Rel = FMath::Abs(FMath::FindDeltaAngleDegrees(CourseYaw, WindFrom));
+	const float A = GetBeatAngle();
+	if (Rel < A)
+	{
+		// im Wind: Fahrt am Wind mal Anteil in Richtung Ziel (Kreuzen kostet Umweg)
+		return MaxSpeedKnots * WindFactor * DamageFactor * AntilliaRules::Polar(A, bForeAftRig) * FMath::Cos(FMath::DegreesToRadians(A - Rel));
+	}
+	return MaxSpeedKnots * WindFactor * DamageFactor * AntilliaRules::Polar(Rel, bForeAftRig);
+}
+
+bool AAntilliaShip::InterceptCourse(const AAntilliaShip* T, float& OutYaw, float& OutSec) const
+{
+	constexpr float Kn = 51.4444f;
+	const FVector Me = GetActorLocation();
+	const FVector P = T->GetActorLocation();
+	const FVector V = T->GetActorForwardVector().GetSafeNormal2D() * T->SpeedKnots * Kn;
+	OutYaw = (float)(P - Me).Rotation().Yaw;
+	OutSec = -1.f;
+	// Nicht einholbar: den Kurs nehmen, auf dem der Rueckstand am kleinsten bleibt (bester Versuch)
+	float BestShort = TNumericLimits<float>::Max();
+	for (float t = 5.f; t <= 1800.f; t += 5.f)
+	{
+		const FVector Q = P + V * t;
+		const FVector To = Q - Me;
+		const float D = (float)To.Size2D();
+		const float Yaw = (float)To.Rotation().Yaw;
+		const float Short = D - PotentialKnots(Yaw) * Kn * t;
+		if (Short < BestShort) { BestShort = Short; OutYaw = Yaw; }
+		if (PotentialKnots(Yaw) * Kn * t >= D)
+		{
+			OutYaw = Yaw;
+			OutSec = t;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AAntilliaShip::UpdateChase(AAntilliaShip* T, float Dt, float& InOutYaw, FString& OutState)
+{
+	if (!T) { ChaseTarget = nullptr; return false; }
+	const float Dist = (float)FVector::Dist2D(T->GetActorLocation(), GetActorLocation());
+	if (ChaseTarget.Get() != T)
+	{
+		ChaseTarget = T;
+		ChaseTime = 0.f;
+		ChaseStartDist = Dist;
+		ChaseLogTimer = 0.f;
+	}
+	ChaseTime += Dt;
+	float Yaw = 0.f, Sec = 0.f;
+	const bool bCatch = InterceptCourse(T, Yaw, Sec);
+	if (bCatch)
+	{
+		InOutYaw = Yaw;
+		OutState = FString::Printf(TEXT("faengt %s ab (Treffpunkt in %.0f min)"), *T->ShipName.ToString(), Sec / 60.f);
+	}
+	else
+	{
+		// Nicht einzuholen: dem Ziel so gut es geht folgen (sein Kurs, auf seine Seite versetzt)
+		InOutYaw = Yaw;
+		OutState = FString::Printf(TEXT("verfolgt %s (zu schnell, %.0f m)"), *T->ShipName.ToString(), Dist / 100.f);
+	}
+	// Abbrechen: nach 5 Minuten Jagd kein Abfangpunkt und der Abstand nicht kleiner geworden. Vor allem, wenn das
+	// Ziel vor dem Wind davonlaeuft und schneller ist. Dann 10 Minuten in Ruhe lassen.
+	if (!bCatch && ChaseTime > 300.f && Dist > ChaseStartDist * 0.9f)
+	{
+		ChaseIgnore.Add(T, 600.f);
+		UE_LOG(LogTemp, Display, TEXT("[Jagd] %s bricht die Verfolgung von %s ab: nach %.0f min %.0f m statt %.0f m, nicht einzuholen"),
+			*ShipName.ToString(), *T->ShipName.ToString(), ChaseTime / 60.f, Dist / 100.f, ChaseStartDist / 100.f);
+		ChaseTarget = nullptr;
+		OutState = FString::Printf(TEXT("bricht die Verfolgung von %s ab"), *T->ShipName.ToString());
+		return false;
+	}
+	ChaseLogTimer -= Dt;
+	if (ChaseLogTimer <= 0.f)
+	{
+		ChaseLogTimer = 60.f;
+		UE_LOG(LogTemp, Display, TEXT("[Jagd] %s -> %s: %.0f m, Ziel %.1f kn Kurs %.0f, eigener Kurs %.0f (Wunsch %.0f), %.1f kn, %s"),
+			*ShipName.ToString(), *T->ShipName.ToString(), Dist / 100.f, T->SpeedKnots, T->GetActorRotation().Yaw, GetActorRotation().Yaw, InOutYaw, SpeedKnots, *OutState);
+	}
+	return bCatch;
+}
+
+void AAntilliaShip::TickChaseIgnore(float Dt)
+{
+	for (auto It = ChaseIgnore.CreateIterator(); It; ++It)
+	{
+		It.Value() -= Dt;
+		if (It.Value() <= 0.f || !It.Key().IsValid()) It.RemoveCurrent();
+	}
+}
+
+bool AAntilliaShip::IsChaseIgnored(const AAntilliaShip* T) const
+{
+	return ChaseIgnore.Contains(TWeakObjectPtr<AAntilliaShip>(const_cast<AAntilliaShip*>(T)));
+}
+
+void AAntilliaShip::ChaseTest(float Dt, bool bFlee)
+{
+	// -AntilliaBoardTest=chase: Spieler segelt mit vollem Tuch halben Wind, der Pirat liegt 2,5 km querab voraus.
+	//   Er soll den Abfangpunkt ansteuern (vorhalten), nicht hinterherfahren.
+	// -AntilliaBoardTest=flee: Spieler laeuft vor dem Wind davon, kuenstlich 1,8-mal so schnell; der Pirat 2 km
+	//   achteraus soll die Jagd nach einigen Minuten abbrechen.
+	BeatTestTimer += Dt;
+	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+	if (!Wind) return;
+	const float WindFrom = Wind->GetWindFromDeg();
+	if (BeatTestStep == 0 && BeatTestTimer > 8.f)
+	{
+		AAntilliaShip* Pirate = nullptr;
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) if (It->ShipRole == TEXT("Pirate")) { Pirate = *It; break; }
+		if (!Pirate || !WorldTerrain.IsValid()) return;
+		// tiefes Wasser in 7 km Umkreis suchen
+		const FVector Here = GetActorLocation();
+		FVector Spot = Here;
+		bool bFound = false;
+		for (int32 r = 0; r < 8 && !bFound; ++r)
+			for (int32 k = 0; k < 24 && !bFound; ++k)
+			{
+				const FVector C = Here + FRotator(0.f, k * 15.f, 0.f).Vector() * (r * 500000.f);
+				bool bOk = true;
+				for (int32 a = 0; a < 16 && bOk; ++a)
+					for (float R = 0.f; R <= 700000.f && bOk; R += 100000.f)
+					{
+						const FVector Q = C + FRotator(0.f, a * 22.5f, 0.f).Vector() * R;
+						bOk = WorldTerrain->GetHeightAt(FVector2D(Q.X, Q.Y)) < WorldTerrain->SeaLevel - 2000.f;
+					}
+				if (bOk) { Spot = C; bFound = true; }
+			}
+		const float MyYaw = bFlee ? WindFrom + 180.f : WindFrom + 100.f;
+		SetActorLocation(FVector(Spot.X, Spot.Y, Here.Z), false);
+		SetActorRotation(FRotator(0.f, MyYaw, 0.f));
+		SpeedKnots = 6.f;
+		// Abfangen: Spieler kuenstlich langsamer (die Pickle ist sonst halben Wind schneller als jeder Pirat)
+		MaxSpeedKnots *= bFlee ? 1.8f : 0.6f;
+		const FVector Fwd = FRotator(0.f, MyYaw, 0.f).Vector();
+		const FVector Right(-Fwd.Y, Fwd.X, 0.f);
+		const FVector PP = bFlee ? Spot - Fwd * 200000.f : Spot + Fwd * 120000.f + Right * 220000.f;
+		Pirate->SetActorLocation(FVector(PP.X, PP.Y, Pirate->GetActorLocation().Z), false);
+		Pirate->SetActorRotation(FRotator(0.f, bFlee ? MyYaw : MyYaw + 180.f, 0.f));
+		Pirate->SpeedKnots = 4.f;
+		BeatTestStep = 1;
+		UE_LOG(LogTemp, Display, TEXT("[Jagd] Test %s: %s Kurs %.0f (Wind aus %.0f, %.0f kn), max %.1f kn, freies Wasser %s; Pirat %s %.0f m entfernt, max %.1f kn"),
+			bFlee ? TEXT("Flucht") : TEXT("Abfangen"), *ShipName.ToString(), MyYaw, WindFrom, Wind->GetWindKnots(), MaxSpeedKnots, bFound ? TEXT("ja") : TEXT("nein"),
+			*Pirate->ShipName.ToString(), FVector::Dist2D(PP, Spot) / 100.f, Pirate->MaxSpeedKnots);
+	}
+	if (BeatTestStep >= 1)
+	{
+		Sails = ESailSetting::Full;
+		bAnchored = false;
+		// Kurs halten (der Spieler steuert im Test nicht)
+		const float Err = FMath::FindDeltaAngleDegrees((float)GetActorRotation().Yaw, bFlee ? WindFrom + 180.f : WindFrom + 100.f);
+		RudderInput = FMath::Clamp(Err / 20.f, -1.f, 1.f);
 	}
 }

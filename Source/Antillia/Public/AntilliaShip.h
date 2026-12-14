@@ -276,6 +276,16 @@ private:
 	float BeatCourse(float DesiredYaw, float DistCm, float WindFrom, float Dt, bool& bBeating);
 	bool MayTackThroughWind() const;
 	void BeatTest(float Dt);
+	void ChaseTest(float Dt, bool bFlee);
+	// Abfangkurs und Jagd
+	TWeakObjectPtr<AAntilliaShip> ChaseTarget;
+	float ChaseTime = 0.f, ChaseStartDist = 0.f, ChaseLogTimer = 0.f;
+	TMap<TWeakObjectPtr<AAntilliaShip>, float> ChaseIgnore;
+	float PotentialKnots(float CourseYaw) const;
+	bool InterceptCourse(const AAntilliaShip* T, float& OutYaw, float& OutSec) const;
+	bool UpdateChase(AAntilliaShip* T, float Dt, float& InOutYaw, FString& OutState);
+	void TickChaseIgnore(float Dt);
+	bool IsChaseIgnored(const AAntilliaShip* T) const;
 public:
 	/** Winkel zum Wind mit der besten Hoehe (VMG) nach der Polare */
 	float GetBeatAngle() const;

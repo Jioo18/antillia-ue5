@@ -772,6 +772,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		AIState = bBoardAttacker ? TEXT("entert") : TEXT("wird geentert");
 		return;
 	}
+	TickChaseIgnore(DeltaSeconds);
 	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
 	const float WindFrom = Wind ? Wind->GetWindFromDeg() : 70.f;
 	const float NoGo = bForeAftRig ? 50.f : 65.f;
@@ -786,7 +787,9 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		if (UAntilliaCareer::AreHostile(this, Other))
 		{
 			// Auf See nur Gegner in Sichtweite (5 km); im Testgefecht alle
-			if (Team > 0 || FVector::Dist2D(Other->GetActorLocation(), GetActorLocation()) < 500000.f) Enemies.Add(Other);
+			const float Do = (float)FVector::Dist2D(Other->GetActorLocation(), GetActorLocation());
+			// aufgegebene Jagd: das Ziel 10 Minuten nicht mehr verfolgen, ausser es kommt von selbst nah heran
+			if (Team > 0 || (Do < 500000.f && !(IsChaseIgnored(Other) && Do > 150000.f))) Enemies.Add(Other);
 		}
 		else if (Other == this || (Other->Team == Team && (Team > 0 || Other->Nation == Nation)))
 		{
@@ -998,6 +1001,21 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 			// Einzelschiff oder nur Fregatten: selbst den Gegner angreifen
 			LeadCourse(DesiredYaw, AIState);
 		}
+	}
+
+	// Auf See: ein fernes Ziel (ueber 1,5 km) abfangen statt hinterherzufahren; aussichtslose Jagd abbrechen
+	if (bEnemy && Team == 0 && !bEscort && !Ahead && ShipRole != TEXT("Trader"))
+	{
+		AAntilliaShip* Tgt = nullptr;
+		float Dn = TNumericLimits<float>::Max();
+		for (AAntilliaShip* E : Enemies) { const float D = (float)FVector::Dist2D(E->GetActorLocation(), Me); if (D < Dn) { Dn = D; Tgt = E; } }
+		if (Tgt && Dn > 150000.f)
+		{
+			float Y = DesiredYaw; FString S;
+			UpdateChase(Tgt, DeltaSeconds, Y, S);
+			DesiredYaw = Y; AIState = S; WantSails = ESailSetting::Full;
+		}
+		else ChaseTarget = nullptr;
 	}
 
 	// Entern: Piraten (und weit ueberlegene Einzelschiffe auf See) gehen laengsseits, wenn es sich lohnt
