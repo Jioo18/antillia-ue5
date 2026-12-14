@@ -5,6 +5,9 @@
 #include "AntilliaShipDamage.h"
 #include "AntilliaGunnery.h"
 #include "AntilliaBattleFX.h"
+#include "AntilliaPort.h"
+#include "AntilliaEconomy.h"
+#include "Engine/GameInstance.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/Texture2D.h"
 #include "Components/BoxComponent.h"
@@ -167,6 +170,7 @@ void AAntilliaShip::ApplyClassStats()
 	// Kaliber: Hauptbatterie. Schwere Fregatten und Linienschiffe der Entwuerfe richten sich nach der Klasse.
 	GunCaliber = C->Caliber;
 	CrewSize = (Design && Design->Crew > 0) ? Design->Crew : C->Crew;
+	CargoTons = FMath::Max(1, FMath::RoundToInt(C->Cargo * SizeFactor * SizeFactor));
 
 	// Gleiche Formeln wie im Browser-Prototyp: Spanten tragen mehr zur Struktur bei, Beplankung mehr zur Panzerung.
 	MaxHull = C->Hull * SizeFactor * SizeFactor * (F->HullMul * 0.6f + P->HullMul * 0.4f);
@@ -283,6 +287,8 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 {
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC) { RudderInput = 0.f; return; }
+
+	if (HandlePortInput(PC)) { RudderInput = 0.f; return; }
 
 	// Ruder: A/D (oder Pfeiltasten)
 	RudderInput = 0.f;
@@ -843,4 +849,59 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	// Ohne Fahrt wirkt das Ruder nicht: muss das Schiff noch drehen, nicht mit geborgenen Segeln liegen bleiben
 	if (WantSails == ESailSetting::Furled && SpeedKnots < 1.5f && FMath::Abs(Delta) > 20.f) WantSails = ESailSetting::Battle;
 	Sails = WantSails;
+}
+
+bool AAntilliaShip::HandlePortInput(APlayerController* PC)
+{
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	if (!Eco) return false;
+	Eco->CargoCapacity = CargoTons;
+
+	// Naechsten Hafen suchen (zweimal pro Sekunde)
+	PortCheckTimer -= GetWorld()->GetDeltaSeconds();
+	if (PortCheckTimer <= 0.f)
+	{
+		PortCheckTimer = 0.5f;
+		AAntilliaPort* Best = nullptr;
+		float BestD = 300000.f; // 3 km
+		for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
+		{
+			const float Dp = (float)FVector::Dist2D(It->Anchorage, GetActorLocation());
+			if (Dp < BestD) { BestD = Dp; Best = *It; }
+		}
+		NearPort = Best;
+		for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Eco->SyncDay(It->CampaignDay); break; }
+	}
+
+	AAntilliaPort* Port = NearPort.Get();
+	if (!bPortOpen)
+	{
+		// F: einlaufen, wenn langsam genug
+		if (Port && SpeedKnots < 2.f && PC->WasInputKeyJustPressed(EKeys::F))
+		{
+			bPortOpen = true;
+			bAnchored = true;
+			MarketSel = 0;
+			Eco->LastTradeText.Reset();
+		}
+		return false;
+	}
+	if (!Port) { bPortOpen = false; return false; }
+
+	const int32 NumGoods = Eco->GetMarket(Port->PortId).Num();
+	if (PC->WasInputKeyJustPressed(EKeys::Up) || PC->WasInputKeyJustPressed(EKeys::W)) MarketSel = (MarketSel + NumGoods - 1) % FMath::Max(NumGoods, 1);
+	if (PC->WasInputKeyJustPressed(EKeys::Down) || PC->WasInputKeyJustPressed(EKeys::S)) MarketSel = (MarketSel + 1) % FMath::Max(NumGoods, 1);
+	const bool bMany = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+	const TArray<FPortMarketEntry> Market = Eco->GetMarket(Port->PortId);
+	if (Market.IsValidIndex(MarketSel))
+	{
+		if (PC->WasInputKeyJustPressed(EKeys::B) || PC->WasInputKeyJustPressed(EKeys::Right)) Eco->Buy(Port->PortId, Market[MarketSel].Good, bMany ? 10 : 1);
+		if (PC->WasInputKeyJustPressed(EKeys::N) || PC->WasInputKeyJustPressed(EKeys::Left)) Eco->Sell(Port->PortId, Market[MarketSel].Good, bMany ? 10 : 1);
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::Enter))
+	{
+		bPortOpen = false;
+		bAnchored = false;
+	}
+	return true;
 }

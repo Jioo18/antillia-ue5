@@ -121,11 +121,25 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") float GunCaliber = 12.f;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") int32 GunCount = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") int32 CrewSize = 100;
+	/** Laderaum (Tonnen = Fass/Kiste) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Werte") int32 CargoTons = 90;
+
+	// --- Hafen und Handel ---
+	/** Hafen in Reichweite (Ankerplatz naeher als 3 km) */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Hafen") class AAntilliaPort* GetNearPort() const { return NearPort.Get(); }
+	UFUNCTION(BlueprintPure, Category = "Antillia|Hafen") bool IsPortScreenOpen() const { return bPortOpen; }
+	UFUNCTION(BlueprintPure, Category = "Antillia|Hafen") int32 GetMarketSelection() const { return MarketSel; }
 
 private:
 	float RelativeWindDeg() const;
 	/** Tastatur und Maus direkt abfragen, damit keine Input-Assets noetig sind */
 	void HandleInput(float DeltaSeconds);
+	/** Handelsbildschirm: Tasten abfragen; true = Eingabe verbraucht */
+	bool HandlePortInput(class APlayerController* PC);
+	TWeakObjectPtr<class AAntilliaPort> NearPort;
+	bool bPortOpen = false;
+	int32 MarketSel = 0;
+	float PortCheckTimer = 0.f;
 	void SwitchToNextShip(class APlayerController* PC);
 
 	TWeakObjectPtr<class UWaterBodyComponent> WaterBody;
