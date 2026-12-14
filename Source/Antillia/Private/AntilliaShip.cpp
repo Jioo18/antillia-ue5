@@ -606,6 +606,12 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		// Parallel zum Gegner: gleiche oder Gegenrichtung, je nachdem was naeher am eigenen Kurs liegt
 		float Parallel = EnemyYaw;
 		if (FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw + 180.f)) < FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw))) Parallel = EnemyYaw + 180.f;
+		// Nach dem Passieren auf Gegenkurs liegt der Gegner achteraus: die Linie wendet nacheinander
+		// (das Spitzenschiff dreht, die Hinterleute folgen seinem Kielwasser) und greift auf gleichem Kurs erneut an
+		{
+			const FVector ParDirNow = FRotator(0.f, Parallel, 0.f).Vector();
+			if ((float)FVector::DotProduct(To, ParDirNow) < -30000.f) Parallel += 180.f;
+		}
 		const float TowardSign = FMath::Sign(FMath::FindDeltaAngleDegrees(Parallel, BearingYaw));
 		if (Dist > 150000.f) { OutYaw = Parallel + TowardSign * 40.f; OutState = TEXT("naehert sich dem Gegner"); return; }
 

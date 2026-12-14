@@ -250,8 +250,20 @@ def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400, dither=True)
     MEL.connect_material_expressions(m1, "", m2, "A")
     MEL.connect_material_expressions(opacity_in, "", m2, "B")
     if not dither:
-        # Durchscheinend: weich ohne Koernung (Pulverdampf)
-        MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_OPACITY)
+        # Durchscheinend (Pulverdampf). Gegen sichtbare Kugelraender ("Ringe"):
+        # - Rand ueber (N.V)^2 statt hartem Fresnel ausblenden: die Ballen laufen nach aussen ganz weich aus
+        # - DepthFade: wo ein Ballen Wasser oder Rumpf schneidet, keine harte Kante
+        # - Rauschen nicht bis 0, sonst entstehen Loecher mit Kanten
+        noise.set_editor_property("output_min", 0.45)
+        fr.set_editor_property("exponent", 1.0)
+        pw = MEL.create_material_expression(mat, unreal.MaterialExpressionPower, x + 225, y - 120)
+        pw.set_editor_property("const_exponent", 2.2)
+        MEL.connect_material_expressions(inv, "", pw, "Base")
+        MEL.connect_material_expressions(pw, "", m1, "A")
+        df = MEL.create_material_expression(mat, unreal.MaterialExpressionDepthFade, x + 600, y)
+        df.set_editor_property("fade_distance_default", 400.0)
+        MEL.connect_material_expressions(m2, "", df, "Opacity")
+        MEL.connect_material_property(df, "", unreal.MaterialProperty.MP_OPACITY)
         return
     # DitherTemporalAA ist in UE 5.9 keine Ausdrucksklasse, sondern eine Engine-Materialfunktion
     fn = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA")
@@ -294,7 +306,41 @@ def make_fx_materials():
     em = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, 50)
     MEL.connect_material_expressions(fire, "", em, "A")
     MEL.connect_material_expressions(glow, "", em, "B")
-    MEL.connect_material_property(em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    em_out = em
+    # Gegenlicht: Pulverdampf streut Sonnenlicht nach vorn und leuchtet golden, wenn man gegen die Sonne schaut
+    try:
+        ld = MEL.create_material_expression(mat, unreal.MaterialExpressionSkyAtmosphereLightDirection, -1100, 700)
+        ld.set_editor_property("light_index", 0)
+        cv = MEL.create_material_expression(mat, unreal.MaterialExpressionCameraVectorWS, -1100, 800)
+        neg = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -950, 800)
+        neg.set_editor_property("const_b", -1.0)
+        MEL.connect_material_expressions(cv, "", neg, "A")
+        dp = MEL.create_material_expression(mat, unreal.MaterialExpressionDotProduct, -800, 750)
+        MEL.connect_material_expressions(ld, "", dp, "A")
+        MEL.connect_material_expressions(neg, "", dp, "B")
+        sat = MEL.create_material_expression(mat, unreal.MaterialExpressionSaturate, -650, 750)
+        MEL.connect_material_expressions(dp, "", sat, "")
+        pw = MEL.create_material_expression(mat, unreal.MaterialExpressionPower, -500, 750)
+        pw.set_editor_property("const_exponent", 6.0)
+        MEL.connect_material_expressions(sat, "", pw, "Base")
+        sc = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -500, 650)
+        sc.set_editor_property("constant", unreal.LinearColor(2.4, 1.8, 1.1, 1.0))
+        bl = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -350, 700)
+        MEL.connect_material_expressions(sc, "", bl, "A")
+        MEL.connect_material_expressions(pw, "", bl, "B")
+        # Dunkler Brandrauch leuchtet nicht
+        inv_dark = MEL.create_material_expression(mat, unreal.MaterialExpressionOneMinus, -500, 850)
+        MEL.connect_material_expressions(dark, "", inv_dark, "")
+        bl2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -250, 750)
+        MEL.connect_material_expressions(bl, "", bl2, "A")
+        MEL.connect_material_expressions(inv_dark, "", bl2, "B")
+        add = MEL.create_material_expression(mat, unreal.MaterialExpressionAdd, -200, 50)
+        MEL.connect_material_expressions(em, "", add, "A")
+        MEL.connect_material_expressions(bl2, "", add, "B")
+        em_out = add
+    except Exception as e:
+        log("Gegenlicht im Rauch nicht moeglich: %s" % e)
+    MEL.connect_material_property(em_out, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     r = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -450, 200)
     r.set_editor_property("r", 1.0)
     MEL.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
