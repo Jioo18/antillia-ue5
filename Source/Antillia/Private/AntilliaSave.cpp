@@ -46,6 +46,7 @@ namespace
 		O.Sails = (uint8)S->Sails;
 		O.bAnchored = S->bAnchored;
 		O.TowFatigue = S->GetTowFatigue();
+		O.Paint = S->PaintChoice;
 		if (const UAntilliaShipDamage* D = S->Damage)
 		{
 			O.HullSections = D->HullSections;
@@ -171,6 +172,7 @@ bool AAntilliaShip::SaveGameState(const TCHAR* Reason)
 	S->PlayerNation = Car->PlayerNation;
 	S->Wanted = Car->Wanted.Array();
 	S->Prizes = Car->Prizes;
+	S->FlagDesign = Car->FlagDesign;
 	for (const AAntilliaShip* F : GetPlayerFleet()) SaveShip(F, S->Fleet.AddDefaulted_GetRef());
 	S->bHasCourse = bHasCourse;
 	S->CourseTarget = CourseTarget;
@@ -203,6 +205,8 @@ AAntilliaShip* AAntilliaShip::LoadGameState()
 	Car->PlayerNation = S->PlayerNation;
 	Car->Wanted = TSet<FName>(S->Wanted);
 	Car->Prizes = S->Prizes;
+	Car->FlagDesign = S->FlagDesign;
+	Car->InvalidateFlag();
 
 	// Flotte: alle bisherigen Begleiter fort, das Flaggschiff behalten, wenn es dasselbe Schiff ist
 	for (AAntilliaShip* F : GetPlayerFleet()) if (F != this) F->Destroy();
@@ -220,6 +224,7 @@ AAntilliaShip* AAntilliaShip::LoadGameState()
 		N->ShipClass = O.ShipClass;
 		N->FrameWood = O.FrameWood;
 		N->PlankWood = O.PlankWood;
+		N->PaintChoice = O.Paint;
 		N->ForceNation = Car->GetPlayerFlag();
 		N->bAlwaysGenerate = true;
 		N->bAutoFire = !bFlag;
@@ -247,6 +252,7 @@ AAntilliaShip* AAntilliaShip::LoadGameState()
 		SetActorLocation(FVector(F0.Location.X, F0.Location.Y, GetActorLocation().Z));
 		SetActorRotation(FRotator(0.f, F0.Yaw, 0.f));
 		ShipName = FText::FromString(F0.Name);
+		if (PaintChoice != F0.Paint) { PaintChoice = F0.Paint; RebuildLook(); }
 	}
 	Flag->bPlayerFleet = S->Fleet.Num() > 1;
 	Flag->FleetIndex = 0;
@@ -272,6 +278,7 @@ AAntilliaShip* AAntilliaShip::LoadGameState()
 	Flag->bHasCourse = false;
 	if (S->bHasCourse) Flag->SetCourse(S->CourseTarget);
 	Flag->SetFlagNation(Car->GetPlayerFlag());
+	Flag->ApplyCustomFlags();
 	Flag->UpdateFleetCargo();
 	if (Flag != this) Destroy();
 

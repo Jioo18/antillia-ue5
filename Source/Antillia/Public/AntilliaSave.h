@@ -38,6 +38,8 @@ struct FAntilliaSavedShip
 	UPROPERTY() float Morale = 100.f;
 	UPROPERTY() float Water = 0.f;
 	UPROPERTY() float TowFatigue = 0.f;
+	// Lackierung aus der Werft (leer = Anstrich der Nation)
+	UPROPERTY() TArray<int32> Paint;
 };
 
 UCLASS()
@@ -72,6 +74,8 @@ public:
 	UPROPERTY() FName PlayerNation;
 	UPROPERTY() TArray<FName> Wanted;
 	UPROPERTY() int32 Prizes = 0;
+	// Eigene Flagge
+	UPROPERTY() TArray<uint8> FlagDesign;
 	// Flotte: Eintrag 0 ist das Flaggschiff
 	UPROPERTY() TArray<FAntilliaSavedShip> Fleet;
 	// Kurs des Rudergaengers (Ziel auf der Seekarte)

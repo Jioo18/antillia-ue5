@@ -234,6 +234,7 @@ void AAntilliaShip::ApplyClassStats()
 	Bp.GunDecks = Guns >= 50 ? C->Decks : (Guns >= 28 ? 1 : 0);
 	Bp.Castle = C->Rig == TEXT("galleon") ? 1.f : (Launched < 1720 ? 0.6f : 0.25f);
 	Bp.Paint = PaintForNation(Nation, Launched);
+	ApplyPaintChoice(Bp.Paint); // eigener Anstrich aus der Werft
 	Bp.Seed = GetTypeHash(ShipDesign.IsNone() ? ShipClass : ShipDesign);
 	{
 		// Flagge nach Nation und Epoche (Frankreich: Lilienbanner bis 1790, danach Trikolore)
@@ -1132,6 +1133,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	if (!Eco) return false;
 	UpdateFleetCargo();
 	FleetTestTick(PC);
+	LiveryTest(PC);
 
 	// Automatischer Handelstest ohne Tastatur (offscreen): -AntilliaTradeTest=<Zielhafen>
 	// 8 s: im naechsten Hafen einlaufen, 30 Zucker kaufen; 25 s: zum Zielhafen versetzen; 30 s: allen Zucker verkaufen.
@@ -1331,6 +1333,24 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 
 	// Y: Werft (nur in Haefen mit Werft)
 	if (bYardOpen) return HandleYardInput(PC, Port);
+	// U: Anstrich (Werft), J: eigene Flagge (Segelmacher, in jedem Hafen)
+	if (bPaintOpen) return HandlePaintInput(PC, Port);
+	if (bFlagOpen) return HandleFlagInput(PC, Port);
+	if (PC->WasInputKeyJustPressed(EKeys::U))
+	{
+		if (GetYardOffers(Port).Num() > 0) { PaintOrig = PaintChoice; bPaintOpen = true; PaintSel = 0; Eco->LastTradeText.Reset(); return true; }
+		Eco->LastTradeText = FString::Printf(TEXT("%s hat keine Werft zum Streichen."), *Port->PortName.ToString());
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::J))
+	{
+		if (UAntilliaCareer* Car = GetGameInstance()->GetSubsystem<UAntilliaCareer>())
+		{
+			if (Car->FlagDesign.Num() != UAntilliaCareer::FlagFields) Car->FlagDesign = { 0, 0, 2, 1, 1, 3 };
+			FlagOrig = Car->FlagDesign; bFlagOpen = true; FlagSel = 0; Eco->LastTradeText.Reset();
+			ApplyCustomFlags();
+			return true;
+		}
+	}
 	if (PC->WasInputKeyJustPressed(EKeys::Y))
 	{
 		if (GetYardOffers(Port).Num() > 0 || GetPlayerFleet().Num() > 1) { bYardOpen = true; YardSel = 0; Eco->LastTradeText.Reset(); return true; }

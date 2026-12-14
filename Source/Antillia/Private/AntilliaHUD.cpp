@@ -84,7 +84,9 @@ void AAntilliaHUD::DrawHUD()
 
 	if (Ship->IsPortScreenOpen())
 	{
-		if (Ship->IsYardOpen()) DrawYard(Ship, Port); else DrawMarket(Ship, Port);
+		if (Ship->IsPaintOpen()) DrawPaint(Ship);
+		else if (Ship->IsFlagDesignerOpen()) DrawFlagDesigner(Ship);
+		else if (Ship->IsYardOpen()) DrawYard(Ship, Port); else DrawMarket(Ship, Port);
 		return;
 	}
 	const FString Hint = Ship->SpeedKnots < 2.f
@@ -569,4 +571,90 @@ void AAntilliaHUD::DrawSoundPanel(AAntilliaShip* Ship)
 	}
 	DrawText(TEXT("Hoch/runter: waehlen   Links/rechts, +/-: stellen"), InkSoft, L, Y + 4.f * Sc, GEngine->GetMediumFont(), 0.95f * Sc);
 	DrawText(TEXT("O oder Eingabe: schliessen"), InkSoft, L, Y + 26.f * Sc, GEngine->GetMediumFont(), 0.95f * Sc);
+}
+
+void AAntilliaHUD::DrawParchment(float X0, float Y0, float W, float H, const FString& Title, float& L, float& R, float& Y)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	DrawRect(FLinearColor(0.36f, 0.25f, 0.11f, 1.f), X0 - 6.f * Sc, Y0 - 6.f * Sc, W + 12.f * Sc, H + 12.f * Sc);
+	DrawRect(FLinearColor(0.60f, 0.47f, 0.25f, 0.95f), X0, Y0, W, H);
+	L = X0 + 24.f * Sc; R = X0 + W - 24.f * Sc; Y = Y0 + 14.f * Sc;
+	DrawText(Title, FLinearColor(0.012f, 0.007f, 0.003f, 1.f), L, Y, GEngine->GetLargeFont(), 1.6f * Sc);
+	Y += 50.f * Sc;
+}
+
+void AAntilliaHUD::DrawPaint(AAntilliaShip* Ship)
+{
+	// Werft: Anstrich. Links ein Pergament, rechts bleibt das Schiff sichtbar (Vorschau am Rumpf).
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetLargeFont();
+	const FLinearColor InkD(0.012f, 0.007f, 0.003f, 1.f), InkSoft(0.06f, 0.035f, 0.015f, 1.f), Sel(0.75f, 0.62f, 0.38f, 1.f);
+	float L, R, Y;
+	DrawParchment(40.f * Sc, 120.f * Sc, 560.f * Sc, 520.f * Sc, FString::Printf(TEXT("Anstrich: %s"), *Ship->ShipName.ToString()), L, R, Y);
+	for (int32 Row = 0; Row < 5; ++Row)
+	{
+		const bool bSel = Row == Ship->GetPaintSel();
+		if (bSel) DrawRect(Sel, L - 8.f * Sc, Y - 6.f * Sc, R - L + 16.f * Sc, 40.f * Sc);
+		DrawText(AAntilliaShip::PaintSlotName(Row), bSel ? InkD : InkSoft, L, Y, Font, 1.05f * Sc);
+		const float Xv = L + 210.f * Sc;
+		if (Row < 4)
+		{
+			const int32 Idx = Ship->GetPaintIndex(Row);
+			if (Idx >= 0)
+			{
+				// Farbfeld (lineare Farbe wie am Rumpf)
+				DrawRect(InkD, Xv - 2.f * Sc, Y - 1.f * Sc, 34.f * Sc, 28.f * Sc);
+				DrawRect(AAntilliaShip::PaintOptionColor(Row, Idx), Xv, Y + 1.f * Sc, 30.f * Sc, 24.f * Sc);
+				DrawText(FString::Printf(TEXT("< %s >"), *AAntilliaShip::PaintOptionName(Row, Idx)), InkD, Xv + 44.f * Sc, Y, Font, 1.0f * Sc);
+			}
+			else DrawText(TEXT("< wie die Nation >"), InkSoft, Xv + 44.f * Sc, Y, Font, 1.0f * Sc);
+		}
+		else DrawText(FString::Printf(TEXT("< %s >"), *Ship->GetPaintPresetName()), InkD, Xv, Y, Font, 1.0f * Sc);
+		Y += 50.f * Sc;
+	}
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	Y += 6.f * Sc;
+	DrawText(FString::Printf(TEXT("Kosten: %d Taler     Kasse: %d Taler"), Ship->GetPaintCost(), Eco ? Eco->Gold : 0), InkD, L, Y, Font, 1.05f * Sc);
+	Y += 40.f * Sc;
+	UFont* Small = GEngine->GetMediumFont();
+	DrawText(TEXT("Hoch/runter: Feld   Links/rechts: Farbe (Vorschau am Schiff)"), InkSoft, L, Y, Small, 0.95f * Sc);
+	DrawText(TEXT("Eingabe: streichen lassen   U oder Esc: abbrechen"), InkSoft, L, Y + 24.f * Sc, Small, 0.95f * Sc);
+	if (Eco && !Eco->LastTradeText.IsEmpty()) DrawText(Eco->LastTradeText, FLinearColor(0.30f, 0.02f, 0.01f, 1.f), L, Y + 54.f * Sc, Small, 0.95f * Sc);
+}
+
+void AAntilliaHUD::DrawFlagDesigner(AAntilliaShip* Ship)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetLargeFont();
+	const FLinearColor InkD(0.012f, 0.007f, 0.003f, 1.f), InkSoft(0.06f, 0.035f, 0.015f, 1.f), Sel(0.75f, 0.62f, 0.38f, 1.f);
+	UAntilliaCareer* Car = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+	if (!Car || Car->FlagDesign.Num() != UAntilliaCareer::FlagFields) return;
+	float L, R, Y;
+	DrawParchment(40.f * Sc, 110.f * Sc, 600.f * Sc, 700.f * Sc, TEXT("Segelmacher: eigene Flagge"), L, R, Y);
+	// Vorschau: Flagge gross, darunter der Wimpel
+	if (UTexture2D* T = Car->GetCustomFlagTexture())
+	{
+		const float Fw = 320.f * Sc, Fh = 160.f * Sc, Fx = L + (R - L - Fw) * 0.5f;
+		DrawRect(InkD, Fx - 3.f * Sc, Y - 3.f * Sc, Fw + 6.f * Sc, Fh + 6.f * Sc);
+		DrawTexture(T, Fx, Y, Fw, Fh, 0.f, 0.f, 1.f, 1.f);
+		Y += Fh + 14.f * Sc;
+		if (Car->UseFlagAsHouse())
+		{
+			if (UTexture2D* Pn = Car->GetCustomPennantTexture()) { DrawTexture(Pn, Fx, Y, Fw, 18.f * Sc, 0.f, 0.f, 1.f, 1.f); }
+		}
+		Y += 32.f * Sc;
+	}
+	for (int32 Row = 0; Row < UAntilliaCareer::FlagFields; ++Row)
+	{
+		const bool bSel = Row == Ship->GetFlagSel();
+		if (bSel) DrawRect(Sel, L - 8.f * Sc, Y - 6.f * Sc, R - L + 16.f * Sc, 40.f * Sc);
+		DrawText(UAntilliaCareer::FlagFieldName(Row), bSel ? InkD : InkSoft, L, Y, Font, 1.05f * Sc);
+		DrawText(FString::Printf(TEXT("< %s >"), *UAntilliaCareer::FlagValueName(Row, Car->FlagDesign[Row])), InkD, L + 210.f * Sc, Y, Font, 1.0f * Sc);
+		Y += 46.f * Sc;
+	}
+	UFont* Small = GEngine->GetMediumFont();
+	DrawText(TEXT("Hoch/runter: Feld   Links/rechts: aendern"), InkSoft, L, Y + 4.f * Sc, Small, 0.95f * Sc);
+	DrawText(TEXT("Eingabe: naehen lassen (80 Taler)   J oder Esc: abbrechen"), InkSoft, L, Y + 28.f * Sc, Small, 0.95f * Sc);
+	UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
+	if (Eco && !Eco->LastTradeText.IsEmpty()) DrawText(Eco->LastTradeText, FLinearColor(0.30f, 0.02f, 0.01f, 1.f), L, Y + 58.f * Sc, Small, 0.95f * Sc);
 }

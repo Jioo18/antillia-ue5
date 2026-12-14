@@ -305,7 +305,9 @@ void UAntilliaShipGenerator::BuildHull()
 	// Farbbaender in absoluter Hoehe
 	struct FBand { float Z0, Z1; FLinearColor Col; };
 	TArray<FBand> Bands;
-	if (Pt.bCoppered) Bands.Add({ -10000.f, 30.f, FLinearColor(0.42f, 0.17f, 0.07f, 0.38f) });
+	if (Pt.Bottom == 1) Bands.Add({ -10000.f, 30.f, FLinearColor(0.022f, 0.019f, 0.016f, 0.45f) }); // Teer
+	else if (Pt.Bottom == 2) Bands.Add({ -10000.f, 30.f, FLinearColor(0.72f, 0.69f, 0.60f, 0.85f) });
+	else if (Pt.Bottom == 0 || Pt.bCoppered) Bands.Add({ -10000.f, 30.f, FLinearColor(0.42f, 0.17f, 0.07f, 0.38f) });
 	else              Bands.Add({ -10000.f, 30.f, FLinearColor(0.72f, 0.69f, 0.60f, 0.85f) });
 	Bands.Add({ 30.f, 10000.f, WithRough(Pt.Hull, 0.6f) });
 	if (P.GunDecks == 0)
@@ -1282,4 +1284,10 @@ void UAntilliaShipGenerator::SetFlagTexture(UTexture2D* Tex)
 {
 	P.FlagTexture = Tex;
 	if (FlagMID && Tex) FlagMID->SetTextureParameterValue(TEXT("FlagTex"), Tex);
+}
+
+void UAntilliaShipGenerator::SetPennantTexture(UTexture2D* Tex)
+{
+	P.PennantTexture = Tex;
+	if (PennantMID && Tex) PennantMID->SetTextureParameterValue(TEXT("FlagTex"), Tex);
 }

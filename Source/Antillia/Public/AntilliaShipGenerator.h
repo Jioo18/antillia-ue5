@@ -31,6 +31,8 @@ struct FShipPaint
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FLinearColor Sail = FLinearColor(0.80f, 0.74f, 0.62f);
 	/** Kupferbeschlag unter Wasser (ab ca. 1780 ueblich), sonst helles Unterwasserschiff */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bCoppered = true;
+	/** Unterwasserschiff aus der Werft: -1 nach bCoppered, 0 Kupfer, 1 Teer, 2 weisse Bleifarbe ("white stuff") */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Bottom = -1;
 };
 
 /** Bauparameter, die aus Schiffsklasse und historischem Entwurf entstehen */
@@ -108,6 +110,7 @@ public:
 	 */
 	/** Andere Flagge hissen */
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void SetFlagTexture(UTexture2D* Tex);
+	void SetPennantTexture(UTexture2D* Tex);
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void BreakMast(int32 Index, float Frac, FVector FallDirLocal);
 	/** Tauwerk (eigenes Mesh ohne Schattenwurf) */
 	UProceduralMeshComponent* GetRiggingMesh() const { return LadderMesh; }

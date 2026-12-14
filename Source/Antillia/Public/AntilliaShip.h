@@ -19,6 +19,7 @@ class UDataTable;
 class UAntilliaShipGenerator;
 class UAntilliaShipDamage;
 class UAntilliaGunnery;
+struct FShipPaint;
 
 /** Angebot der Werft: ein historischer Entwurf zum Kaufpreis */
 struct FYardOffer
@@ -357,4 +358,35 @@ private:
 	float TimeScaleCache = 1.f;
 	float SwellTime = 0.f;
 	float YawRate = 0.f;
+
+public:
+	// Lackierung (Werft, Taste U): je Feld ein Farbindex, leer = Anstrich der Nation
+	UPROPERTY() TArray<int32> PaintChoice;
+	bool IsPaintOpen() const { return bPortOpen && bPaintOpen; }
+	int32 GetPaintSel() const { return PaintSel; }
+	int32 GetPaintIndex(int32 Slot) const;
+	int32 GetPaintCost() const;
+	FString GetPaintPresetName() const;
+	static int32 NumPaintSlots() { return 4; }
+	static int32 NumPaintOptions(int32 Slot);
+	static FString PaintOptionName(int32 Slot, int32 Idx);
+	static FLinearColor PaintOptionColor(int32 Slot, int32 Idx);
+	static FString PaintSlotName(int32 Slot);
+	// Flaggen-Designer (Taste J)
+	bool IsFlagDesignerOpen() const { return bPortOpen && bFlagOpen; }
+	int32 GetFlagSel() const { return FlagSel; }
+	/** Eigene Flagge (Piraten) und Hausflagge (Wimpel) auf die Schiffe der Flotte bringen */
+	void ApplyCustomFlags();
+private:
+	bool bPaintOpen = false, bFlagOpen = false;
+	int32 PaintSel = 0, PaintPreset = -1, FlagSel = 0;
+	TArray<int32> PaintOrig;
+	TArray<uint8> FlagOrig;
+	int32 LiveryTestStep = 0;
+	void ApplyPaintChoice(FShipPaint& Pt) const;
+	void RebuildLook();
+	void SetPaintPreset(int32 Preset);
+	bool HandlePaintInput(APlayerController* PC, class AAntilliaPort* Port);
+	bool HandleFlagInput(APlayerController* PC, class AAntilliaPort* Port);
+	void LiveryTest(APlayerController* PC);
 };
