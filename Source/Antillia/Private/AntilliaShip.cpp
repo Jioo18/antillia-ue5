@@ -671,6 +671,9 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		{
 			LeadCourse(DesiredYaw, AIState);
 			AIState = TEXT("Spitzenschiff: ") + AIState;
+			// Hoch am Wind oder auf dem Weg zum Gegner reichen Gefechtssegel nicht: mehr Tuch setzen,
+			// sonst kriecht die ganze Linie mit 1-2 Knoten und die Hinterleute laufen auf
+			if (SpeedKnots < 3.5f || AIState.Contains(TEXT("naehert"))) WantSails = ESailSetting::Full;
 		}
 		else
 		{
