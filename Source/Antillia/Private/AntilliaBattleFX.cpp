@@ -28,6 +28,7 @@ UAntilliaBattleFX::FPart& UAntilliaBattleFX::Add(EKind Kind)
 	}
 	FPart& P = Parts.AddDefaulted_GetRef();
 	P.Kind = Kind;
+	if (Kind == EKind::Smoke) bNewSmoke = true;
 	return P;
 }
 
@@ -117,7 +118,7 @@ void UAntilliaBattleFX::AddMuzzle(const FVector& Muzzle, const FVector& Dir, flo
 	Flash(Muzzle + Dir * 150.f, 60000.f * Size, 4500.f * Size, 0.16f);
 
 	// Dampf: mehrere Ballen, die aus dem Rohr schiessen, schnell abbremsen, aufquellen und mit dem Wind treiben
-	const int32 N = 5;
+	const int32 N = 4;
 	for (int32 i = 0; i < N; ++i)
 	{
 		FPart& S = Add(EKind::Smoke);
@@ -126,11 +127,11 @@ void UAntilliaBattleFX::AddMuzzle(const FVector& Muzzle, const FVector& Dir, flo
 		S.Vel = ShipVelocity * 0.3f + Dir * FMath::Lerp(2600.f, 700.f, T) * Size + FMath::VRand() * 150.f;
 		const float R0 = FMath::FRandRange(180.f, 320.f) * Size;
 		S.Scale0 = FVector(R0);
-		S.Scale1 = FVector(FMath::FRandRange(1100.f, 1700.f) * Size);
+		S.Scale1 = FVector(FMath::FRandRange(1300.f, 2000.f) * Size);
 		S.Life = FMath::FRandRange(55.f, 85.f);
-		S.Opacity = FMath::FRandRange(0.75f, 0.95f);
+		S.Opacity = FMath::FRandRange(0.55f, 0.75f);
 		S.Glow = i == 0 ? 0.6f : 0.25f;
-		S.Dark = FMath::FRandRange(0.f, 0.12f);
+		S.Dark = FMath::FRandRange(0.f, 0.04f); // Schwarzpulverdampf ist fast weiss
 		S.Drag = 2.2f;
 		S.Rise = FMath::FRandRange(8.f, 25.f);
 		S.WindFollow = FMath::FRandRange(0.6f, 0.9f);
@@ -353,7 +354,15 @@ void UAntilliaBattleFX::Tick(float DeltaTime)
 			C->MarkRenderStateDirty();
 		}
 	};
-	Push(SmokeMesh, SmokeX, SmokeData, 3);
+	// Rauch bewegt sich langsam: 20 Mal pro Sekunde neu aufbauen reicht (spart viel Zeit bei Tausenden Ballen),
+	// ausser es sind gerade neue Ballen dazugekommen
+	SmokeRebuild -= DeltaTime;
+	if (SmokeRebuild <= 0.f || bNewSmoke)
+	{
+		SmokeRebuild = 0.05f;
+		bNewSmoke = false;
+		Push(SmokeMesh, SmokeX, SmokeData, 3);
+	}
 	Push(FlashMesh, FlashX, FlashData, 1);
 	Push(SprayMesh, SprayX, SprayData, 1);
 	Push(SplinterMesh, SplinterX, TArray<float>(), 0);

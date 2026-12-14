@@ -231,7 +231,7 @@ def _custom(mat, idx, x, y):
     return c
 
 
-def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400):
+def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400, dither=True):
     """Weicher Rand fuer Kugel-Partikel: (1 - Fresnel) * Rauschen * Deckkraft, ueber Dither maskiert
     (TSR glaettet das Raster; keine Sortierprobleme, Rauch wirft Schatten)."""
     fr = MEL.create_material_expression(mat, unreal.MaterialExpressionFresnel, x, y)
@@ -249,6 +249,10 @@ def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400):
     m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 450, y)
     MEL.connect_material_expressions(m1, "", m2, "A")
     MEL.connect_material_expressions(opacity_in, "", m2, "B")
+    if not dither:
+        # Durchscheinend: weich ohne Koernung (Pulverdampf)
+        MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_OPACITY)
+        return
     # DitherTemporalAA ist in UE 5.9 keine Ausdrucksklasse, sondern eine Engine-Materialfunktion
     fn = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA")
     if fn:
@@ -264,14 +268,20 @@ def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400):
 def make_fx_materials():
     """Gefechtseffekte (C++: UAntilliaBattleFX). Daten je Instanz: 0 Deckkraft, 1 Gluehen, 2 Dunkelheit."""
     # Pulverdampf, Brandrauch, Holzstaub
+    # Durchscheinend statt geditherter Maske: der Dither wirkte koernig. Pulverdampf ist fast weiss,
+    # die Ueberlagerung vieler Ballen ergibt die dichte Wand wie auf den Trafalgar-Gemaelden.
     mat, path = _fresh_material("M_Smoke")
-    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
-    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_SUBSURFACE)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    try:
+        mat.set_editor_property("translucency_lighting_mode", unreal.TranslucencyLightingMode.TLM_VOLUMETRIC_PER_VERTEX_DIRECTIONAL)
+    except Exception as e:
+        log("Lichtmodus Rauch: %s" % e)
     op = _custom(mat, 0, -1100, 400)
     glow = _custom(mat, 1, -700, 0)
     dark = _custom(mat, 2, -700, -200)
     white = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -700, -400)
-    white.set_editor_property("constant", unreal.LinearColor(0.66, 0.64, 0.6, 1.0))
+    white.set_editor_property("constant", unreal.LinearColor(0.86, 0.86, 0.84, 1.0))
     black = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -700, -300)
     black.set_editor_property("constant", unreal.LinearColor(0.05, 0.045, 0.04, 1.0))
     lerp = MEL.create_material_expression(mat, unreal.MaterialExpressionLinearInterpolate, -450, -300)
@@ -279,7 +289,6 @@ def make_fx_materials():
     MEL.connect_material_expressions(black, "", lerp, "B")
     MEL.connect_material_expressions(dark, "", lerp, "Alpha")
     MEL.connect_material_property(lerp, "", unreal.MaterialProperty.MP_BASE_COLOR)
-    MEL.connect_material_property(lerp, "", unreal.MaterialProperty.MP_SUBSURFACE_COLOR)
     fire = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -700, 100)
     fire.set_editor_property("constant", unreal.LinearColor(12.0, 5.0, 1.2, 1.0))
     em = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -450, 50)
@@ -289,7 +298,7 @@ def make_fx_materials():
     r = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant, -450, 200)
     r.set_editor_property("r", 1.0)
     MEL.connect_material_property(r, "", unreal.MaterialProperty.MP_ROUGHNESS)
-    _soft_edge_opacity(mat, op, 0.0016)
+    _soft_edge_opacity(mat, op, 0.0016, dither=False)
     MEL.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
 

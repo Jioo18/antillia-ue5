@@ -601,9 +601,26 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		float Parallel = EnemyYaw;
 		if (FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw + 180.f)) < FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, EnemyYaw))) Parallel = EnemyYaw + 180.f;
 		const float TowardSign = FMath::Sign(FMath::FindDeltaAngleDegrees(Parallel, BearingYaw));
-		if (Dist > 80000.f) { OutYaw = Parallel + TowardSign * 40.f; OutState = TEXT("naehert sich dem Gegner"); }
-		else if (Dist < 25000.f) { OutYaw = Parallel - TowardSign * 15.f; OutState = TEXT("vergroessert Abstand"); }
-		else { OutYaw = Parallel + TowardSign * FMath::Clamp((Dist - 40000.f) / 40000.f * 20.f, -10.f, 20.f); OutState = TEXT("im Gefecht, parallel zum Gegner"); }
+		if (Dist > 150000.f) { OutYaw = Parallel + TowardSign * 40.f; OutState = TEXT("naehert sich dem Gegner"); return; }
+
+		// Gefechtsabstand quer zur Linie messen (nicht zur Mitte der feindlichen Linie, die liegt schraeg voraus/achteraus):
+		// Ziel 300-400 m, wie bei den meisten Linienschlachten (Nahkampf "Rah an Rah" war die Ausnahme)
+		const AAntilliaShip* Nearest = nullptr;
+		float NearestD = TNumericLimits<float>::Max();
+		for (const AAntilliaShip* E : Enemies)
+		{
+			const float De = (float)FVector::Dist2D(E->GetActorLocation(), Me);
+			if (De < NearestD) { NearestD = De; Nearest = E; }
+		}
+		const FVector ParDir = FRotator(0.f, Parallel, 0.f).Vector();
+		const FVector ParRight(-ParDir.Y, ParDir.X, 0.f); // Steuerbord dieses Kurses
+		const FVector ToN = Nearest ? Nearest->GetActorLocation() - Me : To;
+		const float Lateral = (float)FVector::DotProduct(ToN, ParRight);
+		const float Gap = FMath::Abs(Lateral);
+		const float Side = Lateral >= 0.f ? 1.f : -1.f;
+		constexpr float WantGap = 35000.f;
+		OutYaw = Parallel + Side * FMath::Clamp((Gap - WantGap) / 15000.f * 20.f, -25.f, 35.f);
+		OutState = Gap > WantGap + 15000.f ? TEXT("naehert sich dem Gegner") : (Gap < WantGap - 10000.f ? TEXT("vergroessert Abstand") : TEXT("im Gefecht, parallel zum Gegner"));
 	};
 
 	float DesiredYaw = MyYaw;

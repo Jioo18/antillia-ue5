@@ -32,7 +32,7 @@ public:
 	/** Hoehe des Meeresspiegels */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Effekte") float SeaLevel = 0.f;
 	/** Obergrenze, damit lange Gefechte fluessig bleiben */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Effekte") int32 MaxPuffs = 5000;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Effekte") int32 MaxPuffs = 3000;
 
 private:
 	enum class EKind : uint8 { Smoke, Flash, Spray, Splinter };
@@ -67,6 +67,8 @@ private:
 	};
 	TArray<FFlashLight> Lights;
 	int32 NextLight = 0;
+	float SmokeRebuild = 0.f;
+	bool bNewSmoke = false;
 
 	UPROPERTY() TObjectPtr<AActor> RenderActor;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SmokeMesh;
