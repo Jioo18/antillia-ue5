@@ -737,8 +737,13 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 			// konnten ohne Fahrt nicht mehr drehen (im Test minutenlang).
 			const bool bSameWay = FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, AheadYaw)) < 70.f;
 			const bool bAheadInFront = (float)FVector::DotProduct(Ahead->GetActorLocation() - Me, GetActorForwardVector()) > 0.f;
-			if (Along > 4000.f) WantSails = ESailSetting::Full;
-			else if (bSameWay && (Along < -4000.f || (bAheadInFront && (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) < LineSpacing * 0.55f))) WantSails = ESailSetting::Furled;
+			// Abstand zum Vordermann hat Vorrang vor der Station: sonst setzten die Hinterleute nach dem Wenden
+			// volle Segel (Station "voraus") und liefen bis auf 30-70 m auf
+			const float GapAhead = (float)FVector::Dist2D(Me, Ahead->GetActorLocation());
+			if (bSameWay && bAheadInFront && GapAhead < LineSpacing * 0.75f) WantSails = ESailSetting::Furled;
+			else if (bSameWay && bAheadInFront && GapAhead < LineSpacing * 0.9f) WantSails = ESailSetting::Battle;
+			else if (Along > 4000.f) WantSails = ESailSetting::Full;
+			else if (bSameWay && Along < -4000.f) WantSails = ESailSetting::Furled;
 			AIState = FString::Printf(TEXT("Linie Platz %d, %.0f m hinter %s"), LineIndex + 1, (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) / 100.f, *Ahead->ShipName.ToString());
 		}
 	}
