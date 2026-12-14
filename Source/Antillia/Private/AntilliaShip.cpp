@@ -1,4 +1,4 @@
-#include "AntilliaShip.h"
+﻿#include "AntilliaShip.h"
 #include "AntilliaWindSubsystem.h"
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaShipGenerator.h"
@@ -16,6 +16,8 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 
@@ -358,6 +360,45 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	HandleInput(DeltaSeconds);
 
+	// Schadenstest (-AntilliaWreckTest=<Entwurf>): nach 5 s bricht der Grossmast dieses Schiffs,
+	// dazu Treffer an Steuerbord unter der Wasserlinie -> es laeuft voll, kraengt und sinkt.
+	if (Damage && !bWreckTestDone)
+	{
+		static FString WreckKey;
+		static const bool bParsed = FParse::Value(FCommandLine::Get(), TEXT("AntilliaWreckTest="), WreckKey);
+		if (!bParsed || WreckKey.IsEmpty() || ShipDesign != FName(*WreckKey)) bWreckTestDone = true;
+		else bWreckTarget = true;
+		if (bWreckTarget && GetWorld()->GetTimeSeconds() > 5.f)
+		{
+			bWreckTestDone = true;
+			Damage->DebugBreakMast(1, 0.4f, FVector(0.f, 1.f, 0.f));
+			const FVector Ext = Collision->GetUnscaledBoxExtent();
+			for (int32 i = 0; i < 30; ++i)
+			{
+				const FVector P(FMath::FRandRange(-0.6f, 0.6f) * Ext.X, Ext.Y * 0.95f, -FMath::FRandRange(20.f, 120.f));
+				Damage->ApplyHit(P, FVector(0.f, -1.f, -0.05f), 32.f, 40000.f, EAmmoType::Round);
+			}
+			UE_LOG(LogTemp, Display, TEXT("[Gefecht] Schadenstest %s: %s"), *ShipName.ToString(), *Damage->GetStatusText());
+		}
+	}
+
+	// Gefechtsprotokoll fuer Tests (-AntilliaBattleLog): alle 10 Spielsekunden Zustand jedes Gefechtsschiffs
+	if (Damage && (Team != 0 || bWreckTarget))
+	{
+		static const bool bBattleLog = FParse::Param(FCommandLine::Get(), TEXT("AntilliaBattleLog"));
+		if (bBattleLog)
+		{
+			BattleLogTimer += DeltaSeconds;
+			if (BattleLogTimer >= 10.f)
+			{
+				BattleLogTimer = 0.f;
+				UE_LOG(LogTemp, Display, TEXT("[Gefecht] t=%.0f %s (Team %d) x=%.0f y=%.0f %.1f kn | %s | %s"),
+					GetWorld()->GetTimeSeconds(), *ShipName.ToString(), Team, GetActorLocation().X, GetActorLocation().Y, SpeedKnots,
+					*Damage->GetStatusText(), Gunnery ? *Gunnery->GetStatusText() : TEXT("-"));
+			}
+		}
+	}
+
 	const float Dt = DeltaSeconds * TimeScaleCache;
 	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
 	const float WindKn = Wind ? Wind->GetWindKnots() : 14.f;
@@ -470,7 +511,7 @@ void AAntilliaShip::DrawDebugHud() const
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Time = It->GetDateText().ToString(); break; }
 
 	static const TCHAR* SailNames[] = { TEXT("Gerefft"), TEXT("Gefechtssegel"), TEXT("Volle Segel") };
-	const FString Line = FString::Printf(TEXT("%s  |  %.1f kn  |  %s  |  %s  |  Wind %s %.0f kn aus %.0f°  |  Ruder %+.0f%%  |  %s  |  Zeit x%.0f"),
+	const FString Line = FString::Printf(TEXT("%s  |  %.1f kn  |  %s  |  %s  |  Wind %s %.0f kn aus %.0fÂ°  |  Ruder %+.0f%%  |  %s  |  Zeit x%.0f"),
 		*ShipName.ToString(), SpeedKnots, SailNames[(int32)Sails], *GetPointOfSailName().ToString(),
 		Wind ? *Wind->GetWindDescription().ToString() : TEXT("-"), Wind ? Wind->GetWindKnots() : 0.f,
 		Wind ? FMath::Fmod(Wind->GetWindFromDeg() + 360.f, 360.f) : 0.f, Rudder * 100.f, *Time, TimeScaleCache);

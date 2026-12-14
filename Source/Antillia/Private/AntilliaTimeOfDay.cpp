@@ -27,30 +27,36 @@ void AAntilliaTimeOfDay::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	// Automatische Bildschirmfotos fuer Tests: -AntilliaShot=Name [-AntilliaShotDelay=20]
-	// Laeuft auch mit -RenderOffScreen (kein Fenster). Nach dem Bild beendet sich das Spiel.
+	// Automatische Bildschirmfotos fuer Tests:
+	//   -AntilliaShot=Name [-AntilliaShotDelay=20] [-AntilliaShotEvery=30 -AntilliaShotCount=4]
+	// Laeuft auch mit -RenderOffScreen (kein Fenster). Zeiten in Spielsekunden (slomo zaehlt mit).
+	// Mehrere Bilder heissen Name_0, Name_1, ...; nach dem letzten beendet sich das Spiel.
 	{
 		static FString ShotName;
-		static bool bShotParsed = false, bShotTaken = false;
-		static float ShotDelay = 20.f, ShotTime = 0.f;
+		static bool bShotParsed = false;
+		static int32 ShotCount = 1, ShotsTaken = 0;
+		static float ShotDelay = 20.f, ShotEvery = 30.f, ShotTime = 0.f;
 		if (!bShotParsed)
 		{
 			bShotParsed = true;
 			FParse::Value(FCommandLine::Get(), TEXT("AntilliaShot="), ShotName);
 			FParse::Value(FCommandLine::Get(), TEXT("AntilliaShotDelay="), ShotDelay);
+			FParse::Value(FCommandLine::Get(), TEXT("AntilliaShotEvery="), ShotEvery);
+			FParse::Value(FCommandLine::Get(), TEXT("AntilliaShotCount="), ShotCount);
 		}
 		if (!ShotName.IsEmpty())
 		{
 			ShotTime += DeltaSeconds;
-			if (!bShotTaken && ShotTime > ShotDelay)
+			if (ShotsTaken < ShotCount && ShotTime > ShotDelay + ShotsTaken * ShotEvery)
 			{
-				bShotTaken = true;
+				const FString File = ShotCount > 1 ? FString::Printf(TEXT("%s_%d"), *ShotName, ShotsTaken) : ShotName;
 				if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 				{
-					PC->ConsoleCommand(FString::Printf(TEXT("HighResShot 1600x900 filename=%s"), *ShotName));
+					PC->ConsoleCommand(FString::Printf(TEXT("HighResShot 1600x900 filename=%s"), *File));
 				}
+				++ShotsTaken;
 			}
-			else if (bShotTaken && ShotTime > ShotDelay + 3.f)
+			else if (ShotsTaken >= ShotCount && ShotTime > ShotDelay + (ShotCount - 1) * ShotEvery + 3.f)
 			{
 				FPlatformMisc::RequestExit(false);
 			}

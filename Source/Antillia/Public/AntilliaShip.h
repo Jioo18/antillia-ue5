@@ -119,6 +119,8 @@ private:
 	void SwitchToNextShip(class APlayerController* PC);
 
 	TWeakObjectPtr<class UWaterBodyComponent> WaterBody;
+	float BattleLogTimer = 0.f;
+	bool bWreckTestDone = false, bWreckTarget = false;
 	float WaveZ = 0.f;
 	float WavePitch = 0.f;
 	float WaveRoll = 0.f;

@@ -82,6 +82,9 @@ public:
 	/** Offene Lecks (noch nicht gestopft) */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") int32 GetOpenLeaks() const;
 
+	/** Nur fuer Tests: Mast Index sofort brechen (Hoehe 0..1, Fallrichtung im Schiffssystem) */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Schaden") void DebugBreakMast(int32 Index, float Height01, FVector LocalDir) { HitMast(Index, Height01, 1.0e6f, LocalDir); }
+
 private:
 	struct FHole
 	{

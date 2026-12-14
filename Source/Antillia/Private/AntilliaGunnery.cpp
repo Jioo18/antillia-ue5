@@ -189,6 +189,9 @@ AAntilliaShip* UAntilliaGunnery::FindTarget(int32 Side, float MaxRangeCm) const
 			continue;
 		}
 		if (Other->Damage->IsOutOfAction()) continue;
+		// Team 0 ist neutral (Schiffe vor Anker, Schaureihe): Gefechtsschiffe schiessen nicht darauf.
+		// Vorher feuerte die Victory im Testgefecht ihre Backbordbatterie auf die Schaureihe 450 m suedlich.
+		if (Other->Team == 0 && Ship->Team != 0) continue;
 		// querab: innerhalb des Schwenkbereichs plus halbe Schiffslaenge des Ziels
 		const float Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Out), -1.f, 1.f));
 		const float Allow = FMath::DegreesToRadians(15.f) + FMath::Atan2(Other->GetHullSizeCm().X * 0.4f, FMath::Max(D, 1.f));

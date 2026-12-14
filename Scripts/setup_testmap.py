@@ -160,8 +160,11 @@ def make_flag_material():
     name = "M_Flag"
     path = "/Game/Materials/" + name
     if unreal.EditorAssetLibrary.does_asset_exist(path):
-        unreal.EditorAssetLibrary.delete_asset(path)
-    mat = asset_tools.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+        # Vorhandenes Material leeren und neu verdrahten (Loeschen scheitert, solange die Karte es nutzt)
+        mat = unreal.load_asset(path)
+        MEL.delete_all_material_expressions(mat)
+    else:
+        mat = asset_tools.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("two_sided", True)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
     tex = MEL.create_material_expression(mat, unreal.MaterialExpressionTextureSampleParameter2D, -700, 0)
@@ -244,7 +247,9 @@ BATTLE = [
 
 # ---------- 2. Karte ----------
 def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0), label=None):
-    a = actors.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(*rot))
+    # rot = (Pitch, Yaw, Roll). unreal.Rotator(a, b, c) waere (Roll, Pitch, Yaw): darum benannt uebergeben,
+    # sonst stehen Schiffe mit Kurs 180 kopfueber und Kameras schauen in den Himmel.
+    a = actors.spawn_actor_from_class(cls, unreal.Vector(*loc), unreal.Rotator(pitch=rot[0], yaw=rot[1], roll=rot[2]))
     if a and label:
         a.set_actor_label(label)
     return a
