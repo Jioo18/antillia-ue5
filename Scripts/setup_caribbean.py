@@ -41,6 +41,9 @@ def build_caribbean():
             start = p
     log("%d Haefen gesetzt" % len(names))
 
+    # Leben auf See: Haendler, Patrouillen und Piraten um den Spieler
+    spawn(unreal.AntilliaTraffic, (0, 0, 0), (0, 0, 0), "Seeverkehr")
+
     # Spieler: ein Werft-Schoner vor Port Royal
     ship = spawn(unreal.AntilliaShip, (0, 0, 0), (0, 0, 0), "Fortuna (Schoner)")
     ship.set_editor_property("ship_table", unreal.load_asset("/Game/Data/DT_Ships"))

@@ -1,0 +1,134 @@
+#include "AntilliaTraffic.h"
+#include "AntilliaShip.h"
+#include "AntilliaPort.h"
+#include "AntilliaWorldTerrain.h"
+#include "AntilliaShipDamage.h"
+#include "AntilliaTypes.h"
+#include "Engine/DataTable.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "EngineUtils.h"
+
+AAntilliaTraffic::AAntilliaTraffic()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+}
+
+void AAntilliaTraffic::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	Timer -= DeltaSeconds;
+	if (Timer > 0.f) return;
+	Timer = 4.f;
+
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	APawn* Player = PC ? PC->GetPawn() : nullptr;
+	if (!Player) return;
+	const FVector P = Player->GetActorLocation();
+
+	// Ferne entfernen (nicht im Gefecht mit dem Spieler)
+	for (int32 i = Spawned.Num() - 1; i >= 0; --i)
+	{
+		AAntilliaShip* S = Spawned[i].Get();
+		if (!S) { Spawned.RemoveAt(i); continue; }
+		if (FVector::Dist2D(S->GetActorLocation(), P) > Despawn) { S->Destroy(); Spawned.RemoveAt(i); }
+	}
+	if (Spawned.Num() < MaxShips) SpawnOne(P);
+}
+
+bool AAntilliaTraffic::SpawnOne(const FVector& Around)
+{
+	AAntilliaWorldTerrain* Terrain = nullptr;
+	for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It) { Terrain = *It; break; }
+	UDataTable* Designs = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_ShipDesigns.DT_ShipDesigns"));
+	UDataTable* Classes = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Ships.DT_Ships"));
+	UDataTable* Woods = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Woods.DT_Woods"));
+	if (!Terrain || !Designs || !Classes) return false;
+
+	// Ort: offenes Wasser ausser Sicht
+	FVector2D Spot;
+	bool bFound = false;
+	for (int32 Try = 0; Try < 12 && !bFound; ++Try)
+	{
+		const float A = FMath::FRandRange(0.f, 2.f * PI);
+		const float R = FMath::FRandRange(SpawnMin, SpawnMax);
+		Spot = FVector2D(Around.X, Around.Y) + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R;
+		bFound = Terrain->GetHeightAt(Spot) < Terrain->SeaLevel - 1500.f;
+	}
+	if (!bFound) return false;
+
+	// Nation: Hafen in der Naehe des Ortes
+	FName Nat = TEXT("ESP");
+	float BestD = TNumericLimits<float>::Max();
+	for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
+	{
+		const float D = (float)FVector2D::Distance(FVector2D(It->GetActorLocation().X, It->GetActorLocation().Y), Spot);
+		if (D < BestD && It->Nation != TEXT("PIR")) { BestD = D; Nat = It->Nation; }
+	}
+
+	// Rolle und passender Entwurf (Haendler: Ostindienfahrer, Fleuten, Briggs, Schoner; Patrouille: Kriegsschiffe;
+	// Piraten: kleine schnelle Schiffe unter schwarzer Flagge)
+	const float Roll = FMath::FRand();
+	const FName Role = Roll < TraderShare ? FName(TEXT("Trader")) : (Roll < TraderShare + PirateShare ? FName(TEXT("Pirate")) : FName(TEXT("Patrol")));
+	TArray<FName> Pick;
+	for (const FName& Key : Designs->GetRowNames())
+	{
+		const FShipDesignRow* D = Designs->FindRow<FShipDesignRow>(Key, TEXT("Traffic"));
+		if (!D) continue;
+		const FString Cls = D->ShipClass.ToString();
+		if (Role == TEXT("Trader"))
+		{
+			if ((Cls == TEXT("indiaman") || Cls == TEXT("schooner") || Cls == TEXT("brig") || Cls == TEXT("sloop") || Cls == TEXT("brigantine")) && D->Nation != TEXT("PIR")) Pick.Add(Key);
+		}
+		else if (Role == TEXT("Pirate"))
+		{
+			if (Cls == TEXT("sloop") || Cls == TEXT("schooner") || Cls == TEXT("corvette") || Cls == TEXT("brig")) Pick.Add(Key);
+		}
+		else
+		{
+			// Patrouille: Fregatten und kleinere Kriegsschiffe der Nation, selten ein Linienschiff
+			if (D->Nation == Nat && (Cls == TEXT("frigate") || Cls == TEXT("corvette") || Cls == TEXT("brig") || Cls == TEXT("fourth") || (Cls == TEXT("third") && FMath::FRand() < 0.3f))) Pick.Add(Key);
+		}
+	}
+	if (Pick.Num() == 0)
+	{
+		for (const FName& Key : Designs->GetRowNames())
+		{
+			const FShipDesignRow* D = Designs->FindRow<FShipDesignRow>(Key, TEXT("Traffic"));
+			if (D && (D->ShipClass == TEXT("frigate") || D->ShipClass == TEXT("corvette"))) Pick.Add(Key);
+		}
+	}
+	if (Pick.Num() == 0) return false;
+	const FName Design = Pick[FMath::RandRange(0, Pick.Num() - 1)];
+
+	const FTransform Xf(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), FVector(Spot.X, Spot.Y, Terrain->SeaLevel));
+	AAntilliaShip* S = GetWorld()->SpawnActorDeferred<AAntilliaShip>(AAntilliaShip::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!S) return false;
+	S->AutoPossessPlayer = EAutoReceiveInput::Disabled;
+	S->AutoPossessAI = EAutoPossessAI::Disabled;
+	S->ShipTable = Classes;
+	S->WoodTable = Woods;
+	S->DesignTable = Designs;
+	S->ShipDesign = Design;
+	S->ShipRole = Role;
+	S->ForceNation = Role == TEXT("Pirate") ? FName(TEXT("PIR")) : (Role == TEXT("Trader") ? Nat : NAME_None);
+	S->bAutoFire = Role != TEXT("Trader");
+	S->bShowDebugHud = false;
+	S->Team = 0;
+	S->bAlwaysGenerate = true;
+	S->FinishSpawning(Xf);
+	if (Role == TEXT("Trader"))
+	{
+		// Haendler fuehren leichte Bewaffnung und ruhigen Kurs
+		S->Sails = ESailSetting::Full;
+	}
+	if (Role == TEXT("Pirate"))
+	{
+		static const TCHAR* Names[] = { TEXT("Schwarze Moewe"), TEXT("Rache"), TEXT("La Sorciere"), TEXT("Diablo"), TEXT("Blutige Mary"), TEXT("Nachtfalke"), TEXT("El Tiburon"), TEXT("Glueckliche Wiederkehr") };
+		S->ShipName = FText::FromString(Names[FMath::RandRange(0, UE_ARRAY_COUNT(Names) - 1)]);
+	}
+	Spawned.Add(S);
+	UE_LOG(LogTemp, Display, TEXT("[Verkehr] %s (%s, %s) bei %.0f/%.0f"), *S->ShipName.ToString(), *Role.ToString(), *S->Nation.ToString(), Spot.X, Spot.Y);
+	return true;
+}

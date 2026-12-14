@@ -4,6 +4,7 @@
 #include "AntilliaShipGenerator.h"
 #include "AntilliaBallistics.h"
 #include "AntilliaBattleFX.h"
+#include "AntilliaCareer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -199,15 +200,16 @@ AAntilliaShip* UAntilliaGunnery::FindTarget(int32 Side, float MaxRangeCm) const
 		const FVector To = Other->GetActorLocation() - Me;
 		const float D = To.Size2D();
 		const FVector Dir = To.GetSafeNormal2D();
-		if (Other->Team == Ship->Team)
+		const bool bHostile = UAntilliaCareer::AreHostile(Ship, Other);
+		if (!bHostile)
 		{
+			// Alle Nicht-Feinde zaehlen als "nicht durchschiessen" (eigene, Neutrale, Haendler)
 			if (!Other->Damage->bSinking) Friends.Add({ Dir, D, FMath::Atan2((float)Other->GetHullSizeCm().X * 0.6f, FMath::Max(D, 1.f)) }); // FVector ist double: explizit float
 			continue;
 		}
 		if (Other->Damage->IsOutOfAction()) continue;
-		// Team 0 ist neutral (Schiffe vor Anker, Schaureihe): Gefechtsschiffe schiessen nicht darauf.
-		// Vorher feuerte die Victory im Testgefecht ihre Backbordbatterie auf die Schaureihe 450 m suedlich.
-		if (Other->Team == 0 && Ship->Team != 0) continue;
+		// Neutrale (Team 0 vor Anker, Schaureihe) sind ueber AreHostile ausgenommen. Vorher feuerte die Victory im
+		// Testgefecht ihre Backbordbatterie auf die Schaureihe 450 m suedlich.
 		// querab: innerhalb des Schwenkbereichs plus halbe Schiffslaenge des Ziels
 		const float Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Out), -1.f, 1.f));
 		const float Allow = FMath::DegreesToRadians(15.f) + FMath::Atan2(Other->GetHullSizeCm().X * 0.4f, FMath::Max(D, 1.f));

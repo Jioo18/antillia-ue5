@@ -73,6 +73,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") bool bAutoFire = false;
 	/** KI steuert das Schiff, wenn es nicht vom Spieler gefahren wird und einem Team (1+) angehoert */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") bool bAIControl = true;
+	/** Rolle auf See: leer (Testgefecht/Schaustueck), Trader, Patrol, Pirate */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") FName ShipRole;
+	/** Nation erzwingen (z. B. Piraten auf einem erbeuteten Entwurf); leer = aus dem Entwurf */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Schiff") FName ForceNation;
+	/** Gestrichenes Feindschiff in Reichweite, das als Prise genommen werden kann */
+	UFUNCTION(BlueprintPure, Category = "Antillia|Gefecht") AAntilliaShip* GetPrizeInReach() const { return PrizeInReach.Get(); }
+	/** Flagge neu setzen (Laufbahnwechsel) */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Schiff") void SetFlagNation(FName NewNation);
 	/** Platz in der Kiellinie (0 = Spitzenschiff) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") int32 LineIndex = 0;
 	/** Abstand zum Vordermann in der Linie (cm). Historisch etwa eine Kabellaenge (185 m). */
@@ -150,6 +158,10 @@ private:
 	bool bPortOpen = false;
 	int32 MarketSel = 0;
 	float PortCheckTimer = 0.f;
+	TWeakObjectPtr<AAntilliaShip> PrizeInReach;
+	/** KI auf See ohne Gegner: Reise zum Zielhafen */
+	void UpdateVoyage(float DeltaSeconds);
+	FName VoyagePort;
 	bool bChartOpen = false;
 	bool bHasCourse = false;
 	FVector2D CourseTarget = FVector2D::ZeroVector;

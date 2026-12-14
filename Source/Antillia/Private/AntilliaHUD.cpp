@@ -2,6 +2,7 @@
 #include "AntilliaShip.h"
 #include "AntilliaPort.h"
 #include "AntilliaEconomy.h"
+#include "AntilliaCareer.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -31,6 +32,38 @@ void AAntilliaHUD::DrawHUD()
 		DrawChart(Ship);
 		return;
 	}
+	// Laufbahn und Kasse oben rechts
+	{
+		const float Sc0 = Canvas->ClipY / 1080.f;
+		UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+		UAntilliaEconomy* Eco0 = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+		if (Career && Eco0)
+		{
+			FString Line = FString::Printf(TEXT("%s   |   %d Taler   |   Laderaum %d/%d"), *Career->GetCareerText().ToString(), Eco0->Gold, Eco0->GetCargoUsed(), Eco0->CargoCapacity);
+			if (Career->Wanted.Num() > 0)
+			{
+				FString W;
+				for (const FName& N : Career->Wanted) W += N.ToString() + TEXT(" ");
+				Line += FString::Printf(TEXT("   |   gesucht von: %s"), *W);
+			}
+			float Tw0 = 0.f, Th0 = 0.f;
+			UFont* F0 = GEngine->GetMediumFont();
+			GetTextSize(Line, Tw0, Th0, F0, 1.1f * Sc0);
+			DrawRect(Panel, Canvas->ClipX - Tw0 - 40.f * Sc0, 14.f * Sc0, Tw0 + 28.f * Sc0, Th0 + 12.f * Sc0);
+			DrawText(Line, Parchment, Canvas->ClipX - Tw0 - 26.f * Sc0, 20.f * Sc0, F0, 1.1f * Sc0);
+		}
+		if (AAntilliaShip* Prize = Ship->GetPrizeInReach())
+		{
+			const FString Hint = FString::Printf(TEXT("%s hat die Flagge gestrichen  -  T: entern und als Prise nehmen"), *Prize->ShipName.ToString());
+			float Tw1 = 0.f, Th1 = 0.f;
+			UFont* F1 = GEngine->GetMediumFont();
+			GetTextSize(Hint, Tw1, Th1, F1, 1.3f * Sc0);
+			const float X1 = (Canvas->ClipX - Tw1) * 0.5f, Y1 = Canvas->ClipY * 0.74f;
+			DrawRect(Panel, X1 - 20.f * Sc0, Y1 - 10.f * Sc0, Tw1 + 40.f * Sc0, Th1 + 20.f * Sc0);
+			DrawText(Hint, Parchment, X1, Y1, F1, 1.3f * Sc0);
+		}
+	}
+
 	AAntilliaPort* Port = Ship->GetNearPort();
 	if (!Port) return;
 
@@ -70,7 +103,7 @@ void AAntilliaHUD::DrawMarket(AAntilliaShip* Ship, AAntilliaPort* Port)
 	const float TS = 1.3f * Sc;          // Tabellenschrift
 	const float RowH = 50.f * Sc;
 	const float W = 1100.f * Sc;
-	const float HeadH = 170.f * Sc, FootH = 120.f * Sc;
+	const float HeadH = 170.f * Sc, FootH = 160.f * Sc;
 	const float H = HeadH + Market.Num() * RowH + FootH;
 	const float X0 = (Canvas->ClipX - W) * 0.5f, Y0 = FMath::Max(10.f, (Canvas->ClipY - H) * 0.5f);
 
@@ -132,6 +165,15 @@ void AAntilliaHUD::DrawMarket(AAntilliaShip* Ship, AAntilliaPort* Port)
 	if (!Eco->LastTradeText.IsEmpty()) DrawText(Eco->LastTradeText, InkD, X0 + 36.f * Sc, Y, Font, 1.3f * Sc);
 	Y += 50.f * Sc;
 	DrawText(TEXT("W/S waehlen    B kaufen    N verkaufen    Umschalt: 10 Stueck    F ablegen"), InkSoft, X0 + 36.f * Sc, Y, Font, 1.15f * Sc);
+	if (UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr)
+	{
+		FString Opt;
+		if (Port->Nation == TEXT("PIR")) Opt = Career->Career != ECareer::Pirate ? TEXT("P: die schwarze Flagge hissen") : TEXT("");
+		else if (Career->Career == ECareer::Trader) Opt = TEXT("K: Kaperbrief dieser Nation kaufen (1000 Taler)");
+		else if (Career->Career == ECareer::Privateer) Opt = TEXT("K: Kaperbrief dieser Nation (1000 Taler)    L: Kaperbrief zurueckgeben");
+		else Opt = TEXT("L: Begnadigung kaufen (2000 Taler)");
+		if (!Opt.IsEmpty()) DrawText(Opt, InkSoft, X0 + 36.f * Sc, Y + 34.f * Sc, Font, 1.15f * Sc);
+	}
 }
 
 void AAntilliaHUD::DrawChart(AAntilliaShip* Ship)

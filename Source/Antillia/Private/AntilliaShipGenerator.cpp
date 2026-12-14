@@ -1218,3 +1218,9 @@ void UAntilliaShipGenerator::BreakMast(int32 Index, float Frac, FVector FallDirL
 		}
 	}
 }
+
+void UAntilliaShipGenerator::SetFlagTexture(UTexture2D* Tex)
+{
+	P.FlagTexture = Tex;
+	if (FlagMID && Tex) FlagMID->SetTextureParameterValue(TEXT("FlagTex"), Tex);
+}

@@ -106,6 +106,8 @@ public:
 	 * Mast bricht bei Frac (0..1 der Hoehe). Der obere Teil faellt als eigenes Wrackteil mit Physik
 	 * in Richtung FallDirLocal (lokal) ueber Bord, Rahen, Segel und Takelage darueber verschwinden vom Schiff.
 	 */
+	/** Andere Flagge hissen */
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void SetFlagTexture(UTexture2D* Tex);
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void BreakMast(int32 Index, float Frac, FVector FallDirLocal);
 
 private:

@@ -3,6 +3,8 @@
 #include "AntilliaShipDamage.h"
 #include "AntilliaShipGenerator.h"
 #include "AntilliaBattleFX.h"
+#include "AntilliaCareer.h"
+#include "Engine/GameInstance.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
@@ -132,6 +134,14 @@ void UAntilliaBallistics::Tick(float DeltaTime)
 		{
 			const FVector WorldHit = HitShip->Generator->GetComponentTransform().TransformPosition(HitLocal);
 			HitShip->Damage->ApplyHit(HitLocal, DirLocal, Ball.Pounds, Ball.Vel.Size(), Ball.Ammo);
+			// Spieler beschiesst ein Schiff: dessen Nation merkt sich das (ausser bei erlaubten Zielen)
+			if (const AAntilliaShip* Shooter = Cast<AAntilliaShip>(Ball.Shooter.Get()))
+			{
+				if (Shooter->IsPlayerControlled() && !UAntilliaCareer::AreHostile(Shooter, HitShip))
+				{
+					if (UAntilliaCareer* Career = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr) Career->OnPlayerAttacked(HitShip->Nation);
+				}
+			}
 			OnImpact.Broadcast(WorldHit, Ball.Vel, Ball.Pounds, false);
 			if (FX) FX->AddImpact(WorldHit, Ball.Vel, bRig ? Ball.Pounds * 0.3f : Ball.Pounds, false);
 			if (bRig)
