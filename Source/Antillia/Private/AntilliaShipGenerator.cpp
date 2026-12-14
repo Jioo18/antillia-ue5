@@ -406,7 +406,7 @@ void UAntilliaShipGenerator::BuildHull()
 		Hull.Quad(TopInL[i], TopOutL[i], TopOutL[i + 1], TopInL[i + 1]);
 	}
 
-	Hull.Commit(this, SecHull, WoodMaterial);
+	Hull.Commit(this, SecHull, HullMaterial ? HullMaterial.Get() : WoodMaterial.Get());
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -645,6 +645,111 @@ void UAntilliaShipGenerator::BuildStern()
 	}
 	// Zierleiste oben
 	St.Box(FVector(HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD).X - 6.f, 0.f, Z1 - 12.f), FVector(4.f, HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD).Y, 12.f), FQuat::Identity, GoldCol);
+
+	// --- Schnitzwerk am Heck (Fregatten und Linienschiffe) ---
+	// Nach Riss und Modellen um 1760-1805: Pilaster zwischen den Fenstern, Balustraden an den Galerien,
+	// Namensbrett, Eckfiguren und ein Wappen in der Heckkrone (Taffrail). Vergoldet bzw. ockergelb.
+	if (P.Guns >= 20)
+	{
+		const FVector TopEdge = HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD);
+		const float Ornate = P.Guns >= 60 ? 1.f : 0.6f; // Linienschiffe reicher verziert
+		const FLinearColor Carve = WithRough(GoldCol * (0.85f + 0.15f * Ornate), 0.4f);
+		const FLinearColor Board = WithRough(P.Paint.Hull * 0.8f, 0.5f);
+		int32 TierIdx = 0;
+		for (float Tz : Tiers)
+		{
+			if (Tz > Z1 - 30.f) continue;
+			const FVector Edge = HullPoint(this, U, Tz, 1.f, L, RailMax, HB, RH, KD);
+			const float Half = Edge.Y * 0.82f;
+			const int32 Count = FMath::Clamp(FMath::RoundToInt(Half * 2.f / 95.f), 2, 9);
+			const float Wn = Half * 2.f / Count;
+			const float Hn = P.GunDecks == 0 ? 45.f : 85.f;
+			// Pilaster mit Kapitell zwischen den Fenstern
+			for (int32 w = 0; w <= Count; ++w)
+			{
+				const float Y = -Half + Wn * w;
+				St.Tube(FVector(Edge.X - 9.f, Y, Tz - Hn * 0.5f), FVector(Edge.X - 9.f, Y, Tz + Hn * 0.5f), 5.f, 4.f, Carve, 6);
+				St.Box(FVector(Edge.X - 10.f, Y, Tz + Hn * 0.5f + 4.f), FVector(6.f, 8.f, 4.f), FQuat::Identity, Carve);
+			}
+			// Balustrade der offenen Galerie (Linienschiffe): kleine Docken auf dem Galeriebrett
+			if (P.Guns >= 60)
+			{
+				const int32 NB = FMath::RoundToInt(Half * 2.f / 18.f);
+				for (int32 b = 0; b <= NB; ++b)
+				{
+					const float Y = -Half - 10.f + (Half * 2.f + 20.f) * b / NB;
+					St.Tube(FVector(Edge.X - 40.f, Y, Tz - Hn * 0.5f - 6.f), FVector(Edge.X - 40.f, Y, Tz - Hn * 0.5f + 34.f), 3.2f, 2.2f, Carve, 5);
+				}
+				St.Box(FVector(Edge.X - 40.f, 0.f, Tz - Hn * 0.5f + 36.f), FVector(4.f, Half + 12.f, 3.f), FQuat::Identity, Carve);
+			}
+			// Gesims mit Rankenwerk unter jeder Fensterreihe
+			const int32 NS = FMath::RoundToInt(Half * 2.f / 24.f);
+			for (int32 k = 0; k < NS; ++k)
+			{
+				const float Y = -Half + (Half * 2.f) * (k + 0.5f) / NS;
+				const FQuat Q(FVector(1, 0, 0), (k % 2 ? 0.5f : -0.5f));
+				St.Box(FVector(Edge.X - 3.f, Y, Tz - Hn * 0.5f - 22.f), FVector(3.f, 9.f, 3.5f), Q, Carve);
+			}
+			// Namensbrett unter der untersten Reihe
+			if (TierIdx == 0)
+			{
+				St.Box(FVector(Edge.X - 2.f, 0.f, Tz - Hn * 0.5f - 48.f), FVector(2.5f, Half * 0.55f, 13.f), FQuat::Identity, Board);
+				St.Box(FVector(Edge.X - 3.f, 0.f, Tz - Hn * 0.5f - 48.f), FVector(2.f, Half * 0.58f, 15.f), FQuat::Identity, Carve);
+			}
+			++TierIdx;
+		}
+
+		// Eckfiguren (Karyatiden) an den Heckecken: von der untersten Galerie bis zur Krone
+		const float FigZ0 = Tiers.Num() > 0 ? Tiers[0] - 60.f : DeckZ;
+		for (int32 SideSign = -1; SideSign <= 1; SideSign += 2)
+		{
+			const FVector Lo = HullPoint(this, U, FigZ0, 1.f, L, RailMax, HB, RH, KD);
+			const FVector Hi = TopEdge;
+			const FVector FigA(Lo.X - 8.f, SideSign * Lo.Y * 0.93f, FigZ0);
+			const FVector FigB(Hi.X - 8.f, SideSign * Hi.Y * 0.93f, Z1 - 15.f);
+			St.Tube(FigA, FMath::Lerp(FigA, FigB, 0.45f), 7.f * Ornate + 5.f, 11.f * Ornate + 4.f, Carve, 8);  // Sockel/Gewand
+			St.Tube(FMath::Lerp(FigA, FigB, 0.45f), FMath::Lerp(FigA, FigB, 0.85f), 11.f * Ornate + 4.f, 8.f, Carve, 8); // Koerper
+			St.Tube(FMath::Lerp(FigA, FigB, 0.85f), FigB, 7.f, 8.f * Ornate + 4.f, Carve, 8);                        // Kopf mit Kapitell
+		}
+
+		// Heckkrone: Bogen ueber der Taffrail mit Wappenschild in der Mitte
+		const float CrownH = (35.f + 45.f * Ornate);
+		const int32 NC = 14;
+		TArray<FVector> Arc;
+		for (int32 k = 0; k <= NC; ++k)
+		{
+			const float T = (float)k / NC;
+			const float Y = FMath::Lerp(-TopEdge.Y * 0.9f, TopEdge.Y * 0.9f, T);
+			const float Zc = Z1 + FMath::Sin(T * PI) * CrownH;
+			Arc.Add(FVector(TopEdge.X - 4.f, Y, Zc));
+		}
+		for (int32 k = 0; k < NC; ++k) St.Tube(Arc[k], Arc[k + 1], 5.f, 5.f, Carve, 6);
+		// Fuellung der Krone in Rumpffarbe
+		for (int32 k = 1; k < NC; ++k)
+		{
+			const float Hk = Arc[k].Z - Z1;
+			St.Box(FVector(TopEdge.X - 2.f, Arc[k].Y, Z1 + Hk * 0.5f), FVector(2.f, TopEdge.Y * 0.9f / NC + 1.f, Hk * 0.5f), FQuat::Identity, Board);
+		}
+		// Wappen: ovaler Schild mit Rand, darueber eine Krone, links und rechts Rankenvoluten
+		const FVector Crest(TopEdge.X - 8.f, 0.f, Z1 + CrownH * 0.55f);
+		const float CR = 16.f + 14.f * Ornate;
+		St.Tube(Crest + FVector(0, 0, 0), Crest + FVector(-4.f, 0, 0), CR, CR, Carve, 14);
+		St.Tube(Crest + FVector(-4.f, 0, 0), Crest + FVector(-7.f, 0, 0), CR * 0.78f, CR * 0.78f, WithRough(P.Paint.Trim, 0.5f), 14);
+		St.Box(Crest + FVector(-3.f, 0, CR + 9.f), FVector(4.f, CR * 0.55f, 7.f), FQuat::Identity, Carve);
+		for (int32 c = -1; c <= 1; ++c) St.Box(Crest + FVector(-3.f, c * CR * 0.4f, CR + 20.f), FVector(3.f, 3.f, 5.f), FQuat::Identity, Carve);
+		for (int32 SideSign = -1; SideSign <= 1; SideSign += 2)
+		{
+			for (int32 k = 0; k < 6; ++k)
+			{
+				const float A0 = k * 0.9f;
+				const float Rv = CR * (1.1f - k * 0.12f);
+				const FVector Cv = Crest + FVector(-3.f, SideSign * (CR * 1.9f), -CR * 0.2f);
+				const FVector P0 = Cv + FVector(0, SideSign * FMath::Cos(A0) * Rv, FMath::Sin(A0) * Rv);
+				const FVector P1 = Cv + FVector(0, SideSign * FMath::Cos(A0 + 0.9f) * Rv * 0.88f, FMath::Sin(A0 + 0.9f) * Rv * 0.88f);
+				St.Tube(P0, P1, 3.5f, 3.f, Carve, 5);
+			}
+		}
+	}
 
 	// als eigener Abschnitt gemeinsam mit den Details anhaengen (Abschnitt 5)
 	St.Commit(this, SecStern, WoodMaterial);

@@ -69,6 +69,8 @@ public:
 
 	/** Material fuer Holz, Farbe und Tauwerk: nutzt Vertex-Farbe (RGB) und Rauheit (Alpha) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> WoodMaterial;
+	/** Rumpf mit Plankengaengen und Maserung (optional, sonst WoodMaterial) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> HullMaterial;
 	/** Segeltuch: zweiseitig, durchscheinend */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> SailMaterial;
 	/** Flaggentuch: weht per Material (Parameter FlagTex) */

@@ -198,6 +198,7 @@ void AAntilliaShip::ApplyClassStats()
 	HullMesh->SetVisibility(false);
 	Generator->SetVisibility(true);
 	if (!Generator->WoodMaterial) Generator->WoodMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipWood.M_ShipWood"));
+	if (!Generator->HullMaterial) Generator->HullMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipHull.M_ShipHull"));
 	if (!Generator->SailMaterial) Generator->SailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Sail.M_Sail"));
 	if (!Generator->FlagMaterial) Generator->FlagMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Flag.M_Flag"));
 

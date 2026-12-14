@@ -277,6 +277,105 @@ def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400, dither=True)
         MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_OPACITY_MASK)
 
 
+def make_hull_material():
+    """Rumpf: Farbe aus Vertex-Farbe, dazu Plankengaenge (~22 cm), versetzte Plankenstoesse, Maserung laengs.
+    UV des Rumpfs: U = X/200 cm, V = Z/200 cm (Bordwand) bzw. Y/150 cm (Deck)."""
+    mat, path = _fresh_material("M_ShipHull")
+    mat.set_editor_property("used_with_instanced_static_meshes", False)
+    mat.set_editor_property("two_sided", True)
+    E = unreal
+    def node(cls, x, y, **props):
+        n = MEL.create_material_expression(mat, cls, x, y)
+        for k, v in props.items():
+            n.set_editor_property(k, v)
+        return n
+    def mul(a, b, x, y, ai="", bi=""):
+        m = node(E.MaterialExpressionMultiply, x, y)
+        MEL.connect_material_expressions(a, ai, m, "A")
+        MEL.connect_material_expressions(b, bi, m, "B")
+        return m
+    vc = node(E.MaterialExpressionVertexColor, -400, -300)
+    tc = node(E.MaterialExpressionTextureCoordinate, -1800, 0)
+    u = node(E.MaterialExpressionComponentMask, -1650, -60, r=True, g=False, b=False, a=False)
+    v = node(E.MaterialExpressionComponentMask, -1650, 60, r=False, g=True, b=False, a=False)
+    MEL.connect_material_expressions(tc, "", u, "")
+    MEL.connect_material_expressions(tc, "", v, "")
+    # Plankengaenge: Naht wo frac(V*9) nahe 0
+    v9 = node(E.MaterialExpressionMultiply, -1500, 60, const_b=9.0)
+    MEL.connect_material_expressions(v, "", v9, "A")
+    fv = node(E.MaterialExpressionFrac, -1350, 60)
+    MEL.connect_material_expressions(v9, "", fv, "")
+    ofv = node(E.MaterialExpressionOneMinus, -1200, 120)
+    MEL.connect_material_expressions(fv, "", ofv, "")
+    mn = node(E.MaterialExpressionMin, -1050, 60)
+    MEL.connect_material_expressions(fv, "", mn, "A")
+    MEL.connect_material_expressions(ofv, "", mn, "B")
+    sc = node(E.MaterialExpressionMultiply, -900, 60, const_b=28.0)
+    MEL.connect_material_expressions(mn, "", sc, "A")
+    seam = node(E.MaterialExpressionSaturate, -750, 60)
+    MEL.connect_material_expressions(sc, "", seam, "")
+    # Plankenstoesse: alle ~6 m, je Gang versetzt
+    fl = node(E.MaterialExpressionFloor, -1350, 220)
+    MEL.connect_material_expressions(v9, "", fl, "")
+    sh = node(E.MaterialExpressionMultiply, -1200, 220, const_b=0.37)
+    MEL.connect_material_expressions(fl, "", sh, "A")
+    u3 = node(E.MaterialExpressionMultiply, -1500, -60, const_b=0.33)
+    MEL.connect_material_expressions(u, "", u3, "A")
+    ad = node(E.MaterialExpressionAdd, -1050, 220)
+    MEL.connect_material_expressions(u3, "", ad, "A")
+    MEL.connect_material_expressions(sh, "", ad, "B")
+    fu = node(E.MaterialExpressionFrac, -900, 220)
+    MEL.connect_material_expressions(ad, "", fu, "")
+    ofu = node(E.MaterialExpressionOneMinus, -750, 280)
+    MEL.connect_material_expressions(fu, "", ofu, "")
+    mn2 = node(E.MaterialExpressionMin, -600, 220)
+    MEL.connect_material_expressions(fu, "", mn2, "A")
+    MEL.connect_material_expressions(ofu, "", mn2, "B")
+    sc2 = node(E.MaterialExpressionMultiply, -450, 220, const_b=180.0)
+    MEL.connect_material_expressions(mn2, "", sc2, "A")
+    butt = node(E.MaterialExpressionSaturate, -300, 220)
+    MEL.connect_material_expressions(sc2, "", butt, "")
+    joint = node(E.MaterialExpressionMin, -150, 120)
+    MEL.connect_material_expressions(seam, "", joint, "A")
+    MEL.connect_material_expressions(butt, "", joint, "B")
+    # 1 auf der Planke, 0.62 in der Fuge
+    shade = node(E.MaterialExpressionLinearInterpolate, 0, 120, const_a=0.62, const_b=1.0)
+    MEL.connect_material_expressions(joint, "", shade, "Alpha")
+    # Maserung: Rauschen, laengs gestreckt (U langsam, V schnell), pro Planke etwas andere Helligkeit
+    gx = node(E.MaterialExpressionMultiply, -1500, 400, const_b=1.5)
+    MEL.connect_material_expressions(u, "", gx, "A")
+    gy = node(E.MaterialExpressionMultiply, -1500, 500, const_b=90.0)
+    MEL.connect_material_expressions(v, "", gy, "A")
+    ap = node(E.MaterialExpressionAppendVector, -1350, 450)
+    MEL.connect_material_expressions(gx, "", ap, "A")
+    MEL.connect_material_expressions(gy, "", ap, "B")
+    ap3 = node(E.MaterialExpressionAppendVector, -1200, 450, )
+    zero = node(E.MaterialExpressionConstant, -1350, 560, r=0.0)
+    MEL.connect_material_expressions(ap, "", ap3, "A")
+    MEL.connect_material_expressions(zero, "", ap3, "B")
+    grain = node(E.MaterialExpressionNoise, -1050, 450, scale=1.0, levels=3, output_min=0.8, output_max=1.08)
+    MEL.connect_material_expressions(ap3, "", grain, "Position")
+    plank_var = node(E.MaterialExpressionNoise, -1050, 600, scale=0.9, levels=1, output_min=0.88, output_max=1.06)
+    fl3 = node(E.MaterialExpressionAppendVector, -1200, 600)
+    MEL.connect_material_expressions(fl, "", fl3, "A")
+    MEL.connect_material_expressions(u3, "", fl3, "B")
+    MEL.connect_material_expressions(fl3, "", plank_var, "Position")
+    g2 = mul(grain, plank_var, -850, 500)
+    g3 = mul(g2, shade, 150, 200)
+    col = mul(vc, g3, 300, 0, ai="RGB")
+    MEL.connect_material_property(col, "", E.MaterialProperty.MP_BASE_COLOR)
+    # Fugen und Maserung etwas rauer
+    rough_add = node(E.MaterialExpressionLinearInterpolate, 300, 200, const_b=1.0)
+    MEL.connect_material_expressions(vc, "A", rough_add, "A")
+    inv = node(E.MaterialExpressionOneMinus, 150, 300)
+    MEL.connect_material_expressions(shade, "", inv, "")
+    MEL.connect_material_expressions(inv, "", rough_add, "Alpha")
+    MEL.connect_material_property(rough_add, "", E.MaterialProperty.MP_ROUGHNESS)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    log("Material %s erstellt (Plankengaenge, Maserung)" % path)
+
+
 def make_fx_materials():
     """Gefechtseffekte (C++: UAntilliaBattleFX). Daten je Instanz: 0 Deckkraft, 1 Gluehen, 2 Dunkelheit."""
     # Pulverdampf, Brandrauch, Holzstaub
@@ -402,6 +501,7 @@ def make_materials():
         make_material("M_Sail", sail=True)
         import_flags()
         make_flag_material()
+        make_hull_material()
     except Exception as e:
         unreal.log_error("[Antillia] Materialien: %s" % e)
     try:
