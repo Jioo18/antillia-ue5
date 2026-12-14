@@ -210,6 +210,11 @@ void AAntilliaShip::ApplyClassStats()
 	Generator->SetVisibility(true);
 	if (!Generator->WoodMaterial) Generator->WoodMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipWood.M_ShipWood"));
 	if (!Generator->HullMaterial) Generator->HullMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipHull.M_ShipHull"));
+	// Segeltuch mit Bahnen, Naehten und Reffbaendern; das alte M_Sail (nur Farbe) nur noch als Rueckfall
+	if (!Generator->SailMaterial || Generator->SailMaterial->GetName() == TEXT("M_Sail"))
+	{
+		if (UMaterialInterface* Cloth = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_SailCloth.M_SailCloth"))) Generator->SailMaterial = Cloth;
+	}
 	if (!Generator->SailMaterial) Generator->SailMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Sail.M_Sail"));
 	if (!Generator->FlagMaterial) Generator->FlagMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Flag.M_Flag"));
 

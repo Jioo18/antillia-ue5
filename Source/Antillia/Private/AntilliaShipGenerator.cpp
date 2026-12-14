@@ -461,9 +461,20 @@ void UAntilliaShipGenerator::BuildGuns()
 				const FQuat LidRot(FVector::ForwardVector, FMath::DegreesToRadians(-Side * 65.f));
 				const FVector Hinge = Pnt + FVector(0, 0, R.H * 0.5f + 4.f);
 				Det.Box(Hinge + LidRot.RotateVector(FVector(0, 0, R.H * 0.5f)) + Out * 4.f, FVector(R.W * 0.5f + 3.f, 3.f, R.H * 0.5f + 3.f), LidRot, LidCol);
-				// Kanonenrohr
-				const FVector Muzzle = Pnt + Out * (65.f + R.Bore * 4.f) + FVector(0, 0, -3.f);
-				Det.Tube(Pnt - Out * 30.f, Muzzle, R.Bore * 1.6f, R.Bore * 1.15f, IronCol, 8);
+				// Kanonenrohr aus geschwaerztem Gusseisen: konisch, Verstaerkungsring, Muendungswulst, dunkle Seele
+				const FVector Muzzle = Pnt + Out * (55.f + R.Bore * 4.f) + FVector(0, 0, -3.f);
+				const FVector Breech = Pnt - Out * 30.f;
+				const FLinearColor GunIron(0.018f, 0.018f, 0.02f, 0.72f);
+				const float Rb = R.Bore * 2.0f, Rm = R.Bore * 1.45f;
+				const FVector Ring = FMath::Lerp(Breech, Muzzle, 0.45f);
+				const FVector Neck = FMath::Lerp(Breech, Muzzle, 0.86f);
+				Det.Tube(Breech, Ring, Rb, Rb * 0.9f, GunIron, 10);
+				Det.Tube(Ring - Out * 2.f, Ring + Out * 4.f, Rb * 0.98f, Rb * 0.98f, GunIron, 10);
+				Det.Tube(Ring, Neck, Rb * 0.86f, Rm, GunIron, 10);
+				Det.Tube(Neck, Muzzle - Out * 4.f, Rm, Rm * 1.28f, GunIron, 10); // Muendungswulst
+				Det.Tube(Muzzle - Out * 4.f, Muzzle, Rm * 1.28f, Rm * 1.2f, GunIron, 10);
+				Det.Tube(Muzzle, Muzzle + Out * 0.6f, Rm * 1.2f, R.Bore * 0.75f, GunIron, 10); // Stirnflaeche
+				Det.Tube(Muzzle + Out * 0.6f, Muzzle - Out * 8.f, R.Bore * 0.75f, 0.5f, DarkCol, 8); // Seele
 				(Side > 0 ? MuzzlesStarboard : MuzzlesPort).Add(Muzzle);
 			}
 		}
@@ -886,17 +897,46 @@ void UAntilliaShipGenerator::BuildRigging()
 			const float Rail = RailHeightAt(U);
 			const FVector Hull = HullPoint(this, U, Rail - 30.f, Side, L, RailMax, HB, RH, KD);
 			const float ChanY = Hull.Y + Side * 45.f;
-			// Rusten
-			Rg.Box(FVector(Mi.X - 0.02f * L, ChanY - Side * 20.f, Rail - 35.f), FVector(0.045f * L + 30.f, 25.f, 5.f), FQuat::Identity, ChanCol);
+			// Rusten: kraeftiges Brett aussenbords, auf dem die Jungfern sitzen
+			Rg.Box(FVector(Mi.X - 0.02f * L, ChanY - Side * 18.f, Rail - 38.f), FVector(0.045f * L + 40.f, 30.f, 8.f), FQuat::Identity, ChanCol);
 
+			// Jungfern (Deadeyes) paarweise mit Taljereep, darunter das Puettingeisen am Rumpf
+			const float DeR = FMath::Clamp(0.012f * B, 8.f, 18.f);
+			const FLinearColor DeadeyeCol(0.045f, 0.03f, 0.018f, 0.8f);
+			const FLinearColor ChainCol(0.025f, 0.025f, 0.027f, 0.6f);
 			TArray<FVector> Lower, Upper;
 			for (int32 s = 0; s < NShrouds && TopFrac < Brk; ++s)
 			{
 				const float Xo = Mi.X + 30.f - s * (0.09f * L / NShrouds);
-				const FVector A(Xo, ChanY, Rail - 30.f);
+				const FVector A(Xo, ChanY, Rail - 26.f);
 				const FVector Bt = MastPt(TopFrac) + FVector(-s * 6.f, Side * 18.f, -15.f);
-				Rg.Tube(A, Bt, Rr, Rr, RopeCol, 4);
-				Lower.Add(A); Upper.Add(Bt);
+				const FVector Dir = (Bt - A).GetSafeNormal();
+				const FVector LowDe = A + Dir * DeR;
+				const FVector UpDe = LowDe + Dir * DeR * 4.2f;
+				for (const FVector& De : { LowDe, UpDe })
+				{
+					// geschlossene, gewoelbte Scheibe (zwei flache Kegel mit Rand)
+					Rg.Tube(De - Dir * 6.f, De - Dir * 3.f, 0.5f, DeR, DeadeyeCol, 10);
+					Rg.Tube(De - Dir * 3.f, De + Dir * 3.f, DeR, DeR, DeadeyeCol, 10);
+					Rg.Tube(De + Dir * 3.f, De + Dir * 6.f, DeR, 0.5f, DeadeyeCol, 10);
+				}
+				// Taljereep durch die drei Loecher
+				const FVector Up = FVector::CrossProduct(Dir, FVector(1.f, 0.f, 0.f)).GetSafeNormal();
+				const FVector Fw = FVector::CrossProduct(Dir, Up).GetSafeNormal();
+				for (int32 h = 0; h < 3; ++h)
+				{
+					const float Ang = 2.f * PI * h / 3.f;
+					const FVector O = (Up * FMath::Cos(Ang) + Fw * FMath::Sin(Ang)) * DeR * 0.5f;
+					Rg.Tube(LowDe + O, UpDe + O, Rr * 0.45f, Rr * 0.45f, RopeCol, 3);
+				}
+				// Wante beginnt an der oberen Jungfer
+				Rg.Tube(UpDe, Bt, Rr, Rr, RopeCol, 4);
+				// Puettingeisen: vom unteren Jungfernauge schraeg nach unten am Rumpf entlang, mit Bolzenkopf
+				const float Drop = FMath::Clamp(0.22f * B, 90.f, 260.f);
+				const FVector HullLow = HullPoint(this, Xo / (L * 0.5f), Rail - 38.f - Drop, Side, L, RailMax, HB, RH, KD) + FVector(-Dir.X * Drop * 0.35f, Side * 3.f, 0.f);
+				Rg.Tube(LowDe - Dir * DeR, HullLow, 2.6f, 2.6f, ChainCol, 4);
+				Rg.Box(HullLow, FVector(5.f, 3.f, 5.f), FQuat::Identity, ChainCol);
+				Lower.Add(UpDe); Upper.Add(Bt);
 			}
 			// Webeleinen (Sprossen)
 			const int32 NRat = FMath::Clamp(FMath::RoundToInt((TopFrac * H) / 55.f), 4, 40);
@@ -954,7 +994,6 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 	const int32 NU = 10, NV = 8;
 	const float HMain = 3.4f * B;
 	const FLinearColor SailBase = WithRough(P.Paint.Sail, 0.92f);
-	const FLinearColor SailSeam = WithRough(P.Paint.Sail * 0.9f, 0.92f);
 	const float Fill = FMath::Clamp(CurFill, -0.4f, 1.f);
 
 	// Welche Segel bei welcher Segelstellung stehen
@@ -966,14 +1005,17 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 		return 1.f;
 	};
 
-	auto Emit = [&](const TArray<FVector>& SetGrid, const TArray<FVector>& FurlGrid, float R)
+	// UV: U kachelt je Tuchbahn (ca. 61 cm breit, Textur T_SailCloth), V laeuft von V0 (oben) bis V1 (unten):
+	// Rahsegel 0..1 (Reffbaender oben), Gaffelsegel 1..0 (Reffbaender am Baum), Vorsegel 0.35..1 (ohne Reffbaender)
+	auto Emit = [&](const TArray<FVector>& SetGrid, const TArray<FVector>& FurlGrid, float R, float WidthCm, float V0, float V1)
 	{
 		const int32 Base = Sl.V.Num();
+		const float Panels = FMath::Max(1.f, FMath::RoundToFloat(WidthCm / 61.f));
 		for (int32 i = 0; i < SetGrid.Num(); ++i)
 		{
 			const int32 Col = i % (NU + 1);
-			Sl.Add(FMath::Lerp(FurlGrid[i], SetGrid[i], R), (Col % 2) ? SailSeam : SailBase,
-				FVector2D((float)Col / NU, (float)(i / (NU + 1)) / NV));
+			Sl.Add(FMath::Lerp(FurlGrid[i], SetGrid[i], R), SailBase,
+				FVector2D((float)Col / NU * Panels, FMath::Lerp(V0, V1, (float)(i / (NU + 1)) / NV)));
 		}
 		for (int32 v = 0; v < NV; ++v)
 			for (int32 u = 0; u < NU; ++u)
@@ -1018,7 +1060,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 					FurlG.Add(Pivot + Rot.RotateVector(Lf));
 				}
 			}
-			Emit(SetG, FurlG, Reveal(y, false));
+			Emit(SetG, FurlG, Reveal(y, false), TopHalf + BotHalf, 0.f, 1.f);
 
 			// Rah, mitgebrasst
 			{
@@ -1060,7 +1102,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 					FurlG.Add(Pivot + Rot.RotateVector(Fp - Pivot));
 				}
 			}
-			Emit(SetG, FurlG, Reveal(0, true));
+			Emit(SetG, FurlG, Reveal(0, true), Boom, 1.f, 0.f);
 
 			// Baum und Gaffel schwenken mit
 			const float Rb = FMath::Max(Mi.Radius * 0.4f, 3.f);
@@ -1097,7 +1139,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 					FurlG.Add(FMath::Lerp(Tack, Head, 0.04f * Tv) + FVector(0.f, 0.f, 8.f * Tu));
 				}
 			}
-			Emit(SetG, FurlG, Reveal(1, true));
+			Emit(SetG, FurlG, Reveal(1, true), (Clew - Tack).Size(), 0.35f, 1.f);
 		}
 	}
 
