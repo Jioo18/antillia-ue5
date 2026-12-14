@@ -215,6 +215,10 @@ private:
 	float TowTime = 0.f, TowBlockedTime = 0.f;
 	void UpdateTowing(float Dt, float WindTargetKn);
 	bool SaveLoadTick(class APlayerController* PC);
+	void UpdateTowBoats(float Dt);
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> TowMesh;
+	float TowAnim = 0.f, TowBuildTimer = 0.f;
+	bool bOutOfActionCache = false;
 	void SetTowing(bool bOn, const TCHAR* Why);
 	bool EnemyNear(float RangeCm) const;
 	bool bBattleCamActive = false;
@@ -268,6 +272,9 @@ private:
 	float ShoalCheck = 0.f, ShoalOffset = 0.f;
 	float SteerClearOfShoals(float Desired, float WindFrom, float NoGo, float DeltaSeconds, bool& bAvoided);
 	bool bGrounded = false;
+	bool bHitBlocked = false;
+	FVector KedgeDir = FVector::ZeroVector;
+	float KedgeTime = 0.f;
 	float TravelTestMul = 1.f;
 	int32 TradeTestStep = 0;
 	int32 ChartTestStep = 0;

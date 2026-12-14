@@ -428,6 +428,19 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 			CameraBoom->TargetArmLength = FMath::Max(3000.f, HullLengthM * 180.f);
 		}
 	}
+	// Feste Kamera fuer Testbilder: -AntilliaCam=Gier_Neigung_ArmInMetern[_VersatzNachVornInMetern]
+	{
+		static FString CamStr;
+		static const bool bCamFix = FParse::Value(FCommandLine::Get(), TEXT("AntilliaCam="), CamStr);
+		TArray<FString> Pp;
+		if (bCamFix && !bBattleCamActive && CamStr.ParseIntoArray(Pp, TEXT("_")) >= 3)
+		{
+			CameraBoom->SetRelativeRotation(FRotator(FCString::Atof(*Pp[1]), FCString::Atof(*Pp[0]), 0.f));
+			CameraBoom->TargetArmLength = FCString::Atof(*Pp[2]) * 100.f;
+			if (Pp.Num() >= 4) CameraBoom->SetRelativeLocation(FVector(FCString::Atof(*Pp[3]) * 100.f, 0.f, CameraBoom->GetRelativeLocation().Z));
+			CameraBoom->bEnableCameraLag = false;
+		}
+	}
 
 	// Kamera: rechte Maustaste halten und ziehen, Mausrad zoomt
 	if (PC->IsInputKeyDown(EKeys::RightMouseButton))
@@ -520,6 +533,8 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	const bool bOutOfAction = Damage && Damage->IsOutOfAction();
 	float TargetKn = (bAnchored || bOutOfAction) ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * DamageFactor;
 	UpdateTowing(Dt, TargetKn);
+	bOutOfActionCache = bOutOfAction;
+	UpdateTowBoats(Dt);
 	if (bTowing && !bAnchored && !bOutOfAction) TargetKn = FMath::Max(TargetKn, GetTowKnots());
 	if (Damage) HullPoints = MaxHull * Damage->GetHullFraction();
 	// Grosse Schiffe beschleunigen traeger
@@ -544,6 +559,8 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 
 	FRotator Rot = GetActorRotation();
 	Rot.Yaw += YawRate * Dt;
+	// Am Warpanker schwingt der Bug zum Anker herum (Richtung tiefes Wasser)
+	if (bTowing && !KedgeDir.IsNearlyZero()) { Rot.Yaw = FMath::FixedTurn((float)Rot.Yaw, (float)KedgeDir.Rotation().Yaw, 4.f * Dt); YawRate = 0.f; }
 	Rot.Pitch = 0.f;
 	Rot.Roll = 0.f;
 	SetActorRotation(Rot);
@@ -572,9 +589,13 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 			SpeedKnots *= FMath::Pow(0.05f, Dt);
 			if (SpeedKnots < 0.05f) SpeedKnots = 0.f;
 		}
+		// Warpanker: die Boote bringen den Anker ins tiefe Wasser, die Mannschaft holt das Schiff daran heraus, auch
+		// achteraus oder seitlich (die Richtung sucht UpdateTowing)
+		if (bTowing && !KedgeDir.IsNearlyZero()) { SpeedKnots = GetTowKnots() * 0.6f; Move = KedgeDir * SpeedKnots * KnotsToCmPerSec * Dt; }
 	}
 	FHitResult Hit;
 	SetActorLocation(Loc + Move, true, &Hit);
+	bHitBlocked = Hit.bBlockingHit;
 	if (Hit.bBlockingHit)
 	{
 		if (Cast<AAntilliaShip>(Hit.GetActor()))
@@ -583,6 +604,13 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 			// langsam auseinander und reiben dabei Fahrt ab, wie zwei Rumpfe, die sich gegenseitig wegdruecken.
 			AddActorWorldOffset(Hit.Normal.GetSafeNormal2D() * 60.f * Dt, false);
 			SpeedKnots *= FMath::Pow(0.5f, Dt);
+		}
+		else if (WorldTerrain.IsValid() && (!bGrounded || (bTowing && !KedgeDir.IsNearlyZero())) && !Move.IsNearlyZero())
+		{
+			// Kollision mit dem Gelaende, aber die Seekarte sagt: unter dem Bug ist genug Wasser. Dann darf das Schiff
+			// weiter (z. B. rueckwaerts oder seitlich vom Ufer weg). Sonst blieb ein festgelaufenes Schiff fuer immer am
+			// Ufer kleben, auch beim Verholen (Test -AntilliaWarpTest).
+			SetActorLocation(Loc + Move, false);
 		}
 		else SpeedKnots *= 0.3f; // auf Grund gelaufen
 	}
