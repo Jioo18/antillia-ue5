@@ -235,13 +235,13 @@ def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400):
     """Weicher Rand fuer Kugel-Partikel: (1 - Fresnel) * Rauschen * Deckkraft, ueber Dither maskiert
     (TSR glaettet das Raster; keine Sortierprobleme, Rauch wirft Schatten)."""
     fr = MEL.create_material_expression(mat, unreal.MaterialExpressionFresnel, x, y)
-    fr.set_editor_property("exponent", 1.6)
+    fr.set_editor_property("exponent", 0.9)  # kleiner = breiterer weicher Rand (1.6 sah nach harten Wattebaellchen aus)
     inv = MEL.create_material_expression(mat, unreal.MaterialExpressionOneMinus, x + 150, y)
     MEL.connect_material_expressions(fr, "", inv, "")
     noise = MEL.create_material_expression(mat, unreal.MaterialExpressionNoise, x, y + 150)
     noise.set_editor_property("scale", noise_scale)
     noise.set_editor_property("levels", 4)
-    noise.set_editor_property("output_min", 0.15)
+    noise.set_editor_property("output_min", 0.0)
     noise.set_editor_property("output_max", 1.3)
     m1 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 300, y)
     MEL.connect_material_expressions(inv, "", m1, "A")
@@ -249,9 +249,16 @@ def _soft_edge_opacity(mat, opacity_in, noise_scale, x=-900, y=400):
     m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, x + 450, y)
     MEL.connect_material_expressions(m1, "", m2, "A")
     MEL.connect_material_expressions(opacity_in, "", m2, "B")
-    dith = MEL.create_material_expression(mat, unreal.MaterialExpressionDitherTemporalAA, x + 600, y)
-    MEL.connect_material_expressions(m2, "", dith, "Alpha")
-    MEL.connect_material_property(dith, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    # DitherTemporalAA ist in UE 5.9 keine Ausdrucksklasse, sondern eine Engine-Materialfunktion
+    fn = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA")
+    if fn:
+        dith = MEL.create_material_expression(mat, unreal.MaterialExpressionMaterialFunctionCall, x + 600, y)
+        dith.set_editor_property("material_function", fn)
+        MEL.connect_material_expressions(m2, "", dith, "Alpha Threshold")
+        MEL.connect_material_property(dith, "", unreal.MaterialProperty.MP_OPACITY_MASK)
+    else:
+        log("DitherTemporalAA nicht gefunden, Deckkraft ohne Dither")
+        MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_OPACITY_MASK)
 
 
 def make_fx_materials():

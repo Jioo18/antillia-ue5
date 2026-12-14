@@ -19,6 +19,7 @@
 #include "EngineUtils.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/App.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 
@@ -403,8 +404,9 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 			if (BattleLogTimer >= 10.f)
 			{
 				BattleLogTimer = 0.f;
-				UE_LOG(LogTemp, Display, TEXT("[Gefecht] t=%.0f %s (Team %d) x=%.0f y=%.0f %.1f kn | %s | %s"),
-					GetWorld()->GetTimeSeconds(), *ShipName.ToString(), Team, GetActorLocation().X, GetActorLocation().Y, SpeedKnots,
+				UE_LOG(LogTemp, Display, TEXT("[Gefecht] t=%.0f fps=%.0f %s (Team %d) x=%.0f y=%.0f Kurs %.0f Wind %.0f %.1f kn KI=%s | %s | %s"),
+					GetWorld()->GetTimeSeconds(), 1.0 / FMath::Max(FApp::GetDeltaTime(), 1e-4), *ShipName.ToString(), Team, GetActorLocation().X, GetActorLocation().Y,
+					GetActorRotation().Yaw, RelativeWindDeg(), SpeedKnots, *AIState,
 					*Damage->GetStatusText(), Gunnery ? *Gunnery->GetStatusText() : TEXT("-"));
 			}
 		}
@@ -697,7 +699,10 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	}
 	RudderInput = FMath::Clamp(Delta / 25.f, -1.f, 1.f);
 
-	// Zusammenstoesse vermeiden: Schiff direkt voraus -> abdrehen und Segel kuerzen
+	// Zusammenstoesse vermeiden: Schiff direkt voraus -> abdrehen, Segel nur kuerzen, wenn es vor uns herlaeuft.
+	// Vorher wurden hier immer alle Segel geborgen. Im Test drehte die Victory um und lag dann bug an bug
+	// mit der Temeraire: beide sahen das andere Schiff voraus, beide bargen die Segel, beide lagen mit 0 kn
+	// fest (ohne Fahrt keine Ruderwirkung) und kamen nie wieder frei.
 	for (const AAntilliaShip* O : OwnAll)
 	{
 		if (O == this) continue;
@@ -707,8 +712,19 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		const float Ang = FMath::FindDeltaAngleDegrees(MyYaw, (float)To.Rotation().Yaw);
 		if (FMath::Abs(Ang) < 30.f)
 		{
-			RudderInput = FMath::Clamp(RudderInput - FMath::Sign(Ang == 0.f ? 1.f : Ang) * 0.8f, -1.f, 1.f);
-			WantSails = ESailSetting::Furled;
+			const float Facing = FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, (float)O->GetActorRotation().Yaw));
+			if (Facing > 90.f)
+			{
+				// Entgegenkommend: Ausweichregel, beide nach Steuerbord, mit Fahrt (sonst wirkt das Ruder nicht)
+				RudderInput = 1.f;
+				WantSails = ESailSetting::Battle;
+			}
+			else
+			{
+				// Er laeuft vor uns her: zur Seite halten, nur ganz nah die Segel bergen
+				RudderInput = FMath::Clamp(RudderInput - FMath::Sign(Ang == 0.f ? 1.f : Ang) * 0.8f, -1.f, 1.f);
+				WantSails = D < HullLengthM * 130.f ? ESailSetting::Furled : ESailSetting::Battle;
+			}
 		}
 	}
 	Sails = WantSails;
