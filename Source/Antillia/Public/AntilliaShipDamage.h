@@ -86,6 +86,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Schaden") void DebugBreakMast(int32 Index, float Height01, FVector LocalDir) { HitMast(Index, Height01, 1.0e6f, LocalDir); }
 
 	void HitMast(int32 Index, float Height01, float Damage, const FVector& LocalDir);
+	/** Tote und Verwundete (druecken die Moral) */
+	void Casualty(int32 Count);
+	/** Verluste durch Kartaetschen in den letzten Minuten (klingt mit 2 min Halbwertszeit ab): erschuettert die Mannschaft vor dem Entern */
+	float GrapeShock = 0.f;
 private:
 	struct FHole
 	{
@@ -99,7 +103,7 @@ private:
 	float WaterStarboard = 0.f, WaterPort = 0.f, WaterBow = 0.f, WaterStern = 0.f;
 	float PumpTonsPerMin = 2.f;
 
-	void Casualty(int32 Count);
+
 
 	TObjectPtr<UAntilliaShipGenerator> Generator;
 	float LengthCm = 3000.f, BeamCm = 800.f, DraftCm = 300.f, DeckCm = 200.f;

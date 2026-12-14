@@ -26,6 +26,8 @@ public:
 	void AddImpact(const FVector& Location, const FVector& Velocity, float Pounds, bool bWater);
 	/** Brand an Bord: schwarzer Rauch und Glut, Intensitaet 0..1.5 */
 	void AddFireSmoke(const FVector& Location, float Intensity, float DeltaTime);
+	/** Muskete oder Drehbasse (bSwivel): kleiner Blitz und ein Woelkchen Pulverdampf, z. B. beim Entern */
+	void AddMusket(const FVector& Muzzle, const FVector& Dir, bool bSwivel);
 	/** Pulverkammer explodiert */
 	void AddExplosion(const FVector& Location, float Size);
 

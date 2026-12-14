@@ -175,6 +175,29 @@ public:
 	/** Verholen: Boote schleppen das Schiff (Fahrt in Knoten) */
 	float GetTowKnots() const;
 	bool IsTowing() const { return bTowing; }
+
+	// --- Entern ---
+	/** Zustand eines Entergefechts (gefuehrt vom Angreifer; der Verteidiger liest ihn dort) */
+	struct FBoardingInfo
+	{
+		FString AttackerName, DefenderName;
+		int32 Phase = 0;          // 0 Enterhaken, Schiffe werden laengsseits geholt; 1 Nahkampf an Deck; 2 vorbei
+		float Time = 0.f;         // Spielsekunden seit den Enterhaken
+		float AtkMen = 0.f, AtkMen0 = 0.f, AtkMarines = 0.f; // Enterer (Teil der Mannschaft) und davon Marinesoldaten
+		float DefMen = 0.f, DefMen0 = 0.f, DefMarines = 0.f;
+		int32 AtkSwivels = 0, DefSwivels = 0;
+		float AtkPower = 0.f, DefPower = 0.f; // Kampfkraft (Leute x Ausbildung x Moral x Lage)
+		float AtkMorale = 100.f, DefMorale = 100.f;
+		int32 AtkLoss = 0, DefLoss = 0;
+		FString PhaseText, Result;
+		bool bAttackerIsPlayer = false, bDefenderIsPlayer = false;
+	};
+	bool IsBoarding() const { return BoardFoe.IsValid(); }
+	/** Gefecht, an dem dieses Schiff beteiligt ist (oder das eben zu Ende ging); sonst nullptr */
+	const FBoardingInfo* GetBoardingInfo() const;
+	/** Hinweis fuer die Anzeige: wen B entern wuerde oder warum es noch nicht geht (leer = kein Gegner nah) */
+	const FString& GetBoardHint() const { return BoardHint; }
+	bool CanBoardNow() const { return BoardCandidate.IsValid(); }
 	float GetTowFatigue() const { return TowFatigue; }
 
 	// --- Seekarte und Kurs ---
@@ -216,6 +239,28 @@ private:
 	void UpdateTowing(float Dt, float WindTargetKn);
 	bool SaveLoadTick(class APlayerController* PC);
 	void UpdateTowBoats(float Dt);
+	// Entern
+	TWeakObjectPtr<AAntilliaShip> BoardFoe, BoardCandidate, BoardResultFoe;
+	bool bBoardAttacker = false;
+	FBoardingInfo Board;
+	float BoardResultTime = 0.f, BoardCooldown = 0.f, BoardAICheck = 0.f, BoardMeshTimer = 0.f, BoardPrizeTimer = -1.f;
+	float BoardSide = 1.f, BoardAlong = 0.f, BoardSettled = 0.f, BoardAtkAcc = 0.f, BoardDefAcc = 0.f;
+	float AtkQuality = 1.f, DefQuality = 1.f, AtkHeight = 1.f, DefHeight = 1.f;
+	bool bBoardFlip = false;
+	FString BoardHint;
+	float BoardTestTimer = 0.f; int32 BoardTestStep = 0;
+	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> BoardMesh;
+	void UpdateBoarding(float Dt);
+	void StartBoarding(AAntilliaShip* Foe);
+	void EndBoarding(int32 Outcome);
+	void ApplyBoardLock(float Dt);
+	void UpdateBoardMesh(float Dt);
+	void BoardingTest(float Dt);
+	/** Abstand der Bordwaende (cm) und Fahrt gegeneinander (kn) */
+	float BoardGapCm(const AAntilliaShip* O) const;
+	float BoardRelKnots(const AAntilliaShip* O) const;
+	/** KI (vor allem Piraten): laengsseits gehen, wenn das Entern lohnt. true = Kurs und Segel gesetzt */
+	bool BoardingApproach(const TArray<AAntilliaShip*>& Enemies, float& OutYaw, ESailSetting& OutSails, FString& OutState);
 	UPROPERTY(Transient) TObjectPtr<class UProceduralMeshComponent> TowMesh;
 	float TowAnim = 0.f, TowBuildTimer = 0.f;
 	bool bOutOfActionCache = false;

@@ -63,7 +63,7 @@ float UAntilliaGunnery::GetReloadRemaining(int32 Side) const
 
 void UAntilliaGunnery::FireBroadside(int32 Side, FVector TargetWorld, bool bHasTarget)
 {
-	if (!Ship || !Ship->Damage || Ship->Damage->IsOutOfAction()) return;
+	if (!Ship || !Ship->Damage || Ship->Damage->IsOutOfAction() || Ship->IsBoarding()) return;
 	Side = Side >= 0 ? 1 : -1;
 	TArray<FGun>& Guns = GunsFor(Side);
 	const int32 Usable = FMath::Min(Guns.Num(), Side > 0 ? Ship->Damage->GunsStarboard : Ship->Damage->GunsPort);
@@ -256,7 +256,7 @@ void UAntilliaGunnery::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 
 	// KI: feuern, wenn ein Gegner querab liegt und die Batterie fast geladen ist
 	AutoCheck -= DeltaTime;
-	if (bAutoFire && !bOut && AutoCheck <= 0.f)
+	if (bAutoFire && !bOut && !Ship->IsBoarding() && AutoCheck <= 0.f) // beim Entern sind die Geschuetzmannschaften an Deck
 	{
 		AutoCheck = 0.4f;
 		for (int32 Side = -1; Side <= 1; Side += 2)

@@ -377,6 +377,12 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	{
 		bAnchored = !bAnchored;
 	}
+	// B: Enterhaken werfen (Gegner unter 40 m, weniger als 3 kn Fahrt gegeneinander)
+	if (PC->WasInputKeyJustPressed(EKeys::B) && !IsBoarding())
+	{
+		if (AAntilliaShip* C = BoardCandidate.Get()) StartBoarding(C);
+		else if (GEngine) GEngine->AddOnScreenDebugMessage(23, 4.f, FColor(240, 210, 120), BoardHint.IsEmpty() ? FString(TEXT("Kein Gegner nah genug zum Entern")) : BoardHint);
+	}
 
 	// Tab: das naechste Schiff auf der Karte uebernehmen (das alte geht vor Anker)
 	if (PC->WasInputKeyJustPressed(EKeys::Tab))
@@ -555,10 +561,15 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	bOutOfActionCache = bOutOfAction;
 	UpdateTowBoats(Dt);
 	if (bTowing && !bAnchored && !bOutOfAction) TargetKn = FMath::Max(TargetKn, GetTowKnots());
+	// Entern: die Schiffe liegen vertaeut beieinander und treiben aus
+	UpdateBoarding(Dt);
+	const bool bBoardLocked = IsBoarding();
+	if (bBoardLocked) { TargetKn = 0.f; RudderInput = 0.f; }
 	if (Damage) HullPoints = MaxHull * Damage->GetHullFraction();
 	// Grosse Schiffe beschleunigen traeger
 	const float Accel = TargetKn > SpeedKnots ? 0.35f : 0.5f;
 	SpeedKnots = FMath::FInterpTo(SpeedKnots, TargetKn, Dt, Accel);
+	if (bBoardLocked) SpeedKnots = FMath::FInterpTo(SpeedKnots, 0.f, Dt, 0.8f);
 
 	// --- Ruder und Drehung ---
 	const float RudderHealth = Damage ? FMath::Max(Damage->Rudder, 0.15f) : 1.f;
@@ -617,7 +628,8 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	bHitBlocked = Hit.bBlockingHit;
 	if (Hit.bBlockingHit)
 	{
-		if (Cast<AAntilliaShip>(Hit.GetActor()))
+		if (Cast<AAntilliaShip>(Hit.GetActor()) && bBoardLocked) { SetActorLocation(Loc + Move, false); } // vertaeut: kein Wegdruecken
+		else if (Cast<AAntilliaShip>(Hit.GetActor()))
 		{
 			// Zwei Schiffe aneinander: vorher blieben sie fuer immer verkeilt (jedes Bild Fahrt * 0.3). Jetzt treiben sie
 			// langsam auseinander und reiben dabei Fahrt ab, wie zwei Rumpfe, die sich gegenseitig wegdruecken.
@@ -633,6 +645,8 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		}
 		else SpeedKnots *= 0.3f; // auf Grund gelaufen
 	}
+
+	if (bBoardLocked) ApplyBoardLock(Dt);
 
 	// --- Seegang und Kraengung (nur Optik) ---
 	SwellTime += Dt;
@@ -746,6 +760,13 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	{
 		RudderInput = 0.f;
 		AIState = Damage->bStruck ? TEXT("Flagge gestrichen") : TEXT("sinkt");
+		return;
+	}
+	if (IsBoarding())
+	{
+		RudderInput = 0.f;
+		Sails = ESailSetting::Furled;
+		AIState = bBoardAttacker ? TEXT("entert") : TEXT("wird geentert");
 		return;
 	}
 	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
@@ -974,6 +995,13 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 			// Einzelschiff oder nur Fregatten: selbst den Gegner angreifen
 			LeadCourse(DesiredYaw, AIState);
 		}
+	}
+
+	// Entern: Piraten (und weit ueberlegene Einzelschiffe auf See) gehen laengsseits, wenn es sich lohnt
+	if (bEnemy && !bEscort && Team == 0 && ShipRole != TEXT("Trader"))
+	{
+		float BY = DesiredYaw; ESailSetting BS = WantSails; FString BState;
+		if (BoardingApproach(Enemies, BY, BS, BState)) { DesiredYaw = BY; WantSails = BS; AIState = BState; }
 	}
 
 	// Begleiter: mindestens 150 m zu jedem Schiff der eigenen Flotte, das vor uns liegt (nicht nur zum Vordermann).

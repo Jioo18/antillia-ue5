@@ -64,10 +64,21 @@ void AAntilliaHUD::DrawHUD()
 			DrawRect(Panel, X1 - 20.f * Sc0, Y1 - 10.f * Sc0, Tw1 + 40.f * Sc0, Th1 + 20.f * Sc0);
 			DrawText(Hint, Parchment, X1, Y1, F1, 1.3f * Sc0);
 		}
+		if (Ship->GetBoardingInfo()) DrawBoarding(Ship);
+		else if (!Ship->GetBoardHint().IsEmpty())
+		{
+			const FString& Hint = Ship->GetBoardHint();
+			float Tw2 = 0.f, Th2 = 0.f;
+			UFont* F2 = GEngine->GetMediumFont();
+			GetTextSize(Hint, Tw2, Th2, F2, 1.2f * Sc0);
+			const float X2 = (Canvas->ClipX - Tw2) * 0.5f, Y2 = Canvas->ClipY * 0.68f;
+			DrawRect(Panel, X2 - 20.f * Sc0, Y2 - 10.f * Sc0, Tw2 + 40.f * Sc0, Th2 + 20.f * Sc0);
+			DrawText(Hint, Ship->CanBoardNow() ? FLinearColor(1.f, 0.85f, 0.45f, 1.f) : Parchment, X2, Y2, F2, 1.2f * Sc0);
+		}
 	}
 
 	AAntilliaPort* Port = Ship->GetNearPort();
-	if (!Port) return;
+	if (!Port || (Ship->GetBoardingInfo() && !Ship->IsPortScreenOpen())) return;
 
 	if (Ship->IsPortScreenOpen())
 	{
@@ -435,4 +446,84 @@ void AAntilliaHUD::DrawYard(AAntilliaShip* Ship, AAntilliaPort* Port)
 	Y += 50.f * Sc;
 	DrawText(TEXT("W/S waehlen    Enter kaufen als Begleiter    Umschalt+Enter kaufen als Flaggschiff    Enter bei Begleiter: verkaufen    Y zurueck"), InkSoft, X0 + 36.f * Sc, Y, Font, 1.1f * Sc);
 	DrawText(TEXT("Begleiter folgen in Kiellinie und feuern auf deine Feinde. Tab wechselt das Schiff."), InkSoft, X0 + 36.f * Sc, Y + 32.f * Sc, Font, 1.1f * Sc);
+}
+
+void AAntilliaHUD::DrawBoarding(AAntilliaShip* Ship)
+{
+	// Entergefecht: Pergament unten in der Mitte mit dem Kraefteverhaeltnis
+	const AAntilliaShip::FBoardingInfo* BI = Ship->GetBoardingInfo();
+	if (!BI) return;
+	const AAntilliaShip::FBoardingInfo& B = *BI;
+	const FLinearColor Paper(0.60f, 0.47f, 0.25f, 0.95f);
+	const FLinearColor PaperEdge(0.36f, 0.25f, 0.11f, 1.f);
+	const FLinearColor InkD(0.012f, 0.007f, 0.003f, 1.f);
+	const FLinearColor InkSoft(0.06f, 0.035f, 0.015f, 1.f);
+	const FLinearColor AtkCol(0.32f, 0.04f, 0.02f, 1.f);
+	const FLinearColor DefCol(0.02f, 0.05f, 0.20f, 1.f);
+	const FLinearColor Win(0.01f, 0.13f, 0.02f, 1.f), Lose(0.30f, 0.02f, 0.01f, 1.f);
+
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetLargeFont();
+	const float W = 860.f * Sc, H = 290.f * Sc;
+	const float X0 = (Canvas->ClipX - W) * 0.5f, Y0 = Canvas->ClipY - H - 36.f * Sc;
+	DrawRect(PaperEdge, X0 - 8.f * Sc, Y0 - 8.f * Sc, W + 16.f * Sc, H + 16.f * Sc);
+	DrawRect(Paper, X0, Y0, W, H);
+	auto Right = [&](const FString& S, const FLinearColor& C, float Xr, float Y, float Scale)
+	{
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(S, Tw, Th, Font, Scale);
+		DrawText(S, C, Xr - Tw, Y, Font, Scale);
+	};
+	const float L = X0 + 30.f * Sc, R = X0 + W - 30.f * Sc;
+	float Y = Y0 + 14.f * Sc;
+	DrawText(TEXT("Entergefecht"), InkD, L, Y, Font, 1.9f * Sc);
+	const int32 Secs = FMath::FloorToInt(B.Time);
+	Right(FString::Printf(TEXT("%d:%02d"), Secs / 60, Secs % 60), InkSoft, R, Y + 8.f * Sc, 1.3f * Sc);
+	Y += 46.f * Sc;
+	const FString AtkN = B.AttackerName + (B.bAttackerIsPlayer ? TEXT(" (Ihr)") : TEXT(""));
+	const FString DefN = B.DefenderName + (B.bDefenderIsPlayer ? TEXT(" (Ihr)") : TEXT(""));
+	DrawText(FString::Printf(TEXT("Enterer: %s"), *AtkN), AtkCol, L, Y, Font, 1.15f * Sc);
+	Right(FString::Printf(TEXT("Verteidiger: %s"), *DefN), DefCol, R, Y, 1.15f * Sc);
+	Y += 32.f * Sc;
+
+	// Kraefteverhaeltnis
+	const float Sum = FMath::Max(1.f, B.AtkPower + B.DefPower);
+	const float Bw = R - L, Bh = 24.f * Sc;
+	const float Fa = B.Phase == 2 && B.Result.Contains(TEXT("genommen")) ? 1.f : (B.Phase == 2 && !B.Result.Contains(TEXT("genommen")) && B.Result.Contains(TEXT("zurueck")) ? 0.f : B.AtkPower / Sum);
+	DrawRect(InkD, L - 2.f * Sc, Y - 2.f * Sc, Bw + 4.f * Sc, Bh + 4.f * Sc);
+	DrawRect(AtkCol, L, Y, Bw * Fa, Bh);
+	DrawRect(DefCol, L + Bw * Fa, Y, Bw * (1.f - Fa), Bh);
+	DrawRect(Paper, L + Bw * 0.5f - 1.f * Sc, Y - 5.f * Sc, 2.f * Sc, 7.f * Sc);
+	DrawRect(Paper, L + Bw * 0.5f - 1.f * Sc, Y + Bh - 2.f * Sc, 2.f * Sc, 7.f * Sc);
+	{
+		const FString Ratio = B.DefPower > 0.f ? FString::Printf(TEXT("%.1f : 1"), B.AtkPower / FMath::Max(1.f, B.DefPower)) : TEXT("-");
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(Ratio, Tw, Th, Font, 1.f * Sc);
+		DrawText(Ratio, FLinearColor(0.9f, 0.85f, 0.7f, 1.f), L + Bw * Fa + (Fa > 0.5f ? -Tw - 10.f * Sc : 10.f * Sc), Y + (Bh - Th) * 0.5f, Font, 1.f * Sc);
+	}
+	Y += Bh + 14.f * Sc;
+
+	// Zahlen beider Seiten
+	const float Ts = 1.05f * Sc, Row = 26.f * Sc;
+	auto Col = [&](float X, bool bRight, float Men, float Men0, float Mar, float Mor, int32 Loss, int32 Sw)
+	{
+		const FString Lines[] = {
+			FString::Printf(TEXT("Leute im Kampf: %.0f von %.0f"), Men, Men0),
+			FString::Printf(TEXT("davon Marinesoldaten: %.0f"), Mar),
+			FString::Printf(TEXT("Moral: %.0f %%   Drehbassen: %d"), Mor, Sw),
+			FString::Printf(TEXT("Tote und Verwundete: %d"), Loss) };
+		for (int32 i = 0; i < 4; ++i)
+		{
+			if (bRight) Right(Lines[i], InkSoft, X, Y + i * Row, Ts);
+			else DrawText(Lines[i], InkSoft, X, Y + i * Row, Font, Ts);
+		}
+	};
+	Col(L, false, B.AtkMen, B.AtkMen0, B.AtkMarines, B.AtkMorale, B.AtkLoss, B.AtkSwivels);
+	Col(R, true, B.DefMen, B.DefMen0, B.DefMarines, B.DefMorale, B.DefLoss, B.DefSwivels);
+	Y += 4 * Row + 8.f * Sc;
+	const bool bPlayerWon = (B.bAttackerIsPlayer && B.Result.Contains(TEXT("genommen"))) || (B.bDefenderIsPlayer && !B.Result.Contains(TEXT("genommen")));
+	const FLinearColor PhaseCol = B.Phase < 2 ? InkD : (bPlayerWon ? Win : Lose);
+	float Tw = 0.f, Th = 0.f;
+	GetTextSize(B.PhaseText, Tw, Th, Font, 1.15f * Sc);
+	DrawText(B.PhaseText, PhaseCol, X0 + (W - Tw) * 0.5f, Y, Font, 1.15f * Sc);
 }

@@ -180,7 +180,11 @@ void UAntilliaShipDamage::ApplyHit(FVector LocalPoint, FVector LocalDir, float P
 	float Expected = Cal / 40.f * Rake * (1.6f - 0.4f * Excess) * CrewDensity;
 	if (Ammo == EAmmoType::Grape) Expected = (bOnDeck ? 2.5f : 0.5f) * FMath::Sqrt(Cal / 12.f) * Rake * CrewDensity;
 	if (LocalPoint.Z < -40.f) Expected *= 0.15f; // im Raum stehen kaum Leute
-	Casualty(FMath::RoundToInt(Expected * FMath::FRandRange(0.f, 2.f)));
+	{
+		const int32 Before = Crew;
+		Casualty(FMath::RoundToInt(Expected * FMath::FRandRange(0.f, 2.f)));
+		if (Ammo == EAmmoType::Grape) GrapeShock += Before - Crew; // Kartaetschen auf das Oberdeck: lichten die Enterer und Verteidiger
+	}
 
 	// Kanone demontiert
 	if (LocalPoint.Z > -20.f && LocalPoint.Z < DeckCm + 40.f && FMath::FRand() < Cal / 220.f * Rake)
@@ -272,6 +276,7 @@ void UAntilliaShipDamage::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 	const float Dt = DeltaTime;
 	const float CrewFrac = (float)Crew / MaxCrew;
+	GrapeShock *= FMath::Pow(0.5f, Dt / 120.f);
 
 	if (bSinking || bExploded)
 	{

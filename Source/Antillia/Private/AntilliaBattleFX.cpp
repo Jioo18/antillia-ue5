@@ -140,6 +140,42 @@ void UAntilliaBattleFX::AddMuzzle(const FVector& Muzzle, const FVector& Dir, flo
 	}
 }
 
+void UAntilliaBattleFX::AddMusket(const FVector& Muzzle, const FVector& Dir, bool bSwivel)
+{
+	if (!EnsureRender()) return;
+	// Muskete: etwa 10 g Pulver, Drehbasse (1 Pfuender) gut das Zehnfache. Kurzer Blitz, ein bis zwei Woelkchen,
+	// die schnell aufquellen und mit dem Wind ueber das Deck ziehen. Viele davon ergeben die Rauchschleier ueber einem Entergefecht.
+	const float Size = bSwivel ? 2.2f : 1.f;
+	{
+		FPart& F = Add(EKind::Flash);
+		F.Pos = Muzzle + Dir * 40.f * Size;
+		F.Rot = FRotationMatrix::MakeFromX(Dir).ToQuat();
+		F.Scale0 = FVector(70.f, 22.f, 22.f) * Size;
+		F.Scale1 = F.Scale0 * 1.3f;
+		F.Life = FMath::FRandRange(0.05f, 0.09f);
+		F.Glow = 1.f;
+		F.Drag = 0.f;
+	}
+	if (bSwivel) Flash(Muzzle + Dir * 60.f, 9000.f, 1500.f, 0.1f);
+	const int32 N = bSwivel ? 2 : 1;
+	for (int32 i = 0; i < N; ++i)
+	{
+		FPart& S = Add(EKind::Smoke);
+		S.Pos = Muzzle + Dir * (30.f + 60.f * i) * Size + FMath::VRand() * 10.f;
+		S.Vel = Dir * FMath::FRandRange(500.f, 900.f) * Size + FMath::VRand() * 40.f;
+		S.Scale0 = FVector(FMath::FRandRange(25.f, 40.f) * Size);
+		S.Scale1 = FVector(FMath::FRandRange(220.f, 340.f) * FMath::Sqrt(Size));
+		S.Life = FMath::FRandRange(9.f, 15.f);
+		S.Opacity = FMath::FRandRange(0.45f, 0.65f);
+		S.Glow = 0.15f;
+		S.Dark = FMath::FRandRange(0.f, 0.05f);
+		S.Drag = 3.f;
+		S.Rise = FMath::FRandRange(15.f, 35.f);
+		S.WindFollow = FMath::FRandRange(0.7f, 1.f);
+		S.Rot = FQuat(FVector::UpVector, FMath::FRandRange(0.f, 2.f * PI));
+	}
+}
+
 void UAntilliaBattleFX::AddImpact(const FVector& Location, const FVector& Velocity, float Pounds, bool bWater)
 {
 	if (!EnsureRender()) return;
