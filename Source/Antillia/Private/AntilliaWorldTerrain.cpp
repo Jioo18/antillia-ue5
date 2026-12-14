@@ -142,7 +142,7 @@ void AAntilliaWorldTerrain::UpdateStreaming(const FVector& ViewPos, int32 Budget
 			const float Dist = (float)FVector2D::Distance(Center, FVector2D(ViewPos.X, ViewPos.Y));
 			if (Dist > ViewRadius) continue;
 			const int32 Step = Dist < DetailRadius ? 1 : (Dist < DetailRadius * 2.5f ? 4 : 8);
-			Wants.Add({ Key, Step, Dist < DetailRadius, Dist });
+			Wants.Add({ Key, Step, Dist < TileCm * 1.6f, Dist }); // Kollision nur ganz nah (Auflaufen regelt die Hoehenkarte)
 		}
 	}
 	Wants.Sort([](const FWant& A, const FWant& B) { return A.Dist < B.Dist; });
@@ -152,8 +152,9 @@ void AAntilliaWorldTerrain::UpdateStreaming(const FVector& ViewPos, int32 Budget
 	{
 		Keep.Add(Wt.Key);
 		const FTile* Have = Tiles.Find(Wt.Key);
-		if (Have && Have->Step == Wt.Step) continue;
-		if (Budget-- <= 0) continue;
+		if (Have && Have->Step == Wt.Step && Have->bCollision == Wt.bCol) continue;
+		if (Budget <= 0) continue;
+		Budget -= Wt.Step == 1 ? 3 : 1; // volle Aufloesung kostet am meisten: eine solche Kachel je Durchgang
 		BuildTile(Wt.Key, Wt.Step, Wt.bCol);
 	}
 	// Ferne Kacheln entfernen

@@ -52,6 +52,8 @@ def build_caribbean():
     if start:
         a = start.get_editor_property("anchorage")
         ship.set_actor_location(unreal.Vector(a.x, a.y, 0.0), False, False)
+        # Bug zur See: der Hafen schaut landeinwaerts
+        ship.set_actor_rotation(unreal.Rotator(pitch=0.0, yaw=start.get_actor_rotation().yaw + 180.0, roll=0.0), False)
         log("Start vor %s bei %.0f / %.0f" % (START_PORT, a.x, a.y))
     ship.apply_class_stats()
 

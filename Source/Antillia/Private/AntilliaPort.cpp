@@ -113,8 +113,21 @@ void AAntilliaPort::Rebuild()
 	// Lage: echte Koordinaten; Ankerplatz im Wasser mit >= 8 m Tiefe, Stadt am naechsten Ufer landeinwaerts
 	const FVector2D Geo = AntilliaRules::GeoToWorld(Row->Lon, Row->Lat);
 	const FVector2D Water = Terrain->FindWaterNear(Geo, 800.f, 400000.f);
-	FVector2D Inland = (Geo - Water).GetSafeNormal();
-	if (Inland.IsNearlyZero()) Inland = FVector2D(1, 0);
+	// Seeseite = Richtung, in der das Wasser im Mittel am tiefsten wird. (Geo - Water) zeigte falsch herum, wenn die
+	// echte Koordinate selbst im Hafenbecken liegt: Port Royal bekam so Stadt und Ankerplatz vertauscht, der Schoner stand an Land.
+	FVector2D Seaward(-1, 0);
+	{
+		float BestDepth = -TNumericLimits<float>::Max();
+		for (int32 k = 0; k < 24; ++k)
+		{
+			const float A = FMath::DegreesToRadians(k * 15.f);
+			const FVector2D D(FMath::Cos(A), FMath::Sin(A));
+			float Depth = 0.f;
+			for (float R = 1000.f; R <= 60000.f; R += 1000.f) Depth += FMath::Clamp(Terrain->SeaLevel - Terrain->GetHeightAt(Water + D * R), -3000.f, 3000.f);
+			if (Depth > BestDepth) { BestDepth = Depth; Seaward = D; }
+		}
+	}
+	const FVector2D Inland = -Seaward;
 	FVector2D Shore = Water;
 	for (int32 i = 0; i < 400; ++i)
 	{
@@ -124,12 +137,20 @@ void AAntilliaPort::Rebuild()
 	const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(Inland.Y, Inland.X));
 	SetActorLocation(FVector(Shore.X, Shore.Y, Terrain->SeaLevel));
 	SetActorRotation(FRotator(0.f, Yaw, 0.f));
-	Anchorage = FVector(Water.X, Water.Y, Terrain->SeaLevel) - FVector(Inland.X, Inland.Y, 0.f) * 30000.f;
+	// Ankerplatz 300 m vor der 8-m-Linie; falls dort doch Flaches liegt, das naechste tiefe Wasser
+	FVector2D Anch = Water + Seaward * 30000.f;
+	if (Terrain->GetHeightAt(Anch) > Terrain->SeaLevel - 800.f) Anch = Terrain->FindWaterNear(Anch, 800.f, 100000.f);
+	Anchorage = FVector(Anch.X, Anch.Y, Terrain->SeaLevel);
 
 	const FStyle St = StyleFor(Nation);
 	const FLinearColor WoodCol(0.22f, 0.15f, 0.09f, 0.9f), StoneCol(0.48f, 0.45f, 0.38f, 0.95f), IronCol(0.03f, 0.03f, 0.03f, 0.5f);
 	FPortMesh Pm;
 	const FTransform Xf = GetActorTransform();
+	auto LandZ = [&](const FVector& Local) -> float
+	{
+		const FVector Wp = Xf.TransformPosition(Local);
+		return Terrain->GetHeightAt(FVector2D(Wp.X, Wp.Y)) - Terrain->SeaLevel;
+	};
 	auto GroundZ = [&](const FVector& Local) -> float
 	{
 		const FVector Wp = Xf.TransformPosition(Local);
@@ -145,9 +166,19 @@ void AAntilliaPort::Rebuild()
 
 	// Fort an der Hafeneinfahrt: Quadrat mit Bastionen, Kanonen zur See
 	{
-		const FVector Fc(2500.f, 9000.f * Size + 4000.f, 0.f);
-		const float Fz = GroundZ(Fc);
 		const float R = 3500.f * FMath::Sqrt(Size);
+		// Fort ganz auf festem Grund: landeinwaerts schieben, bis die ganze Grundflaeche ueber Wasser liegt
+		FVector Fc(2500.f, 9000.f * Size + 4000.f, 0.f);
+		for (int32 i = 0; i < 30; ++i)
+		{
+			float MinZ = LandZ(Fc);
+			for (int32 c = 0; c < 4; ++c) MinZ = FMath::Min(MinZ, LandZ(Fc + FQuat(FVector::UpVector, FMath::DegreesToRadians(45.f + 90.f * c)).RotateVector(FVector(R * 1.5f, 0, 0))));
+			if (MinZ > 80.f) break;
+			Fc.X += 1000.f;
+		}
+		const float Fz = GroundZ(Fc);
+		// Hof mit Boden, damit im Inneren kein Wasser zu sehen ist
+		Pm.Box(Fc + FVector(0, 0, Fz - 300.f), FVector(R, R, 330.f), 0.f, StoneCol);
 		for (int32 s = 0; s < 4; ++s)
 		{
 			const float A = s * 90.f;
@@ -190,6 +221,7 @@ void AAntilliaPort::Rebuild()
 	{
 		const FVector P(1900.f, k * 3200.f * Size, 0.f);
 		const FVector Hh(700.f, 1300.f, 350.f);
+		if (LandZ(P) < 60.f) continue; // Kai liegt hier im Wasser
 		const float Z = GroundZ(P);
 		Pm.Box(P + FVector(0, 0, Z), Hh, 0.f, St.Wall2);
 		Pm.Roof(P + FVector(0, 0, Z + Hh.Z * 2.f), Hh, 450.f, 0.f, St.Roof);
@@ -214,6 +246,7 @@ void AAntilliaPort::Rebuild()
 		const FVector P(FMath::GridSnap(Row2, 1400.f), FMath::GridSnap(Col2, 1100.f) + Rng.FRandRange(-150.f, 150.f), 0.f);
 		const float Z = GroundZ(P);
 		if (Z > 3000.f) continue; // zu steil oder auf dem Berg
+		if (LandZ(P) < 60.f) continue; // nicht ins Wasser bauen
 		const FVector Hh(Rng.FRandRange(380.f, 600.f), Rng.FRandRange(420.f, 750.f), Rng.FRandRange(260.f, 420.f));
 		const FLinearColor Wc = Rng.FRand() < 0.6f ? St.Wall : St.Wall2;
 		Pm.Box(P + FVector(0, 0, Z - 100.f), Hh + FVector(0, 0, 50.f), 0.f, Wc);
@@ -237,7 +270,9 @@ void AAntilliaPort::Tick(float DeltaSeconds)
 			const FVector To = Cam - Label->GetComponentLocation();
 			Label->SetWorldRotation(FRotator(0.f, To.Rotation().Yaw, 0.f));
 			// Nah dran ausblenden, aus der Ferne gross genug
-			Label->SetVisibility(To.Size() > 40000.f);
+			// und nicht quer ueber die Insel: auf See nur Haefen bis 30 km, aus grosser Hoehe alle
+			const float D = To.Size();
+			Label->SetVisibility(D > 40000.f && (D < 3000000.f || Cam.Z > 2000000.f));
 		}
 	}
 }

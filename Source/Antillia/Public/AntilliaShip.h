@@ -163,6 +163,11 @@ private:
 	void SetupCombat();
 
 	float HullLengthM = 27.f, HullBeamM = 7.5f, HullDraftM = 3.f;
+	TWeakObjectPtr<class AAntilliaWorldTerrain> WorldTerrain;
+	bool bTerrainSearched = false;
+	bool bGrounded = false;
+	float TravelTestMul = 1.f;
+	int32 TradeTestStep = 0;
 	float RudderInput = 0.f;
 	float TimeScaleCache = 1.f;
 	float SwellTime = 0.f;

@@ -27,6 +27,7 @@
 #include "DynamicRHI.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
+#include "AntilliaWorldTerrain.h"
 
 namespace
 {
@@ -84,6 +85,8 @@ void AAntilliaShip::BeginPlay()
 	ApplyClassStats();
 	HullPoints = MaxHull;
 	SetupCombat();
+	// Nur fuer Tests der Kartenstreams: -AntilliaTravelTest=20 laesst das Spielerschiff 20-mal so weit fahren
+	FParse::Value(FCommandLine::Get(), TEXT("AntilliaTravelTest="), TravelTestMul);
 }
 
 void AAntilliaShip::SetupCombat()
@@ -404,7 +407,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	}
 
 	// Gefechtsprotokoll fuer Tests (-AntilliaBattleLog): alle 10 Spielsekunden Zustand jedes Gefechtsschiffs
-	if (Damage && (Team != 0 || bWreckTarget))
+	if (Damage && (Team != 0 || bWreckTarget || IsPlayerControlled()))
 	{
 		static const bool bBattleLog = FParse::Param(FCommandLine::Get(), TEXT("AntilliaBattleLog"));
 		if (bBattleLog)
@@ -416,10 +419,10 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 				BattleLogTimer = 0.f;
 				const double AvgFps = LogFrames / FMath::Max(LogRealSeconds, 1e-3);
 				LogFrames = 0; LogRealSeconds = 0.0;
-				UE_LOG(LogTemp, Display, TEXT("[Gefecht] t=%.0f fps=%.0f (Spiel %.1f ms, Render %.1f ms, GPU %.1f ms) %s (Team %d) x=%.0f y=%.0f Kurs %.0f Wind %.0f %.1f kn KI=%s | %s | %s"),
+				UE_LOG(LogTemp, Display, TEXT("[Gefecht] t=%.0f fps=%.0f (Spiel %.1f ms, Render %.1f ms, GPU %.1f ms) %s (Team %d) x=%.0f y=%.0f Kurs %.0f Wind %.0f %.1f kn KI=%s%s | %s | %s"),
 					GetWorld()->GetTimeSeconds(), AvgFps,
 					FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()), *ShipName.ToString(), Team, GetActorLocation().X, GetActorLocation().Y,
-					GetActorRotation().Yaw, RelativeWindDeg(), SpeedKnots, *AIState,
+					GetActorRotation().Yaw, RelativeWindDeg(), SpeedKnots, *AIState, bGrounded ? TEXT(" AUF GRUND") : TEXT(""),
 					*Damage->GetStatusText(), Gunnery ? *Gunnery->GetStatusText() : TEXT("-"));
 			}
 		}
@@ -462,9 +465,31 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	Rot.Roll = 0.f;
 	SetActorRotation(Rot);
 
-	const FVector Move = Rot.Vector() * SpeedKnots * KnotsToCmPerSec * Dt;
+	FVector Move = Rot.Vector() * SpeedKnots * KnotsToCmPerSec * Dt * (IsPlayerControlled() ? TravelTestMul : 1.f);
 	FVector Loc = GetActorLocation();
 	Loc.Z = SeaLevel;
+
+	// Grundberuehrung nach der Seekarte: Kiel am Bug unter dem Meeresboden -> das Schiff sitzt fest und kommt nicht weiter
+	// in das Flache. Drehen und Zurueckfallen ins Tiefe bleibt moeglich. Vorher schob die Kollision den Rumpf bis auf den Strand.
+	if (!bTerrainSearched)
+	{
+		bTerrainSearched = true;
+		for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It) { WorldTerrain = *It; break; }
+	}
+	if (AAntilliaWorldTerrain* Ter = WorldTerrain.Get())
+	{
+		const FVector Bow = Loc + Move + Rot.Vector() * HullLengthM * 45.f;
+		const float Keel = SeaLevel - HullDraftM * 100.f;
+		const float BedAhead = Ter->GetHeightAt(FVector2D(Bow.X, Bow.Y));
+		const float BedHere = Ter->GetHeightAt(FVector2D(Loc.X + Rot.Vector().X * HullLengthM * 45.f, Loc.Y + Rot.Vector().Y * HullLengthM * 45.f));
+		bGrounded = BedAhead > Keel && BedAhead >= BedHere;
+		if (bGrounded)
+		{
+			Move = FVector::ZeroVector;
+			SpeedKnots *= FMath::Pow(0.05f, Dt);
+			if (SpeedKnots < 0.05f) SpeedKnots = 0.f;
+		}
+	}
 	FHitResult Hit;
 	SetActorLocation(Loc + Move, true, &Hit);
 	if (Hit.bBlockingHit)
@@ -856,6 +881,56 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
 	if (!Eco) return false;
 	Eco->CargoCapacity = CargoTons;
+
+	// Automatischer Handelstest ohne Tastatur (offscreen): -AntilliaTradeTest=<Zielhafen>
+	// 8 s: im naechsten Hafen einlaufen, 30 Zucker kaufen; 25 s: zum Zielhafen versetzen; 30 s: allen Zucker verkaufen.
+	{
+		static FString TestTarget;
+		static const bool bTradeTest = FParse::Value(FCommandLine::Get(), TEXT("AntilliaTradeTest="), TestTarget);
+		const float T = GetWorld()->GetTimeSeconds();
+		if (bTradeTest && TradeTestStep < 5)
+		{
+			auto Report = [&](const TCHAR* What)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[Handel] %s: Hafen %s, Kasse %d Taler, Zucker an Bord %d, Laderaum %d/%d, %s"), What,
+					NearPort.IsValid() ? *NearPort->PortName.ToString() : TEXT("-"), Eco->Gold, Eco->Cargo.FindRef(TEXT("sugar")), Eco->GetCargoUsed(), Eco->CargoCapacity, *Eco->LastTradeText);
+			};
+			if (TradeTestStep == 0 && T > 8.f && NearPort.IsValid())
+			{
+				bPortOpen = true; bAnchored = true; MarketSel = 0; ++TradeTestStep;
+				Report(TEXT("Eingelaufen"));
+			}
+			else if (TradeTestStep == 1 && T > 10.f)
+			{
+				for (int32 k = 0; k < 3; ++k) Eco->Buy(NearPort->PortId, TEXT("sugar"), 10);
+				++TradeTestStep;
+				Report(TEXT("Gekauft"));
+			}
+			else if (TradeTestStep == 2 && T > 25.f)
+			{
+				bPortOpen = false;
+				for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
+				{
+					if (It->PortId == FName(*TestTarget)) { SetActorLocation(It->Anchorage); NearPort = *It; PortCheckTimer = 0.f; }
+				}
+				++TradeTestStep;
+			}
+			else if (TradeTestStep == 3 && T > 30.f && NearPort.IsValid())
+			{
+				bPortOpen = true; bAnchored = true;
+				const TArray<FPortMarketEntry> M = Eco->GetMarket(NearPort->PortId);
+				for (int32 i = 0; i < M.Num(); ++i) if (M[i].Good == TEXT("sugar")) MarketSel = i;
+				Report(TEXT("Am Ziel"));
+				++TradeTestStep;
+			}
+			else if (TradeTestStep == 4 && T > 32.f)
+			{
+				Eco->Sell(NearPort->PortId, TEXT("sugar"), 1000);
+				++TradeTestStep;
+				Report(TEXT("Verkauft"));
+			}
+		}
+	}
 
 	// Naechsten Hafen suchen (zweimal pro Sekunde)
 	PortCheckTimer -= GetWorld()->GetDeltaSeconds();
