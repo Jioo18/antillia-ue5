@@ -51,10 +51,12 @@ bool UAntilliaCareer::AreHostile(const AAntilliaShip* A, const AAntilliaShip* B)
 	{
 		return A->Team > 0 && B->Team > 0 && A->Team != B->Team;
 	}
-	if (A->bAnchored && !A->IsPlayerControlled() && A->ShipRole.IsNone()) return false; // Schaustuecke
-	if (B->bAnchored && !B->IsPlayerControlled() && B->ShipRole.IsNone()) return false;
+	if (A->bAnchored && !A->IsPlayerSide() && A->ShipRole.IsNone()) return false; // Schaustuecke
+	if (B->bAnchored && !B->IsPlayerSide() && B->ShipRole.IsNone()) return false;
 
-	const bool bAP = A->IsPlayerControlled(), bBP = B->IsPlayerControlled();
+	// Eigene Flotte (Flaggschiff und Begleiter) zaehlt als Spieler
+	const bool bAP = A->IsPlayerSide(), bBP = B->IsPlayerSide();
+	if (bAP && bBP) return false;
 	if (bAP || bBP)
 	{
 		const AAntilliaShip* Ai = bAP ? B : A;

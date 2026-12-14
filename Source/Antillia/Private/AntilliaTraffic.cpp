@@ -88,7 +88,11 @@ bool AAntilliaTraffic::SpawnOne(const FVector& Around, FName ForceRole, float Mi
 		}
 		else if (NewRole == TEXT("Pirate"))
 		{
-			if (Cls == TEXT("sloop") || Cls == TEXT("schooner") || Cls == TEXT("corvette") || Cls == TEXT("brig")) Pick.Add(Key);
+			// Piraten fuhren gekaperte, schnelle Schiffe mit 12-24 Kanonen (6-12 je Seite); Schaluppen mit 4-6 Kanonen
+			// waren zu harmlos. Die grossen Piratenschiffe (Queen Anne's Revenge, Royal Fortune) nur selten.
+			const bool bSmallWar = (Cls == TEXT("sloop") || Cls == TEXT("schooner") || Cls == TEXT("corvette") || Cls == TEXT("brig") || Cls == TEXT("brigantine")) && D->Guns >= 12 && D->Guns <= 24;
+			const bool bFamous = D->Nation == TEXT("PIR") && D->Guns > 24 && FMath::FRand() < 0.25f;
+			if (bSmallWar || bFamous) Pick.Add(Key);
 		}
 		else
 		{

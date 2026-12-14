@@ -1,4 +1,4 @@
-// Segelschiff als steuerbarer Pawn.
+﻿// Segelschiff als steuerbarer Pawn.
 // Bewegung ist bewusst kinematisch (wie im Prototyp): Wind und Segelstellung bestimmen die Fahrt,
 // das Ruder die Drehung. Seegang und Kraengung werden prozedural animiert, das UE5-Wasser ist die Optik.
 // Fuer ein konkretes Schiff einen Blueprint davon ableiten und das Modell in "HullMesh" setzen.
@@ -19,6 +19,19 @@ class UDataTable;
 class UAntilliaShipGenerator;
 class UAntilliaShipDamage;
 class UAntilliaGunnery;
+
+/** Angebot der Werft: ein historischer Entwurf zum Kaufpreis */
+struct FYardOffer
+{
+	FName Design;
+	FName ShipClass;
+	FString Name;
+	FString ClassName;
+	int32 Guns = 0;
+	int32 Cargo = 0;
+	int32 Price = 0;
+	FName Wood;
+};
 
 UCLASS()
 class ANTILLIA_API AAntilliaShip : public APawn
@@ -138,6 +151,23 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Antillia|Hafen") bool IsPortScreenOpen() const { return bPortOpen; }
 	UFUNCTION(BlueprintPure, Category = "Antillia|Hafen") int32 GetMarketSelection() const { return MarketSel; }
 
+	// --- Werft und eigene Flotte ---
+	/** Gehoert zur Flotte des Spielers (Flaggschiff oder Begleiter) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Flotte") bool bPlayerFleet = false;
+	/** Platz in der eigenen Kiellinie (0 = Flaggschiff) */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Flotte") int32 FleetIndex = 0;
+	/** Vom Spieler gefahren oder Teil seiner Flotte */
+	bool IsPlayerSide() const { return IsPlayerControlled() || bPlayerFleet; }
+	bool IsYardOpen() const { return bPortOpen && bYardOpen; }
+	int32 GetYardSelection() const { return YardSel; }
+	/** Kaufbare Entwuerfe der Werft dieses Hafens (leer, wenn der Hafen keine Werft hat) */
+	TArray<FYardOffer> GetYardOffers(const class AAntilliaPort* Port) const;
+	/** Flotte des Spielers, Flaggschiff zuerst */
+	TArray<AAntilliaShip*> GetPlayerFleet() const;
+	/** Schaetzwert dieses Schiffs (Kaufpreis der Klasse, Holz, Kanonen, Zustand) */
+	int32 GetShipValue() const;
+	static constexpr int32 MaxEscorts = 3;
+
 	// --- Seekarte und Kurs ---
 	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") bool IsChartOpen() const { return bChartOpen; }
 	/** Kurs auf einen Punkt (Welt); das Schiff steuert selbst, kreuzt gegen den Wind */
@@ -157,6 +187,15 @@ private:
 	TWeakObjectPtr<class AAntilliaPort> NearPort;
 	bool bPortOpen = false;
 	int32 MarketSel = 0;
+	bool bYardOpen = false;
+	int32 YardSel = 0;
+	bool HandleYardInput(class APlayerController* PC, class AAntilliaPort* Port);
+	bool BuyShip(const FYardOffer& Offer, bool bAsFlagship, class AAntilliaPort* Port);
+	bool SellEscort(AAntilliaShip* Escort);
+	void UpdateFleetCargo();
+	void FleetTestTick(class APlayerController* PC);
+	bool bBattleCam = false;
+	bool bBattleCamActive = false;
 	float PortCheckTimer = 0.f;
 	TWeakObjectPtr<AAntilliaShip> PrizeInReach;
 	/** KI auf See ohne Gegner: Reise zum Zielhafen */
@@ -175,6 +214,7 @@ private:
 	/** Kreuzen: aktueller Bug (-1/+1), Zeit auf diesem Schlag */
 	int32 TackSide = 0;
 	float TackTimer = 0.f;
+	float TackTimerMax = 0.f;
 	bool HandleChartInput(class APlayerController* PC);
 	/** Autopilot zum Kursziel; gibt den Ruderausschlag zurueck */
 	float CourseRudder(float DeltaSeconds);
@@ -203,6 +243,8 @@ private:
 	float HullLengthM = 27.f, HullBeamM = 7.5f, HullDraftM = 3.f;
 	TWeakObjectPtr<class AAntilliaWorldTerrain> WorldTerrain;
 	bool bTerrainSearched = false;
+	float ShoalCheck = 0.f, ShoalOffset = 0.f;
+	float SteerClearOfShoals(float Desired, float WindFrom, float NoGo, float DeltaSeconds, bool& bAvoided);
 	bool bGrounded = false;
 	float TravelTestMul = 1.f;
 	int32 TradeTestStep = 0;

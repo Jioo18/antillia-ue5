@@ -276,7 +276,32 @@ void AAntilliaShip::SetTimeScale(float Scale)
 
 void AAntilliaShip::SwitchToNextShip(APlayerController* PC)
 {
-	// Alle Schiffe in fester Reihenfolge (nach Name), damit Tab immer gleich durchschaltet
+	// Auf See mit eigener Flotte: nur zwischen den eigenen Schiffen wechseln; das neue wird Flaggschiff,
+	// das alte segelt als Begleiter an dessen Platz in der Linie weiter
+	if (Team == 0 && GetPlayerFleet().Num() > 1)
+	{
+		TArray<AAntilliaShip*> Fleet = GetPlayerFleet(); // Flaggschiff (dieses) zuerst
+		AAntilliaShip* Next = Fleet[1];
+		const int32 Idx = Next->FleetIndex;
+		Next->FleetIndex = 0;
+		// Das bisherige Flaggschiff reiht sich hinten ein, die anderen ruecken auf
+		for (AAntilliaShip* S : Fleet) if (S != this && S != Next && S->FleetIndex > Idx) --S->FleetIndex;
+		FleetIndex = Fleet.Num() - 1;
+		bPlayerFleet = true;
+		bPortOpen = false;
+		bYardOpen = false;
+		bAnchored = false;
+		RudderInput = 0.f;
+		const float Scale0 = TimeScaleCache;
+		PC->Possess(Next);
+		Next->bShowDebugHud = true;
+		bShowDebugHud = false;
+		Next->TimeScaleCache = Scale0;
+		Next->bAnchored = false;
+		return;
+	}
+
+	// Testgefecht: alle Schiffe in fester Reihenfolge (nach Name), damit Tab immer gleich durchschaltet
 	TArray<AAntilliaShip*> Ships;
 	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) Ships.Add(*It);
 	if (Ships.Num() < 2) return;
@@ -358,6 +383,41 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	if (PC->WasInputKeyJustPressed(EKeys::Two))   SetTimeScale(4.f);
 	if (PC->WasInputKeyJustPressed(EKeys::Three)) SetTimeScale(16.f);
 
+	// Gefechtskamera (R): ueber die eigene Schulter auf den naechsten Gegner, so dass beide Schiffe im Bild sind
+	{
+		static const bool bCamParam = FParse::Param(FCommandLine::Get(), TEXT("AntilliaBattleCam"));
+		if (PC->WasInputKeyJustPressed(EKeys::R)) bBattleCam = !bBattleCam;
+		if (bCamParam) bBattleCam = true;
+		const AAntilliaShip* Foe = nullptr;
+		if (bBattleCam)
+		{
+			float Best = 300000.f;
+			for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+			{
+				if (*It == this || !It->Damage || It->Damage->bSinking || !UAntilliaCareer::AreHostile(this, *It)) continue;
+				const float D = (float)FVector::Dist2D(It->GetActorLocation(), GetActorLocation());
+				if (D < Best) { Best = D; Foe = *It; }
+			}
+		}
+		if (Foe)
+		{
+			const FVector To = Foe->GetActorLocation() - GetActorLocation();
+			const float Rel = FRotator::NormalizeAxis((float)To.Rotation().Yaw - (float)GetActorRotation().Yaw);
+			const FRotator Want(-9.f, Rel, 0.f);
+			CameraBoom->SetRelativeRotation(FMath::RInterpTo(CameraBoom->GetRelativeRotation(), Want, DeltaSeconds, 1.5f));
+			const float WantArm = FMath::Clamp((float)To.Size2D() * 0.3f, HullLengthM * 180.f, 30000.f);
+			CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, WantArm, DeltaSeconds, 1.5f);
+			bBattleCamActive = true;
+		}
+		else if (bBattleCamActive)
+		{
+			// Zurueck hinter das Schiff
+			bBattleCamActive = false;
+			CameraBoom->SetRelativeRotation(FRotator(-18.f, 0.f, 0.f));
+			CameraBoom->TargetArmLength = FMath::Max(3000.f, HullLengthM * 180.f);
+		}
+	}
+
 	// Kamera: rechte Maustaste halten und ziehen, Mausrad zoomt
 	if (PC->IsInputKeyDown(EKeys::RightMouseButton))
 	{
@@ -391,7 +451,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		Trail.Add(GetActorLocation());
 		if (Trail.Num() > 300) Trail.RemoveAt(0);
 	}
-	if (!IsPlayerControlled() && bAIControl && (Team != 0 || !ShipRole.IsNone()) && !bAnchored) UpdateAI(DeltaSeconds * TimeScaleCache);
+	if (!IsPlayerControlled() && bAIControl && (Team != 0 || !ShipRole.IsNone() || bPlayerFleet) && !bAnchored) UpdateAI(DeltaSeconds * TimeScaleCache);
 
 	// Schadenstest (-AntilliaWreckTest=<Entwurf>): nach 5 s bricht der Grossmast dieses Schiffs,
 	// dazu Treffer an Steuerbord unter der Wasserlinie -> es laeuft voll, kraengt und sinkt.
@@ -416,7 +476,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	}
 
 	// Gefechtsprotokoll fuer Tests (-AntilliaBattleLog): alle 10 Spielsekunden Zustand jedes Gefechtsschiffs
-	if (Damage && (Team != 0 || bWreckTarget || IsPlayerControlled() || !ShipRole.IsNone()))
+	if (Damage && (Team != 0 || bWreckTarget || IsPlayerSide() || !ShipRole.IsNone()))
 	{
 		static const bool bBattleLog = FParse::Param(FCommandLine::Get(), TEXT("AntilliaBattleLog"));
 		if (bBattleLog)
@@ -657,7 +717,9 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	if (bEnemy) EnemyCenter /= Enemies.Num();
 
 	// Keine Gegner auf See: Reise fortsetzen
-	if (!bEnemy && Team == 0)
+	// Begleiter der eigenen Flotte folgen dem Flaggschiff in Kiellinie, auch ohne Gegner
+	const bool bEscort = bPlayerFleet && !IsPlayerControlled();
+	if (!bEnemy && Team == 0 && !bEscort)
 	{
 		UpdateVoyage(DeltaSeconds);
 		return;
@@ -722,9 +784,18 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		WantSails = ESailSetting::Full;
 		AIState = FString::Printf(TEXT("flieht vor %s"), *Near->ShipName.ToString());
 	}
-	else if (Team > 0 && IsLineShip())
+	else if ((Team > 0 && IsLineShip()) || bEscort)
 	{
-		for (AAntilliaShip* O : OwnLine)
+		if (bEscort)
+		{
+			// Vordermann: der Begleiter mit dem naechstkleineren Platz, sonst das Flaggschiff
+			for (AAntilliaShip* O : GetPlayerFleet())
+			{
+				if (O == this) break;
+				Ahead = O;
+			}
+		}
+		else for (AAntilliaShip* O : OwnLine)
 		{
 			if (O != this && O->LineIndex < LineIndex && (!Ahead || O->LineIndex > Ahead->LineIndex)) Ahead = O;
 		}
@@ -815,7 +886,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 			}
 			else if (Along > 4000.f) WantSails = ESailSetting::Full;
 			else if (bSameWay && Along < -4000.f) WantSails = ESailSetting::Furled;
-			AIState = FString::Printf(TEXT("Linie Platz %d, %.0f m hinter %s"), LineIndex + 1, (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) / 100.f, *Ahead->ShipName.ToString());
+			AIState = FString::Printf(TEXT("Linie Platz %d, %.0f m hinter %s"), (bEscort ? FleetIndex : LineIndex) + 1, (float)FVector::Dist2D(Me, Ahead->GetActorLocation()) / 100.f, *Ahead->ShipName.ToString());
 		}
 	}
 	else
@@ -844,6 +915,14 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 		}
 	}
 
+	// Untiefen meiden (auf See): liegt auf dem Wunschkurs zu flaches Wasser, den naechsten freien und segelbaren Kurs
+	// waehlen. Vorher liefen Piraten im Gefecht vor Port Royal auf Grund.
+	if (Team == 0)
+	{
+		bool bAvoided = false;
+		DesiredYaw = SteerClearOfShoals(DesiredYaw, WindFrom, NoGo + 6.f, DeltaSeconds, bAvoided);
+		if (bAvoided) AIState += TEXT(" (Untiefe voraus)");
+	}
 	// Nicht in den Wind steuern
 	{
 		const float Rel = FMath::FindDeltaAngleDegrees(DesiredYaw, WindFrom);
@@ -909,7 +988,8 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 {
 	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
 	if (!Eco) return false;
-	Eco->CargoCapacity = CargoTons;
+	UpdateFleetCargo();
+	FleetTestTick(PC);
 
 	// Automatischer Handelstest ohne Tastatur (offscreen): -AntilliaTradeTest=<Zielhafen>
 	// 8 s: im naechsten Hafen einlaufen, 30 Zucker kaufen; 25 s: zum Zielhafen versetzen; 30 s: allen Zucker verkaufen.
@@ -1104,7 +1184,15 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 		}
 		return false;
 	}
-	if (!Port) { bPortOpen = false; return false; }
+	if (!Port) { bPortOpen = false; bYardOpen = false; return false; }
+
+	// Y: Werft (nur in Haefen mit Werft)
+	if (bYardOpen) return HandleYardInput(PC, Port);
+	if (PC->WasInputKeyJustPressed(EKeys::Y))
+	{
+		if (GetYardOffers(Port).Num() > 0 || GetPlayerFleet().Num() > 1) { bYardOpen = true; YardSel = 0; Eco->LastTradeText.Reset(); return true; }
+		Eco->LastTradeText = FString::Printf(TEXT("%s hat keine Werft."), *Port->PortName.ToString());
+	}
 
 	// Laufbahn im Hafen: K Kaperbrief dieser Nation (1000 Taler), P unter schwarzer Flagge (nur Piratennest),
 	// L wieder freier Haendler (Amnestie, 2000 Taler, nicht bei Piraten)
@@ -1251,10 +1339,18 @@ float AAntilliaShip::CourseRudder(float DeltaSeconds)
 		// Ziel liegt im Wind: kreuzen, Schlaege von einigen Minuten abwechselnd auf beiden Bugen
 		TackTimer -= DeltaSeconds;
 		if (TackSide == 0) TackSide = Rel >= 0.f ? 1 : -1;
+		// Laeuft der Schlag auf flaches Wasser zu: frueher wenden (nicht oefter als alle 20 s).
+		// Vorher kreuzte die Pallas in der Bucht vor Port Royal nicht heraus, sondern lag im Wind fest.
+		if (TackTimer < TackTimerMax - 20.f && WorldTerrain.IsValid())
+		{
+			const FVector D3 = FRotator(0.f, WindFrom - TackSide * NoGo, 0.f).Vector();
+			const FVector2D D(D3.X, D3.Y);
+			if (!WorldTerrain->IsSeaLineClear(Me + D * HullLengthM * 60.f, Me + D * 40000.f, HullDraftM * 100.f + 200.f)) TackTimer = 0.f;
+		}
 		if (TackTimer <= 0.f)
 		{
 			TackSide = -TackSide;
-			TackTimer = FMath::Clamp((float)To.Size() / 200000.f * 60.f, 60.f, 300.f);
+			TackTimer = TackTimerMax = FMath::Clamp((float)To.Size() / 200000.f * 60.f, 60.f, 300.f);
 		}
 		Desired = WindFrom - TackSide * NoGo;
 	}
@@ -1262,20 +1358,53 @@ float AAntilliaShip::CourseRudder(float DeltaSeconds)
 	{
 		TackSide = 0;
 	}
-	// Untiefen voraus? Dann abdrehen zur Seeseite
-	for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It)
-	{
-		const FVector Ahead = GetActorLocation() + GetActorForwardVector() * FMath::Max(40000.f, SpeedKnots * 51.44f * 60.f);
-		if (It->GetHeightAt(FVector2D(Ahead.X, Ahead.Y)) > It->SeaLevel - 500.f)
-		{
-			const FVector L = GetActorLocation() + GetActorForwardVector().RotateAngleAxis(-35.f, FVector::UpVector) * 40000.f;
-			const FVector R = GetActorLocation() + GetActorForwardVector().RotateAngleAxis(35.f, FVector::UpVector) * 40000.f;
-			const bool bLeftFree = It->GetHeightAt(FVector2D(L.X, L.Y)) < It->SeaLevel - 500.f;
-			Desired = MyYaw + (bLeftFree ? -45.f : 45.f);
-		}
-		break;
-	}
+	// Untiefen voraus? Naechsten freien, segelbaren Kurs nehmen. Vorher drehte das Schiff bei Flachwasser voraus
+	// jedes Bild 45 Grad weg; vor Port Royal schaukelte sich die Pallas so in den Wind und lag mit 0,1 kn fest.
+	bool bAvoided = false;
+	Desired = SteerClearOfShoals(Desired, WindFrom, NoGo, DeltaSeconds, bAvoided);
 	return FMath::Clamp(FMath::FindDeltaAngleDegrees(MyYaw, Desired) / 25.f, -1.f, 1.f);
+}
+
+float AAntilliaShip::SteerClearOfShoals(float Desired, float WindFrom, float NoGo, float DeltaSeconds, bool& bAvoided)
+{
+	bAvoided = false;
+	if (!WorldTerrain.IsValid()) return Desired;
+	ShoalCheck -= DeltaSeconds;
+	if (ShoalCheck <= 0.f)
+	{
+		ShoalCheck = 0.5f;
+		const float MinDepth = HullDraftM * 100.f + 200.f; // Tiefgang plus 2 m
+		const FVector2D From(GetActorLocation().X, GetActorLocation().Y);
+		// Vorausschau: gut eine Minute Fahrt, mindestens 300 m (enge Hafeneinfahrten), hoechstens 1,2 km
+		const float Look = FMath::Clamp(SpeedKnots * 51.44f * 80.f, 30000.f, 120000.f);
+		auto Clear = [&](float Yaw)
+		{
+			const FVector D3 = FRotator(0.f, Yaw, 0.f).Vector();
+			const FVector2D D(D3.X, D3.Y);
+			// ab dem Bug pruefen: liegt das Schiff selbst schon in flachem Wasser, zaehlt nur, wohin es faehrt
+			return WorldTerrain->IsSeaLineClear(From + D * HullLengthM * 60.f, From + D * Look, MinDepth);
+		};
+		auto Sailable = [&](float Yaw) { return FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, WindFrom)) >= NoGo; };
+		ShoalOffset = 0.f;
+		if (!Clear(Desired))
+		{
+			const float First = FMath::FindDeltaAngleDegrees((float)GetActorRotation().Yaw, Desired) >= 0.f ? 1.f : -1.f;
+			bool bFound = false;
+			for (int32 Pass = 0; Pass < 2 && !bFound; ++Pass)
+			{
+				for (float Off = 15.f; Off <= 165.f && !bFound; Off += 15.f)
+				{
+					for (float S : { First, -First })
+					{
+						const float Y = Desired + S * Off;
+						if ((Pass == 1 || Sailable(Y)) && Clear(Y)) { ShoalOffset = S * Off; bFound = true; break; }
+					}
+				}
+			}
+		}
+	}
+	bAvoided = ShoalOffset != 0.f;
+	return Desired + ShoalOffset;
 }
 
 void AAntilliaShip::TakePrize(AAntilliaShip* Prize)
@@ -1361,6 +1490,16 @@ void AAntilliaShip::SetFlagNation(FName NewNation)
 	UTexture2D* Tex = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *FlagName, *FlagName));
 	if (Tex && Generator) Generator->SetFlagTexture(Tex);
 	Nation = NewNation;
+	// Die ganze eigene Flotte fuehrt dieselbe Flagge
+	if (IsPlayerControlled())
+	{
+		for (AAntilliaShip* S : GetPlayerFleet())
+		{
+			if (S == this) continue;
+			if (Tex && S->Generator) S->Generator->SetFlagTexture(Tex);
+			S->Nation = NewNation;
+		}
+	}
 }
 
 void AAntilliaShip::UpdateVoyage(float DeltaSeconds)

@@ -13,6 +13,7 @@
 #include "AntilliaTimeOfDay.h"
 #include "EngineUtils.h"
 #include "AntilliaTypes.h"
+#include "Engine/DataTable.h"
 
 namespace
 {
@@ -69,7 +70,7 @@ void AAntilliaHUD::DrawHUD()
 
 	if (Ship->IsPortScreenOpen())
 	{
-		DrawMarket(Ship, Port);
+		if (Ship->IsYardOpen()) DrawYard(Ship, Port); else DrawMarket(Ship, Port);
 		return;
 	}
 	const FString Hint = Ship->SpeedKnots < 2.f
@@ -164,7 +165,7 @@ void AAntilliaHUD::DrawMarket(AAntilliaShip* Ship, AAntilliaPort* Port)
 	Y += 18.f * Sc;
 	if (!Eco->LastTradeText.IsEmpty()) DrawText(Eco->LastTradeText, InkD, X0 + 36.f * Sc, Y, Font, 1.3f * Sc);
 	Y += 50.f * Sc;
-	DrawText(TEXT("W/S waehlen    B kaufen    N verkaufen    Umschalt: 10 Stueck    F ablegen"), InkSoft, X0 + 36.f * Sc, Y, Font, 1.15f * Sc);
+	DrawText(TEXT("W/S waehlen    B kaufen    N verkaufen    Umschalt: 10 Stueck    Y Werft    F ablegen"), InkSoft, X0 + 36.f * Sc, Y, Font, 1.15f * Sc);
 	if (UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr)
 	{
 		FString Opt;
@@ -326,4 +327,111 @@ void AAntilliaHUD::DrawChart(AAntilliaShip* Ship)
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Date = It->GetDateText().ToString(); break; }
 	DrawText(FString::Printf(TEXT("Seekarte der Karibik   %s"), *Date), Parchment, X0, Margin - 4.f * Sc, GEngine->GetLargeFont(), 1.5f * Sc);
 	DrawText(FString::Printf(TEXT("Linksklick: Kurs setzen   Rechtsklick: Kurs aufheben   M: Karte schliessen   %s"), *WindTxt), Parchment, X0, Y0 + Hc + 14.f * Sc, Font, 1.1f * Sc);
+}
+
+void AAntilliaHUD::DrawYard(AAntilliaShip* Ship, AAntilliaPort* Port)
+{
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	if (!Eco) return;
+	const TArray<FYardOffer> Offers = Ship->GetYardOffers(Port);
+	TArray<AAntilliaShip*> Fleet = Ship->GetPlayerFleet();
+	TArray<AAntilliaShip*> Escorts = Fleet;
+	Escorts.Remove(Ship);
+
+	// Gleiches Pergament wie der Markt
+	const FLinearColor Paper(0.60f, 0.47f, 0.25f, 0.97f);
+	const FLinearColor PaperEdge(0.36f, 0.25f, 0.11f, 1.f);
+	const FLinearColor InkD(0.012f, 0.007f, 0.003f, 1.f);
+	const FLinearColor InkSoft(0.06f, 0.035f, 0.015f, 1.f);
+	const FLinearColor Dear(0.18f, 0.02f, 0.01f, 1.f);
+	const FLinearColor Sel(0.25f, 0.13f, 0.04f, 0.45f);
+
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetLargeFont();
+	const float TS = 1.3f * Sc;
+	const float RowH = 46.f * Sc;
+	const float W = 1200.f * Sc;
+	const float HeadH = 170.f * Sc, FootH = 170.f * Sc;
+	const float SubH = Escorts.Num() > 0 ? 70.f * Sc : 0.f;
+	const float H = HeadH + (Offers.Num() + Escorts.Num()) * RowH + SubH + FootH;
+	const float X0 = (Canvas->ClipX - W) * 0.5f, Y0 = FMath::Max(10.f, (Canvas->ClipY - H) * 0.5f);
+
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	DrawRect(PaperEdge, X0 - 10.f * Sc, Y0 - 10.f * Sc, W + 20.f * Sc, H + 20.f * Sc);
+	DrawRect(Paper, X0, Y0, W, H);
+
+	auto Right = [&](const FString& S, const FLinearColor& C, float Xr, float Y, float Scale)
+	{
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(S, Tw, Th, Font, Scale);
+		DrawText(S, C, Xr - Tw, Y, Font, Scale);
+	};
+
+	float Y = Y0 + 22.f * Sc;
+	DrawText(FString::Printf(TEXT("Werft von %s"), *Port->PortName.ToString()), InkD, X0 + 36.f * Sc, Y, Font, 2.3f * Sc);
+	Right(UAntilliaCareer::NationName(Port->Nation), InkSoft, X0 + W - 36.f * Sc, Y + 14.f * Sc, 1.2f * Sc);
+	Y += 74.f * Sc;
+	DrawText(FString::Printf(TEXT("Kasse: %d Taler        Flotte: %d Schiffe, Laderaum %d t        Begleiter %d / %d"),
+		Eco->Gold, Fleet.Num(), Eco->CargoCapacity, Escorts.Num(), AAntilliaShip::MaxEscorts), InkD, X0 + 36.f * Sc, Y, Font, 1.3f * Sc);
+	Y += 48.f * Sc;
+
+	const float CName = 36.f, CR[] = { 760.f, 880.f, 1010.f, 1164.f };
+	static const TCHAR* Head[] = { TEXT("Kanonen"), TEXT("Laderaum"), TEXT("Holz"), TEXT("Preis") };
+	DrawText(TEXT("Schiff"), InkSoft, X0 + CName * Sc, Y, Font, 1.1f * Sc);
+	for (int32 c = 0; c < 4; ++c) Right(Head[c], InkSoft, X0 + CR[c] * Sc, Y, 1.1f * Sc);
+	Y += 30.f * Sc;
+	DrawRect(InkD, X0 + 24.f * Sc, Y, W - 48.f * Sc, 2.f * Sc);
+	Y += 8.f * Sc;
+
+	auto Row = [&](int32 Index, const FString& Name, const FString& Cls, int32 Guns, int32 Cargo, const FString& Wood, const FString& Price, bool bAfford)
+	{
+		if (Index == Ship->GetYardSelection())
+		{
+			DrawRect(Sel, X0 + 20.f * Sc, Y - 2.f * Sc, W - 40.f * Sc, RowH - 4.f * Sc);
+			DrawText(TEXT(">"), InkD, X0 + 14.f * Sc, Y + 4.f * Sc, Font, TS);
+		}
+		const float Ty = Y + 6.f * Sc;
+		DrawText(Name, InkD, X0 + CName * Sc, Ty, Font, TS);
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(Name, Tw, Th, Font, TS);
+		DrawText(Cls, InkSoft, X0 + CName * Sc + Tw + 14.f * Sc, Ty + 3.f * Sc, Font, 1.0f * Sc);
+		Right(FString::FromInt(Guns), InkD, X0 + CR[0] * Sc, Ty, TS);
+		Right(FString::Printf(TEXT("%d t"), Cargo), InkD, X0 + CR[1] * Sc, Ty, TS);
+		Right(Wood, InkD, X0 + CR[2] * Sc, Ty, TS);
+		Right(Price, bAfford ? InkD : Dear, X0 + CR[3] * Sc, Ty, TS);
+		Y += RowH;
+	};
+
+	auto WoodName = [&](FName Wood)
+	{
+		const FWoodRow* Wr = Ship->WoodTable ? Ship->WoodTable->FindRow<FWoodRow>(Wood, TEXT("Werft")) : nullptr;
+		return Wr ? Wr->DisplayName.ToString() : Wood.ToString();
+	};
+
+	for (int32 i = 0; i < Offers.Num(); ++i)
+	{
+		const FYardOffer& O = Offers[i];
+		Row(i, O.Name, O.ClassName, O.Guns, O.Cargo, WoodName(O.Wood), FString::Printf(TEXT("%d"), O.Price), O.Price <= Eco->Gold);
+	}
+	if (Escorts.Num() > 0)
+	{
+		Y += 18.f * Sc;
+		DrawText(TEXT("Eigene Begleiter (Verkauf zu 60 % des Wertes)"), InkSoft, X0 + CName * Sc, Y, Font, 1.1f * Sc);
+		Y += 30.f * Sc;
+		DrawRect(InkD, X0 + 24.f * Sc, Y, W - 48.f * Sc, 1.f * Sc);
+		Y += 22.f * Sc;
+		for (int32 j = 0; j < Escorts.Num(); ++j)
+		{
+			const AAntilliaShip* E = Escorts[j];
+			const FShipClassRow* C = E->ShipTable ? E->ShipTable->FindRow<FShipClassRow>(E->ShipClass, TEXT("Werft")) : nullptr;
+			Row(Offers.Num() + j, E->ShipName.ToString(), C ? C->DisplayName.ToString() : E->ShipClass.ToString(), E->GunCount, E->CargoTons,
+				WoodName(E->PlankWood), FString::Printf(TEXT("+%d"), FMath::RoundToInt(E->GetShipValue() * 0.6f)), true);
+		}
+	}
+	DrawRect(InkD, X0 + 24.f * Sc, Y + 4.f * Sc, W - 48.f * Sc, 1.f * Sc);
+	Y += 18.f * Sc;
+	if (!Eco->LastTradeText.IsEmpty()) DrawText(Eco->LastTradeText, InkD, X0 + 36.f * Sc, Y, Font, 1.3f * Sc);
+	Y += 50.f * Sc;
+	DrawText(TEXT("W/S waehlen    Enter kaufen als Begleiter    Umschalt+Enter kaufen als Flaggschiff    Enter bei Begleiter: verkaufen    Y zurueck"), InkSoft, X0 + 36.f * Sc, Y, Font, 1.1f * Sc);
+	DrawText(TEXT("Begleiter folgen in Kiellinie und feuern auf deine Feinde. Tab wechselt das Schiff."), InkSoft, X0 + 36.f * Sc, Y + 32.f * Sc, Font, 1.1f * Sc);
 }

@@ -137,7 +137,7 @@ void UAntilliaBallistics::Tick(float DeltaTime)
 			// Spieler beschiesst ein Schiff: dessen Nation merkt sich das (ausser bei erlaubten Zielen)
 			if (const AAntilliaShip* Shooter = Cast<AAntilliaShip>(Ball.Shooter.Get()))
 			{
-				if (Shooter->IsPlayerControlled() && !UAntilliaCareer::AreHostile(Shooter, HitShip))
+				if (Shooter->IsPlayerSide() && !UAntilliaCareer::AreHostile(Shooter, HitShip))
 				{
 					if (UAntilliaCareer* Career = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr) Career->OnPlayerAttacked(HitShip->Nation);
 				}

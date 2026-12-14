@@ -18,5 +18,6 @@ public:
 
 private:
 	void DrawMarket(class AAntilliaShip* Ship, class AAntilliaPort* Port);
+	void DrawYard(class AAntilliaShip* Ship, class AAntilliaPort* Port);
 	void DrawChart(class AAntilliaShip* Ship);
 };
