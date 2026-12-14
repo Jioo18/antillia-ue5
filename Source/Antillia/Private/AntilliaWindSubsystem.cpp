@@ -3,27 +3,29 @@
 void UAntilliaWindSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	ChangeTimer = FMath::FRandRange(60.f, 180.f);
+	ChangeTimer = FMath::FRandRange(1800.f, 5400.f);
 }
 
 void UAntilliaWindSubsystem::Tick(float DeltaTime)
 {
 	const float Dt = DeltaTime * TimeScale;
 
-	// Alle paar Minuten neues Ziel: Passatwind aus Ost bis Nordost, gelegentlich drehend.
+	// Wetter laeuft in Spielzeit: der Passat (Ost bis Nordost) wechselt nur alle 0,5 bis 3 Spielstunden
+	// sein Ziel und dreht dann gemaechlich (etwa 6 Grad pro Spielminute). Boeen laufen in Echtzeit,
+	// damit der Zeitraffer das Wetter nicht hektisch macht.
 	ChangeTimer -= Dt;
 	if (ChangeTimer <= 0.f)
 	{
-		ChangeTimer = FMath::FRandRange(90.f, 300.f);
-		TargetFromDeg = FMath::FRandRange(30.f, 120.f) + (FMath::FRand() < 0.1f ? FMath::FRandRange(-120.f, 120.f) : 0.f);
-		TargetKnots = FMath::FRandRange(8.f, 22.f);
+		ChangeTimer = FMath::FRandRange(1800.f, 10800.f);
+		TargetFromDeg = FMath::FRandRange(45.f, 100.f) + (FMath::FRand() < 0.08f ? FMath::FRandRange(-90.f, 90.f) : 0.f);
+		TargetKnots = FMath::FRandRange(9.f, 20.f);
 	}
 
 	const float DeltaAngle = FMath::FindDeltaAngleDegrees(WindFromDeg, TargetFromDeg);
-	WindFromDeg = FMath::UnwindDegrees(WindFromDeg + FMath::Clamp(DeltaAngle, -2.f * Dt, 2.f * Dt));
-	BaseKnots = FMath::FInterpTo(BaseKnots, TargetKnots, Dt, 0.02f);
+	WindFromDeg = FMath::UnwindDegrees(WindFromDeg + FMath::Clamp(DeltaAngle, -0.1f * Dt, 0.1f * Dt));
+	BaseKnots = FMath::FInterpTo(BaseKnots, TargetKnots, Dt, 0.002f);
 
-	GustPhase += Dt;
+	GustPhase += DeltaTime;
 	Gust = BaseKnots * 0.12f * (FMath::Sin(GustPhase * 0.31f) * 0.6f + FMath::Sin(GustPhase * 0.83f + 1.3f) * 0.4f);
 }
 
