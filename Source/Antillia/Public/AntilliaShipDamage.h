@@ -91,6 +91,7 @@ private:
 		FVector Local;      // Lage im Schiff (cm)
 		float AreaM2 = 0.f; // Querschnitt
 		float Plug = 0.f;   // 0 offen .. 1 gestopft
+		bool bBeingPlugged = false; // nur waehrend der Zuteilung der Zimmermannstrupps
 	};
 	TArray<FHole> Holes;
 	/** Wasser je Seite und Ende, fuer Schlagseite und Trimm (Tonnen) */

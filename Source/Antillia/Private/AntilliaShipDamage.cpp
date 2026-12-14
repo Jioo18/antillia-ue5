@@ -32,7 +32,7 @@ void UAntilliaShipDamage::Setup(float InMaxHull, float InArmor, int32 InCrew, in
 	// Verdraengung ~ L * B * T * Voelligkeit 0.5 (Tonnen). Reserveauftrieb: was bis zum Wegsacken an Wasser aufgenommen werden kann.
 	const float Displacement = LengthM * BeamM * DraftM * 0.5f;
 	ReserveTons = FMath::Max(Displacement * 0.28f, 15.f);
-	PumpTonsPerMin = FMath::Clamp(Displacement / 800.f, 0.5f, 4.f);
+	PumpTonsPerMin = FMath::Clamp(Displacement / 600.f, 0.5f, 6.f); // Kettenpumpen: ~1 t in 45 s je Pumpe, ein Dreidecker hatte vier
 
 	HullSections.Init(MaxHull / 6.f, 6);
 	const int32 NumMasts = (Generator && Generator->GetMastCount() > 0) ? Generator->GetMastCount() : 3;
@@ -301,21 +301,26 @@ void UAntilliaShipDamage::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 	LeakRate = Inflow;
 
-	// Zimmerleute stopfen das tiefste offene Loch (Pfropfen, Bleiplatten, Persenning)
+	// Zimmerleute stopfen die tiefsten offenen Loecher (Pfropfen, Bleiplatten, Persenning), mehrere Trupps gleichzeitig
+	// ueber den Zimmermannsgang. Vorher arbeiteten alle an einem Loch (75 s je Loch): nach einem Schusswechsel mit
+	// 26 Lecks stieg der Zufluss durch die zunehmende Schlagseite immer weiter, und die Victory kenterte in 2 1/2 Minuten.
 	{
-		FHole* Worst = nullptr;
-		float WorstDepth = -1.f;
-		for (FHole& H : Holes)
+		const int32 Gangs = FMath::Max(1, FMath::RoundToInt(FMath::Clamp(MaxCrew / 150.f, 1.f, 6.f) * CrewFrac));
+		for (int32 G = 0; G < Gangs; ++G)
 		{
-			if (H.Plug >= 1.f) continue;
-			const float D = SinkCm - H.Local.Z;
-			if (D > WorstDepth) { WorstDepth = D; Worst = &H; }
+			FHole* Worst = nullptr;
+			float WorstDepth = -40.f;
+			for (FHole& H : Holes)
+			{
+				if (H.Plug >= 1.f || H.bBeingPlugged) continue;
+				const float D = SinkCm + H.Local.Y * SinL + H.Local.X * SinT - H.Local.Z;
+				if (D > WorstDepth) { WorstDepth = D; Worst = &H; }
+			}
+			if (!Worst) break;
+			Worst->bBeingPlugged = true;
+			Worst->Plug = FMath::Min(1.f, Worst->Plug + Dt / 40.f);
 		}
-		if (Worst && WorstDepth > -40.f)
-		{
-			const float Gangs = FMath::Clamp(MaxCrew / 250.f, 1.f, 3.f) * CrewFrac;
-			Worst->Plug = FMath::Min(1.f, Worst->Plug + Dt / 75.f * Gangs);
-		}
+		for (FHole& H : Holes) H.bBeingPlugged = false;
 	}
 
 	// Pumpen: abhaengig von der Mannschaft
