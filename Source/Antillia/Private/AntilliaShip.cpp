@@ -416,7 +416,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	}
 
 	// Gefechtsprotokoll fuer Tests (-AntilliaBattleLog): alle 10 Spielsekunden Zustand jedes Gefechtsschiffs
-	if (Damage && (Team != 0 || bWreckTarget || IsPlayerControlled()))
+	if (Damage && (Team != 0 || bWreckTarget || IsPlayerControlled() || !ShipRole.IsNone()))
 	{
 		static const bool bBattleLog = FParse::Param(FCommandLine::Get(), TEXT("AntilliaBattleLog"));
 		if (bBattleLog)
@@ -961,6 +961,95 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 		}
 	}
 
+	// Testablauf Laufbahn ohne Tastatur: -AntilliaSeaTest
+	// 95 s Pirat streicht, Spieler laeuft heran, 97 s Prise; 100 s Port Royal Kaperbrief; 110 s Tortuga schwarze Flagge;
+	// 124 s Port Royal verweigert, Begnadigung; 128 s Angriff auf ein niederlaendisches Schiff -> gesucht
+	{
+		static const bool bSeaTest = FParse::Param(FCommandLine::Get(), TEXT("AntilliaSeaTest"));
+		UAntilliaCareer* Car = GetGameInstance()->GetSubsystem<UAntilliaCareer>();
+		const float T = GetWorld()->GetTimeSeconds();
+		auto FindPort = [&](const TCHAR* Id) -> AAntilliaPort*
+		{
+			for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It) if (It->PortId == FName(Id)) return *It;
+			return nullptr;
+		};
+		auto Status = [&](const TCHAR* What)
+		{
+			FString W;
+			for (const FName& N : Car->Wanted) W += N.ToString() + TEXT(" ");
+			UE_LOG(LogTemp, Display, TEXT("[Laufbahn] %s: %s, Flagge %s, Kasse %d, Prisen %d, gesucht von [%s], %s"), What, *Car->GetCareerText().ToString(), *Nation.ToString(), Eco->Gold, Car->Prizes, *W, *Eco->LastTradeText);
+		};
+		if (bSeaTest && Car && SeaTestStep < 7)
+		{
+			if (SeaTestStep == 0 && T > 95.f)
+			{
+				for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+				{
+					if (*It != this && It->Nation == TEXT("PIR") && It->Damage && !It->Damage->bSinking)
+					{
+						It->Damage->bStruck = true;
+						const FVector Off = (GetActorLocation() - It->GetActorLocation()).GetSafeNormal2D() * 40000.f;
+						SetActorLocation(It->GetActorLocation() + Off);
+						PrizeTest = *It;
+						UE_LOG(LogTemp, Display, TEXT("[Laufbahn] %s streicht die Flagge, Spieler 400 m daneben"), *It->ShipName.ToString());
+						break;
+					}
+				}
+				if (!PrizeTest.IsValid()) UE_LOG(LogTemp, Display, TEXT("[Laufbahn] kein Pirat in der Naehe"));
+				++SeaTestStep;
+			}
+			else if (SeaTestStep == 1 && T > 97.f)
+			{
+				if (PrizeTest.IsValid()) { UE_LOG(LogTemp, Display, TEXT("[Laufbahn] Prise in Reichweite: %s"), GetPrizeInReach() ? TEXT("ja") : TEXT("nein")); TakePrize(PrizeTest.Get()); }
+				Status(TEXT("Nach der Prise"));
+				++SeaTestStep;
+			}
+			else if (SeaTestStep == 2 && T > 100.f)
+			{
+				if (AAntilliaPort* Pr = FindPort(TEXT("portroyal")))
+				{
+					SetActorLocation(Pr->Anchorage); NearPort = Pr; SpeedKnots = 0.f;
+					bPortOpen = true; bAnchored = true;
+					CareerAction(TEXT("Marque"), Pr);
+					Status(TEXT("Port Royal, Kaperbrief"));
+				}
+				++SeaTestStep;
+			}
+			else if (SeaTestStep == 3 && T > 110.f)
+			{
+				if (AAntilliaPort* To = FindPort(TEXT("tortuga")))
+				{
+					SetActorLocation(To->Anchorage); NearPort = To;
+					bPortOpen = true; bAnchored = true;
+					CareerAction(TEXT("Pirate"), To);
+					Status(TEXT("Tortuga, schwarze Flagge"));
+				}
+				++SeaTestStep;
+			}
+			else if (SeaTestStep == 4 && T > 124.f)
+			{
+				if (AAntilliaPort* Pr = FindPort(TEXT("portroyal")))
+				{
+					bPortOpen = false;
+					SetActorLocation(Pr->Anchorage); NearPort = Pr;
+					UE_LOG(LogTemp, Display, TEXT("[Laufbahn] Port Royal laesst ein: %s"), Car->IsPortOpen(Pr->Nation, false, false) ? TEXT("ja") : TEXT("nein (verweigert)"));
+					if (Eco->Gold < 2000) { UE_LOG(LogTemp, Display, TEXT("[Laufbahn] Testgeld: %d Taler dazu"), 2000 - Eco->Gold); Eco->Gold = 2000; }
+					CareerAction(TEXT("Pardon"), Pr);
+					Status(TEXT("Begnadigung"));
+					UE_LOG(LogTemp, Display, TEXT("[Laufbahn] Port Royal laesst ein: %s"), Car->IsPortOpen(Pr->Nation, false, false) ? TEXT("ja") : TEXT("nein"));
+					bAnchored = false; Sails = ESailSetting::Battle;
+				}
+				++SeaTestStep;
+			}
+			else if (SeaTestStep == 5 && T > 128.f)
+			{
+				Car->OnPlayerAttacked(TEXT("NED"));
+				Status(TEXT("Nach Angriff auf ein niederlaendisches Schiff"));
+				++SeaTestStep;
+			}
+		}
+	}
+
 	// Naechsten Hafen suchen (zweimal pro Sekunde)
 	PortCheckTimer -= GetWorld()->GetDeltaSeconds();
 	if (PortCheckTimer <= 0.f)
@@ -992,22 +1081,12 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 			if (FVector::Dist2D(It->GetActorLocation(), GetActorLocation()) < 60000.f) { Prize = *It; break; }
 		}
 		PrizeInReach = Prize;
-		if (Prize && PC->WasInputKeyJustPressed(EKeys::T))
+		if (Prize && PC->WasInputKeyJustPressed(EKeys::T)) TakePrize(Prize);
+
+		// Gesperrter Hafen: mit L vor der Festung um Begnadigung bitten (sonst kaeme ein Pirat nie mehr hinein)
+		if (Port && !bPortOpenToUs && PC->WasInputKeyJustPressed(EKeys::L) && CareerAction(TEXT("Pardon"), Port))
 		{
-			// Beute nach Groesse: Kasse und ein Teil der Ladung; das Schiff segelt mit Prisenbesatzung davon
-			const int32 Loot = FMath::RoundToInt(Prize->GunCount * FMath::FRandRange(25.f, 60.f) + (Prize->ShipRole == TEXT("Trader") ? FMath::FRandRange(400.f, 1500.f) : 0.f));
-			Eco->Gold += Loot;
-			FString CargoTxt;
-			static const TCHAR* LootGoods[] = { TEXT("sugar"), TEXT("rum"), TEXT("tobacco"), TEXT("coffee"), TEXT("cocoa"), TEXT("cotton"), TEXT("cloth"), TEXT("silver") };
-			const FName G = LootGoods[FMath::RandRange(0, UE_ARRAY_COUNT(LootGoods) - 1)];
-			const int32 Space = FMath::Max(0, Eco->CargoCapacity - Eco->GetCargoUsed());
-			const int32 Taken = FMath::Min(Space, FMath::RandRange(5, G == TEXT("silver") ? 8 : 40));
-			if (Taken > 0) { Eco->Cargo.FindOrAdd(G) += Taken; CargoTxt = FString::Printf(TEXT(" und %d %s"), Taken, *G.ToString()); }
-			Eco->LastTradeText = FString::Printf(TEXT("Prise %s genommen: %d Taler%s"), *Prize->ShipName.ToString(), Loot, *CargoTxt);
-			if (Career) Career->Prizes++;
-			Prize->SetLifeSpan(2.f);
-			PrizeInReach = nullptr;
-			if (GEngine) GEngine->AddOnScreenDebugMessage(20, 8.f, FColor(240, 210, 120), Eco->LastTradeText);
+			if (GEngine) GEngine->AddOnScreenDebugMessage(21, 8.f, FColor(240, 210, 120), Eco->LastTradeText);
 		}
 
 		// F: einlaufen, wenn langsam genug und der Hafen uns hereinlaesst
@@ -1015,7 +1094,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 		{
 			if (!bPortOpenToUs)
 			{
-				if (GEngine) GEngine->AddOnScreenDebugMessage(21, 6.f, FColor(240, 140, 110), FString::Printf(TEXT("%s verweigert die Einfahrt: die Festung hisst Warnflaggen."), *Port->PortName.ToString()));
+				if (GEngine) GEngine->AddOnScreenDebugMessage(21, 6.f, FColor(240, 140, 110), FString::Printf(TEXT("%s verweigert die Einfahrt: die Festung hisst Warnflaggen. L: um Begnadigung bitten (2000 Taler)"), *Port->PortName.ToString()));
 				return false;
 			}
 			bPortOpen = true;
@@ -1029,39 +1108,9 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 
 	// Laufbahn im Hafen: K Kaperbrief dieser Nation (1000 Taler), P unter schwarzer Flagge (nur Piratennest),
 	// L wieder freier Haendler (Amnestie, 2000 Taler, nicht bei Piraten)
-	if (Career)
-	{
-		const bool bPirateHaven = PortRow && PortRow->PirateHaven;
-		if (PC->WasInputKeyJustPressed(EKeys::K) && !bPirateHaven && Port->Nation != TEXT("PIR") && Career->Career != ECareer::Pirate && Eco->Gold >= 1000)
-		{
-			Eco->Gold -= 1000;
-			Career->Career = ECareer::Privateer;
-			Career->PlayerNation = Port->Nation;
-			Career->Wanted.Remove(Port->Nation);
-			SetFlagNation(Port->Nation);
-			Eco->LastTradeText = FString::Printf(TEXT("Kaperbrief erhalten: Feinde von %s sind jetzt Prisen."), *Port->PortName.ToString());
-		}
-		if (PC->WasInputKeyJustPressed(EKeys::P) && bPirateHaven && Career->Career != ECareer::Pirate)
-		{
-			Career->Career = ECareer::Pirate;
-			SetFlagNation(TEXT("PIR"));
-			Eco->LastTradeText = TEXT("Die schwarze Flagge ist gehisst. Jedes Schiff ist jetzt Beute - und jeder Jaeger hinter dir her.");
-		}
-		if (PC->WasInputKeyJustPressed(EKeys::L) && !bPirateHaven && Career->Career == ECareer::Privateer && Eco->Gold >= 0)
-		{
-			Career->Career = ECareer::Trader;
-			Eco->LastTradeText = TEXT("Kaperbrief zurueckgegeben: wieder freier Haendler.");
-		}
-		if (PC->WasInputKeyJustPressed(EKeys::L) && !bPirateHaven && Career->Career == ECareer::Pirate && Eco->Gold >= 2000 && Port->Nation != TEXT("PIR"))
-		{
-			Eco->Gold -= 2000;
-			Career->Career = ECareer::Trader;
-			Career->PlayerNation = Port->Nation;
-			Career->Wanted.Reset();
-			SetFlagNation(Port->Nation);
-			Eco->LastTradeText = TEXT("Begnadigung durch den Gouverneur gekauft: wieder freier Haendler.");
-		}
-	}
+	if (PC->WasInputKeyJustPressed(EKeys::K)) CareerAction(TEXT("Marque"), Port);
+	if (PC->WasInputKeyJustPressed(EKeys::P)) CareerAction(TEXT("Pirate"), Port);
+	if (PC->WasInputKeyJustPressed(EKeys::L)) CareerAction(TEXT("Pardon"), Port);
 
 	const int32 NumGoods = Eco->GetMarket(Port->PortId).Num();
 	if (PC->WasInputKeyJustPressed(EKeys::Up) || PC->WasInputKeyJustPressed(EKeys::W)) MarketSel = (MarketSel + NumGoods - 1) % FMath::Max(NumGoods, 1);
@@ -1229,6 +1278,82 @@ float AAntilliaShip::CourseRudder(float DeltaSeconds)
 	return FMath::Clamp(FMath::FindDeltaAngleDegrees(MyYaw, Desired) / 25.f, -1.f, 1.f);
 }
 
+void AAntilliaShip::TakePrize(AAntilliaShip* Prize)
+{
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+	if (!Eco || !Prize) return;
+	// Beute nach Groesse: Kasse und ein Teil der Ladung; das Schiff segelt mit Prisenbesatzung davon
+	const int32 Loot = FMath::RoundToInt(Prize->GunCount * FMath::FRandRange(25.f, 60.f) + (Prize->ShipRole == TEXT("Trader") ? FMath::FRandRange(400.f, 1500.f) : 0.f));
+	Eco->Gold += Loot;
+	FString CargoTxt;
+	static const TCHAR* LootGoods[] = { TEXT("sugar"), TEXT("rum"), TEXT("tobacco"), TEXT("coffee"), TEXT("cocoa"), TEXT("cotton"), TEXT("cloth"), TEXT("silver") };
+	const FName G = LootGoods[FMath::RandRange(0, UE_ARRAY_COUNT(LootGoods) - 1)];
+	const int32 Space = FMath::Max(0, Eco->CargoCapacity - Eco->GetCargoUsed());
+	const int32 Taken = FMath::Min(Space, FMath::RandRange(5, G == TEXT("silver") ? 8 : 40));
+	if (Taken > 0) { Eco->Cargo.FindOrAdd(G) += Taken; CargoTxt = FString::Printf(TEXT(" und %d %s"), Taken, *G.ToString()); }
+	Eco->LastTradeText = FString::Printf(TEXT("Prise %s genommen: %d Taler%s"), *Prize->ShipName.ToString(), Loot, *CargoTxt);
+	if (Career) Career->Prizes++;
+	Prize->SetLifeSpan(2.f);
+	PrizeInReach = nullptr;
+	if (GEngine) GEngine->AddOnScreenDebugMessage(20, 8.f, FColor(240, 210, 120), Eco->LastTradeText);
+}
+
+bool AAntilliaShip::CareerAction(FName Action, AAntilliaPort* Port)
+{
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+	if (!Eco || !Career || !Port) return false;
+	const FPortRow* PortRow = Port->PortTable ? Port->PortTable->FindRow<FPortRow>(Port->PortId, TEXT("Hafen")) : nullptr;
+	const bool bPirateHaven = PortRow && PortRow->PirateHaven;
+	if (Action == TEXT("Marque"))
+	{
+		// Kaperbrief dieser Nation (1000 Taler); nicht in Piratennestern und nicht fuer Piraten
+		if (bPirateHaven || Port->Nation == TEXT("PIR") || Career->Career == ECareer::Pirate) return false;
+		if (Eco->Gold < 1000) { Eco->LastTradeText = TEXT("Ein Kaperbrief kostet 1000 Taler."); return false; }
+		Eco->Gold -= 1000;
+		Career->Career = ECareer::Privateer;
+		Career->PlayerNation = Port->Nation;
+		Career->Wanted.Remove(Port->Nation);
+		SetFlagNation(Port->Nation);
+		Eco->LastTradeText = FString::Printf(TEXT("Kaperbrief von %s erhalten: ihre Feinde sind jetzt rechtmaessige Prisen."), *UAntilliaCareer::NationName(Port->Nation));
+		return true;
+	}
+	if (Action == TEXT("Pirate"))
+	{
+		if (!bPirateHaven || Career->Career == ECareer::Pirate) return false;
+		Career->Career = ECareer::Pirate;
+		SetFlagNation(TEXT("PIR"));
+		Eco->LastTradeText = TEXT("Die schwarze Flagge ist gehisst. Jedes Schiff ist jetzt Beute - und jeder Jaeger hinter dir her.");
+		return true;
+	}
+	if (Action == TEXT("Pardon"))
+	{
+		if (bPirateHaven || Port->Nation == TEXT("PIR")) return false;
+		if (Career->Career == ECareer::Privateer)
+		{
+			Career->Career = ECareer::Trader;
+			Eco->LastTradeText = TEXT("Kaperbrief zurueckgegeben: wieder freier Haendler.");
+			return true;
+		}
+		// Piraten und Gesuchte kaufen sich beim Gouverneur frei (2000 Taler)
+		if (Career->Career != ECareer::Pirate && !Career->Wanted.Contains(Port->Nation)) return false;
+		if (Eco->Gold < 2000) { Eco->LastTradeText = TEXT("Die Begnadigung kostet 2000 Taler."); return false; }
+		Eco->Gold -= 2000;
+		if (Career->Career == ECareer::Pirate)
+		{
+			Career->Career = ECareer::Trader;
+			Career->PlayerNation = Port->Nation;
+			Career->Wanted.Reset();
+			SetFlagNation(Port->Nation);
+		}
+		else Career->Wanted.Remove(Port->Nation);
+		Eco->LastTradeText = FString::Printf(TEXT("Begnadigung durch den Gouverneur von %s gekauft."), *Port->PortName.ToString());
+		return true;
+	}
+	return false;
+}
+
 void AAntilliaShip::SetFlagNation(FName NewNation)
 {
 	FString FlagName = NewNation.ToString();
@@ -1243,18 +1368,25 @@ void AAntilliaShip::UpdateVoyage(float DeltaSeconds)
 	// Handelsfahrt bzw. Patrouille: Ziel ist ein Hafen der eigenen oder einer befreundeten Nation in der Naehe
 	if (!bHasCourse)
 	{
-		TArray<AAntilliaPort*> Options;
+		// Ziele: befreundete Haefen bis 40 km (die Karte misst 4 km je Grad; 10 km reichten oft fuer keinen Hafen,
+		// die Schiffe "trieben" dann). Sonst die drei naechsten befreundeten.
+		TArray<TPair<float, AAntilliaPort*>> Friendly;
 		AAntilliaPort* Here = nullptr;
 		float HereD = TNumericLimits<float>::Max();
 		for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
 		{
 			const float Dp = (float)FVector::Dist2D(It->Anchorage, GetActorLocation());
 			if (Dp < HereD) { HereD = Dp; Here = *It; }
-			if (Dp > 1000000.f) continue; // 100 km
 			const bool bOk = Nation == TEXT("PIR") ? true : !UAntilliaCareer::AtWar(Nation, It->Nation);
-			if (bOk) Options.Add(*It);
+			if (bOk) Friendly.Add({ Dp, *It });
 		}
-		Options.Remove(Here);
+		Friendly.Sort([](const TPair<float, AAntilliaPort*>& A, const TPair<float, AAntilliaPort*>& B) { return A.Key < B.Key; });
+		TArray<AAntilliaPort*> Options;
+		for (const TPair<float, AAntilliaPort*>& F : Friendly)
+		{
+			if (F.Value == Here && HereD < 300000.f) continue; // nicht zum Hafen, aus dem es gerade kommt
+			if (F.Key < 4000000.f || Options.Num() < 3) Options.Add(F.Value);
+		}
 		if (Options.Num() > 0)
 		{
 			AAntilliaPort* Dest = Options[FMath::RandRange(0, Options.Num() - 1)];

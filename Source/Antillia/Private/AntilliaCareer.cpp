@@ -20,9 +20,9 @@ FText UAntilliaCareer::GetCareerText() const
 {
 	switch (Career)
 	{
-	case ECareer::Privateer: return FText::FromString(FString::Printf(TEXT("Freibeuter mit Kaperbrief (%s)"), *PlayerNation.ToString()));
+	case ECareer::Privateer: return FText::FromString(FString::Printf(TEXT("Freibeuter mit Kaperbrief von %s"), *NationName(PlayerNation)));
 	case ECareer::Pirate: return FText::FromString(TEXT("Pirat"));
-	default: return FText::FromString(FString::Printf(TEXT("Freier Haendler (%s)"), *PlayerNation.ToString()));
+	default: return FText::FromString(FString::Printf(TEXT("Freier Haendler unter der Flagge von %s"), *NationName(PlayerNation)));
 	}
 }
 
@@ -69,4 +69,12 @@ bool UAntilliaCareer::AreHostile(const AAntilliaShip* A, const AAntilliaShip* B)
 		return Ai->ShipRole == TEXT("Patrol") && AtWar(C->PlayerNation, Ai->Nation);
 	}
 	return AtWar(A->Nation, B->Nation);
+}
+
+FString UAntilliaCareer::NationName(FName Code)
+{
+	static const TCHAR* Names[] = { TEXT("ENG"), TEXT("England"), TEXT("ESP"), TEXT("Spanien"), TEXT("FRA"), TEXT("Frankreich"), TEXT("NED"), TEXT("Niederlande"), TEXT("DAN"), TEXT("Daenemark"), TEXT("SWE"), TEXT("Schweden"), TEXT("USA"), TEXT("Vereinigte Staaten"), TEXT("PIR"), TEXT("Piraten"), TEXT("POR"), TEXT("Portugal") };
+	const FString S = Code.ToString();
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Names); i += 2) if (S == Names[i]) return Names[i + 1];
+	return S;
 }

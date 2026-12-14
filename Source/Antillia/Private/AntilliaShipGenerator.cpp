@@ -1,4 +1,5 @@
 #include "AntilliaShipGenerator.h"
+#include "AntilliaMeshUtil.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -78,7 +79,7 @@ namespace
 		{
 			TArray<FVector> N;
 			TArray<FProcMeshTangent> Tan;
-			UKismetProceduralMeshLibrary::CalculateTangentsForMesh(V, T, UV, N, Tan);
+			AntilliaCalcTangents(V, T, UV, N, Tan);
 			M->CreateMeshSection_LinearColor(Section, V, T, N, UV, C, Tan, false);
 			if (Mat) M->SetMaterial(Section, Mat);
 		}
@@ -270,7 +271,7 @@ void UAntilliaShipGenerator::BuildFlags(bool bCreate)
 		if (Bf.V.Num() == 0) { ClearMeshSection(Section); return; }
 		TArray<FVector> N;
 		TArray<FProcMeshTangent> Tan;
-		UKismetProceduralMeshLibrary::CalculateTangentsForMesh(Bf.V, Bf.T, Bf.UV, N, Tan);
+		AntilliaCalcTangents(Bf.V, Bf.T, Bf.UV, N, Tan);
 		if (bCreate)
 		{
 			CreateMeshSection_LinearColor(Section, Bf.V, Bf.T, N, Bf.UV, Bf.C, Tan, false);
@@ -1102,7 +1103,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 
 	TArray<FVector> N;
 	TArray<FProcMeshTangent> Tan;
-	UKismetProceduralMeshLibrary::CalculateTangentsForMesh(Sl.V, Sl.T, Sl.UV, N, Tan);
+	AntilliaCalcTangents(Sl.V, Sl.T, Sl.UV, N, Tan);
 	if (bCreate || Sl.V.Num() != SailVertexCount || Yd.V.Num() != YardVertexCount)
 	{
 		CreateMeshSection_LinearColor(SecSails, Sl.V, Sl.T, N, Sl.UV, Sl.C, Tan, false);
@@ -1116,7 +1117,7 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 		UpdateMeshSection_LinearColor(SecSails, Sl.V, N, Sl.UV, Sl.C, Tan);
 		TArray<FVector> YN;
 		TArray<FProcMeshTangent> YTan;
-		UKismetProceduralMeshLibrary::CalculateTangentsForMesh(Yd.V, Yd.T, Yd.UV, YN, YTan);
+		AntilliaCalcTangents(Yd.V, Yd.T, Yd.UV, YN, YTan);
 		UpdateMeshSection_LinearColor(SecYards, Yd.V, YN, Yd.UV, Yd.C, YTan);
 	}
 }

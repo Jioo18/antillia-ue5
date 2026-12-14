@@ -1,4 +1,5 @@
 #include "AntilliaWreckage.h"
+#include "AntilliaMeshUtil.h"
 #include "KismetProceduralMeshLibrary.h"
 #include "Materials/MaterialInterface.h"
 
@@ -21,7 +22,7 @@ void AAntilliaWreckage::Init(const TArray<FVector>& V, const TArray<int32>& T, c
 
 	TArray<FVector> N;
 	TArray<FProcMeshTangent> Tan;
-	UKismetProceduralMeshLibrary::CalculateTangentsForMesh(V, T, UV, N, Tan);
+	AntilliaCalcTangents(V, T, UV, N, Tan);
 	Mesh->CreateMeshSection_LinearColor(0, V, T, N, UV, C, Tan, false);
 	if (Mat) Mesh->SetMaterial(0, Mat);
 

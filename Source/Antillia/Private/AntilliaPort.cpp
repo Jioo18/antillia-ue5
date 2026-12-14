@@ -1,4 +1,5 @@
 #include "AntilliaPort.h"
+#include "AntilliaMeshUtil.h"
 #include "AntilliaTypes.h"
 #include "AntilliaWorldTerrain.h"
 #include "ProceduralMeshComponent.h"
@@ -52,7 +53,7 @@ namespace
 		void Commit(UProceduralMeshComponent* M, UMaterialInterface* Mat)
 		{
 			TArray<FVector> N; TArray<FProcMeshTangent> Tan;
-			UKismetProceduralMeshLibrary::CalculateTangentsForMesh(V, T, UV, N, Tan);
+			AntilliaCalcTangents(V, T, UV, N, Tan);
 			M->CreateMeshSection_LinearColor(0, V, T, N, UV, C, Tan, true);
 			if (Mat) M->SetMaterial(0, Mat);
 		}

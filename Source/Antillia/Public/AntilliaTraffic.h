@@ -30,5 +30,6 @@ public:
 private:
 	float Timer = 2.f;
 	TArray<TWeakObjectPtr<AAntilliaShip>> Spawned;
-	bool SpawnOne(const FVector& Around);
+	bool SpawnOne(const FVector& Around, FName ForceRole = NAME_None, float MinR = -1.f, float MaxR = -1.f);
+	bool bPirateNearDone = false;
 };

@@ -43,7 +43,7 @@ void AAntilliaHUD::DrawHUD()
 			if (Career->Wanted.Num() > 0)
 			{
 				FString W;
-				for (const FName& N : Career->Wanted) W += N.ToString() + TEXT(" ");
+				for (const FName& N : Career->Wanted) W += (W.IsEmpty() ? TEXT("") : TEXT(", ")) + UAntilliaCareer::NationName(N);
 				Line += FString::Printf(TEXT("   |   gesucht von: %s"), *W);
 			}
 			float Tw0 = 0.f, Th0 = 0.f;
@@ -170,7 +170,7 @@ void AAntilliaHUD::DrawMarket(AAntilliaShip* Ship, AAntilliaPort* Port)
 		FString Opt;
 		if (Port->Nation == TEXT("PIR")) Opt = Career->Career != ECareer::Pirate ? TEXT("P: die schwarze Flagge hissen") : TEXT("");
 		else if (Career->Career == ECareer::Trader) Opt = TEXT("K: Kaperbrief dieser Nation kaufen (1000 Taler)");
-		else if (Career->Career == ECareer::Privateer) Opt = TEXT("K: Kaperbrief dieser Nation (1000 Taler)    L: Kaperbrief zurueckgeben");
+		else if (Career->Career == ECareer::Privateer) Opt = Port->Nation == Career->PlayerNation ? TEXT("L: Kaperbrief zurueckgeben") : TEXT("K: Kaperbrief dieser Nation statt des alten (1000 Taler)    L: Kaperbrief zurueckgeben");
 		else Opt = TEXT("L: Begnadigung kaufen (2000 Taler)");
 		if (!Opt.IsEmpty()) DrawText(Opt, InkSoft, X0 + 36.f * Sc, Y + 34.f * Sc, Font, 1.15f * Sc);
 	}

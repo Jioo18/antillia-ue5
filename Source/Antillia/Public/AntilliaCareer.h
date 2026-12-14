@@ -37,4 +37,6 @@ public:
 
 	/** Feindschaft zweier Schiffe (Testgefecht mit Teams, Spieler-Laufbahn, Kriege der Nationen) */
 	static bool AreHostile(const AAntilliaShip* A, const AAntilliaShip* B);
+	/** Deutscher Name einer Nation (ENG -> England) */
+	static FString NationName(FName Code);
 };

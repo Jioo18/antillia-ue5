@@ -161,6 +161,12 @@ private:
 	TWeakObjectPtr<AAntilliaShip> PrizeInReach;
 	/** KI auf See ohne Gegner: Reise zum Zielhafen */
 	void UpdateVoyage(float DeltaSeconds);
+	/** Gestrichenes Schiff entern: Beute an Kasse und Ladung, die Prise segelt davon */
+	void TakePrize(AAntilliaShip* Prize);
+	/** Laufbahn am Hafen: Marque (Kaperbrief), Pirate (schwarze Flagge), Pardon (Begnadigung). true wenn ausgefuehrt */
+	bool CareerAction(FName Action, class AAntilliaPort* Port);
+	int32 SeaTestStep = 0;
+	TWeakObjectPtr<AAntilliaShip> PrizeTest;
 	FName VoyagePort;
 	bool bChartOpen = false;
 	bool bHasCourse = false;
