@@ -45,6 +45,7 @@ private:
 		TWeakObjectPtr<AActor> LastRigHit;
 		float Age = 0.f;
 		int32 Bounces = 0;
+		bool bWhistled = false;
 	};
 	TArray<FBall> Balls;
 

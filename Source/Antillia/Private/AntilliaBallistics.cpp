@@ -3,6 +3,8 @@
 #include "AntilliaShipDamage.h"
 #include "AntilliaShipGenerator.h"
 #include "AntilliaBattleFX.h"
+#include "AntilliaAudio.h"
+#include "GameFramework/PlayerController.h"
 #include "AntilliaCareer.h"
 #include "Engine/GameInstance.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -68,6 +70,11 @@ void UAntilliaBallistics::Tick(float DeltaTime)
 	}
 
 	UAntilliaBattleFX* FX = World->GetSubsystem<UAntilliaBattleFX>();
+	UAntilliaAudio* Audio = World->GetSubsystem<UAntilliaAudio>();
+	FVector Listener = FVector::ZeroVector;
+	const bool bListener = Audio && Audio->GetListener(Listener);
+	const APlayerController* LPC = World->GetFirstPlayerController();
+	const AActor* ListenerShip = LPC ? LPC->GetPawn() : nullptr;
 
 	// In kleinen Schritten rechnen, damit schnelle Kugeln keine Rumpfe ueberspringen
 	const float Dt = FMath::Min(DeltaTime, 0.05f);
@@ -86,6 +93,18 @@ void UAntilliaBallistics::Tick(float DeltaTime)
 		const FVector OldPos = Ball.Pos;
 		Ball.Vel += Acc * Dt;
 		Ball.Pos += Ball.Vel * Dt;
+
+		// Kugelpfeifen: fremde Kugel kommt in den naechsten 0,7 s naeher als 35 m am Zuhoerer vorbei
+		if (bListener && !Ball.bWhistled && Ball.Age > 0.25f && Ball.Shooter.Get() != ListenerShip)
+		{
+			const float V2 = (float)Ball.Vel.SizeSquared();
+			const float Tc = V2 > 1.f ? (float)FVector::DotProduct(Listener - Ball.Pos, Ball.Vel) / V2 : -1.f;
+			if (Tc > 0.f && Tc < 0.7f)
+			{
+				const FVector Closest = Ball.Pos + Ball.Vel * Tc;
+				if (FVector::DistSquared(Closest, Listener) < 3500.f * 3500.f) { Ball.bWhistled = true; Audio->PlayWhistle(Closest); }
+			}
+		}
 
 		// Schiffe
 		float BestT = 2.f;

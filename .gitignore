@@ -11,3 +11,6 @@ DerivedDataCache/
 *.suo
 Plugins/*/Binaries/
 Plugins/*/Intermediate/
+
+# Quell-WAVs der Geraeusche (aus Tools/gen_sounds.ps1, jederzeit neu erzeugbar; die importierten Assets liegen in Content/Audio)
+Content/Audio/Source/

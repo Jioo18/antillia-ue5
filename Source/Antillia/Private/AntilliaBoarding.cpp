@@ -17,6 +17,7 @@
 #include "AntilliaGunnery.h"
 #include "AntilliaCareer.h"
 #include "AntilliaBattleFX.h"
+#include "AntilliaAudio.h"
 #include "AntilliaShipGenerator.h"
 #include "AntilliaMeshUtil.h"
 #include "ProceduralMeshComponent.h"
@@ -409,6 +410,8 @@ void AAntilliaShip::UpdateBoarding(float Dt)
 				if (Deck == To) Dir = (-Rd * SideD + Fd * FMath::FRandRange(-0.8f, 0.8f)).GetSafeNormal2D();
 				Dir = (Dir + FMath::VRand() * 0.2f + FVector(0.f, 0.f, -0.05f)).GetSafeNormal();
 				FX->AddMusket(P, Dir, bSw && Deck == From);
+				if (Deck == To && FMath::FRand() < 0.35f)
+					if (UAntilliaAudio* Au = GetWorld()->GetSubsystem<UAntilliaAudio>()) Au->PlayClash(P); // Klingen im Handgemenge
 			}
 			(void)Ext; (void)Fw;
 		};

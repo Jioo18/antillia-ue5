@@ -1,4 +1,5 @@
 #include "AntilliaBattleFX.h"
+#include "AntilliaAudio.h"
 #include "AntilliaWindSubsystem.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -101,6 +102,7 @@ void UAntilliaBattleFX::Flash(const FVector& Location, float Intensity, float Ra
 
 void UAntilliaBattleFX::AddMuzzle(const FVector& Muzzle, const FVector& Dir, float Pounds, const FVector& ShipVelocity)
 {
+	if (UAntilliaAudio* Au = GetWorld()->GetSubsystem<UAntilliaAudio>()) Au->PlayCannon(Muzzle, Pounds);
 	if (!EnsureRender()) return;
 	// Ladung ~ 1/3 des Kugelgewichts Schwarzpulver: grosse Kaliber machen riesige Wolken
 	const float Size = FMath::Pow(FMath::Max(Pounds, 3.f) / 24.f, 0.4f);
@@ -142,6 +144,7 @@ void UAntilliaBattleFX::AddMuzzle(const FVector& Muzzle, const FVector& Dir, flo
 
 void UAntilliaBattleFX::AddMusket(const FVector& Muzzle, const FVector& Dir, bool bSwivel)
 {
+	if (UAntilliaAudio* Au = GetWorld()->GetSubsystem<UAntilliaAudio>()) Au->PlayMusket(Muzzle, bSwivel);
 	if (!EnsureRender()) return;
 	// Muskete: etwa 10 g Pulver, Drehbasse (1 Pfuender) gut das Zehnfache. Kurzer Blitz, ein bis zwei Woelkchen,
 	// die schnell aufquellen und mit dem Wind ueber das Deck ziehen. Viele davon ergeben die Rauchschleier ueber einem Entergefecht.
@@ -178,6 +181,7 @@ void UAntilliaBattleFX::AddMusket(const FVector& Muzzle, const FVector& Dir, boo
 
 void UAntilliaBattleFX::AddImpact(const FVector& Location, const FVector& Velocity, float Pounds, bool bWater)
 {
+	if (UAntilliaAudio* Au = GetWorld()->GetSubsystem<UAntilliaAudio>()) Au->PlayImpact(Location, bWater, Pounds);
 	if (!EnsureRender()) return;
 	const float Size = FMath::Pow(FMath::Max(Pounds, 3.f) / 24.f, 0.35f);
 	if (bWater)

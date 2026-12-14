@@ -96,3 +96,24 @@ Eingebaut:
 | Daten | Quelle | Lizenz | Verwendung |
 |---|---|---|---|
 | Küstenlinien (ne_10m_land, ne_10m_minor_islands) | Natural Earth, naturalearthdata.com | gemeinfrei (Public Domain) | Content/Data/World/Caribbean_Height.png, erzeugt mit Tools/gen_caribbean_heightmap.py. Höhen im Landesinneren sind prozedural, nicht echt. |
+
+## Klang
+
+Alle Geräusche sind **eigene Arbeit**: prozedural erzeugt mit `Tools/gen_sounds.ps1` (Rauschen, Filter, Resonanzen,
+Hall; keine fremden Aufnahmen, keine Samples aus Bibliotheken). Damit gilt für sie die Lizenz des Projekts,
+eine Quellenangabe ist nicht nötig. Import nach `/Game/Audio` mit `Scripts/import_sounds.py`.
+
+| Asset | Was | Erzeugt aus |
+|---|---|---|
+| S_Cannon_Near_1-3, S_Cannon_Far_1-2 | Kanonendonner nah und fern (fern: dumpfer, Echo von Wasser und Küsten) | Knall, absinkende Druckwelle, gefiltertes Grollen, Hall |
+| S_Swivel, S_Musket_1-2 | Drehbasse und Muskete | kurzer Knall, Bandpass-Rauschen, Hall |
+| S_Whistle_1-2 | Kugel fliegt vorbei (Tonhöhe fällt, Doppler) | schmalbandiges Rauschen mit gleitender Mitte |
+| S_WoodHit_1-3, S_Splash_1-2 | Einschlag in Holz (Splitter), Wassersäule | Stoß, Knackserwolke, Holz-Resonanzen; Plopp, Rauschen, Blasen |
+| S_Clash_1-2 | Klingen im Nahkampf | unharmonische Teiltöne |
+| S_Waves_Loop, S_Wind_Loop | Wasser am Rumpf, Wind und singende Wanten (Schleifen) | gefiltertes Rauschen, Wellenschläge, schmale Resonanzen |
+| S_Creak_1-3 | Knarzen der Hölzer | Haft-Gleit-Impulse durch Balkenresonanzen |
+| S_Bell | Schiffsglocke (Glasen) | Teiltöne einer Bronzeglocke |
+
+Sollen später Aufnahmen dazukommen, dann nur **CC0** (z. B. Freesound mit Lizenzfilter CC0) mit Link hier in der
+Tabelle. Das Sonniss-GDC-Paket erlaubt die Nutzung in Spielen ohne Quellenangabe, aber keine Weitergabe der
+Rohdateien; vor Verwendung die aktuelle Lizenz lesen.
