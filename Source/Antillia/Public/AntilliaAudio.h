@@ -38,8 +38,15 @@ public:
 	bool GetListener(FVector& Out) const;
 
 	/** Lautstaerken der Gruppen (Mischung) */
-	float CannonVol = 1.f, ImpactVol = 0.75f, WhistleVol = 0.7f, MusketVol = 0.45f, ClashVol = 0.3f;
+	float CannonVol = 0.9f, ImpactVol = 0.75f, WhistleVol = 0.7f, MusketVol = 0.45f, ClashVol = 0.3f;
 	float WavesVol = 0.45f, WindVol = 0.35f, CreakVol = 0.35f, BellVol = 0.55f;
+
+	/** Lautstaerke-Regler des Spielers (0..1,5): Gesamt, Kanonen, Effekte (Einschlaege, Pfeifen, Musketen, Klingen),
+	 *  Umgebung (Wellen, Wind, Knarzen, Glocke). Gespeichert in GameUserSettings.ini. */
+	enum EGroup : int32 { GMaster = 0, GCannon = 1, GEffects = 2, GAmbient = 3, GNum = 4 };
+	void SetUserVol(int32 G, float V);
+	float GetUserVol(int32 G) const { return G >= 0 && G < GNum ? UserVol[G] : 1.f; }
+	static const TCHAR* GroupName(int32 G);
 
 	/** Zaehler fuer Tests */
 	int32 NumPlayed = 0;
@@ -53,6 +60,7 @@ private:
 		float Pitch = 1.f;
 		float Delay = 0.f;
 		bool bCannon = false;
+		int32 Group = GEffects;
 		TObjectPtr<USoundAttenuation> Att = nullptr;
 	};
 	TArray<FPending> Pending;
@@ -89,5 +97,10 @@ private:
 	double LastBellReal = -1000.0;
 	TArray<float> BellStrikes;
 	float LogTimer = 0.f;
+	float UserVol[GNum] = { 1.f, 1.f, 1.f, 1.f };
+	bool bUserVolLoaded = false;
+	void LoadUserVol();
+	/** Wirkfaktor einer Gruppe (Gesamt mal Gruppe) */
+	float Gain(int32 G) const { return UserVol[GMaster] * UserVol[G]; }
 	bool bReverbOn = false;
 };

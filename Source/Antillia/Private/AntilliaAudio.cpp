@@ -12,6 +12,9 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/PlatformTime.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 namespace
 {
@@ -105,6 +108,41 @@ bool UAntilliaAudio::EnsureLoaded()
 	return true;
 }
 
+const TCHAR* UAntilliaAudio::GroupName(int32 G)
+{
+	static const TCHAR* N[GNum] = { TEXT("Gesamt"), TEXT("Kanonen"), TEXT("Effekte"), TEXT("Umgebung") };
+	return G >= 0 && G < GNum ? N[G] : TEXT("?");
+}
+
+void UAntilliaAudio::LoadUserVol()
+{
+	bUserVolLoaded = true;
+	for (int32 G = 0; G < GNum; ++G)
+	{
+		float V = 1.f;
+		if (GConfig && GConfig->GetFloat(TEXT("Antillia.Klang"), GroupName(G), V, GGameUserSettingsIni)) UserVol[G] = FMath::Clamp(V, 0.f, 1.5f);
+	}
+	// Test: -AntilliaVol=Gesamt_Kanonen_Effekte_Umgebung (z. B. 0.8_1_1_0.5)
+	FString S;
+	TArray<FString> Pp;
+	if (FParse::Value(FCommandLine::Get(), TEXT("AntilliaVol="), S) && S.ParseIntoArray(Pp, TEXT("_")) == GNum)
+		for (int32 G = 0; G < GNum; ++G) UserVol[G] = FMath::Clamp(FCString::Atof(*Pp[G]), 0.f, 1.5f);
+	UE_LOG(LogTemp, Display, TEXT("[Klang] Regler: Gesamt %.0f %%, Kanonen %.0f %%, Effekte %.0f %%, Umgebung %.0f %%"), UserVol[0] * 100.f, UserVol[1] * 100.f, UserVol[2] * 100.f, UserVol[3] * 100.f);
+}
+
+void UAntilliaAudio::SetUserVol(int32 G, float V)
+{
+	if (G < 0 || G >= GNum) return;
+	if (!bUserVolLoaded) LoadUserVol();
+	UserVol[G] = FMath::Clamp(FMath::RoundToFloat(V * 20.f) / 20.f, 0.f, 1.5f);
+	if (GConfig)
+	{
+		GConfig->SetFloat(TEXT("Antillia.Klang"), GroupName(G), UserVol[G], GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+	UE_LOG(LogTemp, Display, TEXT("[Klang] %s: %.0f %%"), GroupName(G), UserVol[G] * 100.f);
+}
+
 bool UAntilliaAudio::GetListener(FVector& Out) const
 {
 	UWorld* W = GetWorld();
@@ -130,6 +168,7 @@ void UAntilliaAudio::Queue(USoundBase* Sound, const FVector& Loc, float Volume, 
 	P.Pitch = Pitch;
 	P.Att = Att;
 	P.bCannon = bCannon;
+	P.Group = bCannon ? GCannon : GEffects;
 	FVector L;
 	if (bDelayBySound && GetListener(L)) P.Delay = (float)FVector::Dist(L, Loc) / SoundSpeedCm;
 	Pending.Add(P);
@@ -179,6 +218,7 @@ void UAntilliaAudio::Tick(float DeltaTime)
 {
 	UWorld* W = GetWorld();
 	if (!W || !W->IsGameWorld() || !EnsureLoaded()) return;
+	if (!bUserVolLoaded) LoadUserVol();
 
 	// Hall einschalten (einmal)
 	if (!bReverbOn && SeaReverb)
@@ -205,7 +245,7 @@ void UAntilliaAudio::Tick(float DeltaTime)
 			if (CannonInWindow >= 4) { Boost += 0.15f; Pending.RemoveAt(i); continue; }
 			CannonInWindow++;
 		}
-		UGameplayStatics::PlaySoundAtLocation(W, P.Sound, P.Loc, FMath::Min(P.Volume * (1.f + (P.bCannon ? Boost : 0.f)), 1.6f), P.Pitch, 0.f, P.Att);
+		UGameplayStatics::PlaySoundAtLocation(W, P.Sound, P.Loc, FMath::Min(P.Volume * (1.f + (P.bCannon ? Boost : 0.f)), 1.25f) * Gain(P.Group), P.Pitch, 0.f, P.Att);
 		NumPlayed++;
 		Pending.RemoveAt(i);
 	}
@@ -239,7 +279,7 @@ void UAntilliaAudio::UpdateAmbience(float Dt)
 	}
 	if (WavesComp)
 	{
-		WavesComp->SetVolumeMultiplier(WavesVol * FMath::Clamp(0.25f + Kn * 0.07f + WindKn * 0.01f, 0.2f, 1.3f));
+		WavesComp->SetVolumeMultiplier(Gain(GAmbient) * WavesVol * FMath::Clamp(0.25f + Kn * 0.07f + WindKn * 0.01f, 0.2f, 1.3f));
 		WavesComp->SetPitchMultiplier(FMath::Clamp(0.85f + Kn * 0.025f, 0.85f, 1.2f));
 	}
 	// Wind in der Takelage: mit der Windstaerke, bei Sturm hoeher (die Wanten singen)
@@ -250,7 +290,7 @@ void UAntilliaAudio::UpdateAmbience(float Dt)
 	}
 	if (WindComp)
 	{
-		WindComp->SetVolumeMultiplier(WindVol * FMath::Clamp(WindKn / 20.f, 0.08f, 1.5f));
+		WindComp->SetVolumeMultiplier(Gain(GAmbient) * WindVol * FMath::Clamp(WindKn / 20.f, 0.08f, 1.5f));
 		WindComp->SetPitchMultiplier(FMath::Clamp(0.8f + WindKn / 60.f, 0.8f, 1.35f));
 	}
 
@@ -262,7 +302,7 @@ void UAntilliaAudio::UpdateAmbience(float Dt)
 		CreakTimer = FMath::FRandRange(3.f, 10.f) / FMath::Max(Work, 0.3f);
 		const FVector Ext = Ship->GetHullSizeCm();
 		const FVector P = Ship->GetActorLocation() + Ship->GetActorForwardVector() * FMath::FRandRange(-0.4f, 0.4f) * Ext.X + FVector(0.f, 0.f, Ship->GetDeckHeightCm() * FMath::FRandRange(0.f, 1.5f));
-		UGameplayStatics::PlaySoundAtLocation(W, Pick(Creaks), P, CreakVol * FMath::FRandRange(0.6f, 1.f) * FMath::Clamp(Work, 0.5f, 1.4f), FMath::FRandRange(0.8f, 1.2f), 0.f, AttSmall);
+		UGameplayStatics::PlaySoundAtLocation(W, Pick(Creaks), P, Gain(GAmbient) * CreakVol * FMath::FRandRange(0.6f, 1.f) * FMath::Clamp(Work, 0.5f, 1.4f), FMath::FRandRange(0.8f, 1.2f), 0.f, AttSmall);
 		NumPlayed++;
 	}
 
@@ -290,7 +330,7 @@ void UAntilliaAudio::UpdateAmbience(float Dt)
 		if (BellStrikes[i] > 0.f) continue;
 		BellStrikes.RemoveAt(i);
 		const FVector P = Ship->GetActorLocation() + Ship->GetActorForwardVector() * Ship->GetHullSizeCm().X * 0.3f + FVector(0.f, 0.f, Ship->GetDeckHeightCm() + 200.f);
-		UGameplayStatics::PlaySoundAtLocation(W, Bell, P, BellVol, FMath::FRandRange(0.99f, 1.01f), 0.f, AttSmall);
+		UGameplayStatics::PlaySoundAtLocation(W, Bell, P, Gain(GAmbient) * BellVol, FMath::FRandRange(0.99f, 1.01f), 0.f, AttSmall);
 		NumPlayed++;
 	}
 }

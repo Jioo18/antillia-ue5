@@ -1,4 +1,5 @@
 #include "AntilliaShip.h"
+#include "AntilliaAudio.h"
 #include "AntilliaWindSubsystem.h"
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaShipGenerator.h"
@@ -345,6 +346,7 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 
 	if (HandlePortInput(PC)) { RudderInput = 0.f; return; }
 	if (HandleChartInput(PC)) return; // Rudergaenger steuert bei offener Karte weiter (Ruder dort gesetzt)
+	if (HandleSoundInput(PC, DeltaSeconds)) { RudderInput = 0.f; return; }
 
 	// Ruder: A/D (oder Pfeiltasten)
 	RudderInput = 0.f;
@@ -1674,4 +1676,37 @@ void AAntilliaShip::UpdateVoyage(float DeltaSeconds)
 	}
 	Sails = ShipRole == TEXT("Trader") ? ESailSetting::Full : ESailSetting::Battle;
 	AIState = FString::Printf(TEXT("%s nach %s"), ShipRole == TEXT("Trader") ? TEXT("Handelsfahrt") : (ShipRole == TEXT("Pirate") ? TEXT("auf Beutefahrt") : TEXT("Patrouille")), *VoyagePort.ToString());
+}
+
+bool AAntilliaShip::HandleSoundInput(APlayerController* PC, float Dt)
+{
+	UAntilliaAudio* Au = GetWorld()->GetSubsystem<UAntilliaAudio>();
+	if (!Au) return false;
+	if (PC->WasInputKeyJustPressed(EKeys::O)) { bSoundPanel = !bSoundPanel; SoundPanelIdle = 0.f; }
+	// Testbild: -AntilliaSoundPanel haelt das Fenster offen
+	static const bool bPanelTest = FParse::Param(FCommandLine::Get(), TEXT("AntilliaSoundPanel"));
+	if (bPanelTest) { bSoundPanel = true; SoundPanelIdle = 0.f; SoundSel = UAntilliaAudio::GCannon; }
+	const bool bPlus = PC->WasInputKeyJustPressed(EKeys::Add) || PC->WasInputKeyJustPressed(EKeys::Equals);
+	const bool bMinus = PC->WasInputKeyJustPressed(EKeys::Subtract) || PC->WasInputKeyJustPressed(EKeys::Hyphen);
+	if (!bSoundPanel)
+	{
+		// +/- ohne Fenster: Gesamtlautstaerke, kurz das Fenster zeigen
+		if (!bPlus && !bMinus) return false;
+		Au->SetUserVol(UAntilliaAudio::GMaster, Au->GetUserVol(UAntilliaAudio::GMaster) + (bPlus ? 0.1f : -0.1f));
+		bSoundPanel = true;
+		SoundSel = UAntilliaAudio::GMaster;
+		SoundPanelIdle = 0.f;
+		return false;
+	}
+	// Fenster offen: Pfeile und W/S/A/D bedienen die Regler, das Schiff haelt Kurs (Ruder mittschiffs)
+	if (PC->WasInputKeyJustPressed(EKeys::Up) || PC->WasInputKeyJustPressed(EKeys::W)) { SoundSel = (SoundSel + UAntilliaAudio::GNum - 1) % UAntilliaAudio::GNum; SoundPanelIdle = 0.f; }
+	if (PC->WasInputKeyJustPressed(EKeys::Down) || PC->WasInputKeyJustPressed(EKeys::S)) { SoundSel = (SoundSel + 1) % UAntilliaAudio::GNum; SoundPanelIdle = 0.f; }
+	const bool bUp = bPlus || PC->WasInputKeyJustPressed(EKeys::Right) || PC->WasInputKeyJustPressed(EKeys::D);
+	const bool bDown = bMinus || PC->WasInputKeyJustPressed(EKeys::Left) || PC->WasInputKeyJustPressed(EKeys::A);
+	if (bUp || bDown) { Au->SetUserVol(SoundSel, Au->GetUserVol(SoundSel) + (bUp ? 0.1f : -0.1f)); SoundPanelIdle = 0.f; }
+	if (PC->WasInputKeyJustPressed(EKeys::Escape) || PC->WasInputKeyJustPressed(EKeys::Enter)) bSoundPanel = false;
+	// schliesst sich nach 6 s ohne Eingabe (Echtzeit) von selbst
+	SoundPanelIdle += Dt / FMath::Max(TimeScaleCache, 0.01f);
+	if (SoundPanelIdle > 6.f) bSoundPanel = false;
+	return bSoundPanel;
 }

@@ -159,6 +159,9 @@ public:
 	/** Vom Spieler gefahren oder Teil seiner Flotte */
 	bool IsPlayerSide() const { return IsPlayerControlled() || bPlayerFleet; }
 	bool IsYardOpen() const { return bPortOpen && bYardOpen; }
+	/** Ton-Regler (Taste O) */
+	bool IsSoundPanelOpen() const { return bSoundPanel; }
+	int32 GetSoundSel() const { return SoundSel; }
 	int32 GetYardSelection() const { return YardSel; }
 	/** Kaufbare Entwuerfe der Werft dieses Hafens (leer, wenn der Hafen keine Werft hat) */
 	TArray<FYardOffer> GetYardOffers(const class AAntilliaPort* Port) const;
@@ -218,6 +221,11 @@ private:
 	bool HandlePortInput(class APlayerController* PC);
 	TWeakObjectPtr<class AAntilliaPort> NearPort;
 	bool bPortOpen = false;
+	bool bSoundPanel = false;
+	int32 SoundSel = 0;
+	float SoundPanelIdle = 0.f;
+	/** Ton-Regler: O oeffnet, Pfeile hoch/runter waehlen, links/rechts oder +/- stellen. +/- allein: Gesamt. */
+	bool HandleSoundInput(APlayerController* PC, float Dt);
 	int32 MarketSel = 0;
 	bool bYardOpen = false;
 	int32 YardSel = 0;

@@ -1,4 +1,5 @@
 #include "AntilliaHUD.h"
+#include "AntilliaAudio.h"
 #include "AntilliaShip.h"
 #include "AntilliaPort.h"
 #include "AntilliaEconomy.h"
@@ -33,6 +34,7 @@ void AAntilliaHUD::DrawHUD()
 		DrawChart(Ship);
 		return;
 	}
+	if (Ship->IsSoundPanelOpen()) DrawSoundPanel(Ship);
 	// Laufbahn und Kasse oben rechts
 	{
 		const float Sc0 = Canvas->ClipY / 1080.f;
@@ -526,4 +528,45 @@ void AAntilliaHUD::DrawBoarding(AAntilliaShip* Ship)
 	float Tw = 0.f, Th = 0.f;
 	GetTextSize(B.PhaseText, Tw, Th, Font, 1.15f * Sc);
 	DrawText(B.PhaseText, PhaseCol, X0 + (W - Tw) * 0.5f, Y, Font, 1.15f * Sc);
+}
+
+void AAntilliaHUD::DrawSoundPanel(AAntilliaShip* Ship)
+{
+	// Ton-Regler: kleines Pergament rechts, vier Balken (Gesamt, Kanonen, Effekte, Umgebung)
+	UAntilliaAudio* Au = GetWorld()->GetSubsystem<UAntilliaAudio>();
+	if (!Au) return;
+	const FLinearColor Paper(0.60f, 0.47f, 0.25f, 0.95f);
+	const FLinearColor PaperEdge(0.36f, 0.25f, 0.11f, 1.f);
+	const FLinearColor InkD(0.012f, 0.007f, 0.003f, 1.f);
+	const FLinearColor InkSoft(0.06f, 0.035f, 0.015f, 1.f);
+	const FLinearColor Fill(0.20f, 0.10f, 0.03f, 1.f), Over(0.36f, 0.05f, 0.02f, 1.f);
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetLargeFont();
+	const float W = 440.f * Sc, H = 300.f * Sc;
+	const float X0 = Canvas->ClipX - W - 40.f * Sc, Y0 = (Canvas->ClipY - H) * 0.5f;
+	DrawRect(PaperEdge, X0 - 6.f * Sc, Y0 - 6.f * Sc, W + 12.f * Sc, H + 12.f * Sc);
+	DrawRect(Paper, X0, Y0, W, H);
+	const float L = X0 + 24.f * Sc, R = X0 + W - 24.f * Sc;
+	float Y = Y0 + 14.f * Sc;
+	DrawText(TEXT("Ton"), InkD, L, Y, Font, 1.6f * Sc);
+	Y += 46.f * Sc;
+	const float LabelW = 130.f * Sc, Bh = 18.f * Sc, Bw = R - L - LabelW - 60.f * Sc;
+	for (int32 G = 0; G < UAntilliaAudio::GNum; ++G)
+	{
+		const bool bSel = G == Ship->GetSoundSel();
+		const float V = Au->GetUserVol(G);
+		if (bSel) DrawRect(FLinearColor(0.75f, 0.62f, 0.38f, 1.f), L - 8.f * Sc, Y - 6.f * Sc, R - L + 16.f * Sc, 36.f * Sc);
+		DrawText(UAntilliaAudio::GroupName(G), bSel ? InkD : InkSoft, L, Y, Font, 1.1f * Sc);
+		const float Bx = L + LabelW, By = Y + 4.f * Sc;
+		DrawRect(InkD, Bx - 2.f * Sc, By - 2.f * Sc, Bw + 4.f * Sc, Bh + 4.f * Sc);
+		DrawRect(Paper, Bx, By, Bw, Bh);
+		// Balken bis 150 %, Marke bei 100 %
+		DrawRect(Fill, Bx, By, Bw * FMath::Min(V, 1.f) / 1.5f, Bh);
+		if (V > 1.f) DrawRect(Over, Bx + Bw / 1.5f, By, Bw * (V - 1.f) / 1.5f, Bh);
+		DrawRect(InkD, Bx + Bw / 1.5f - 1.f * Sc, By - 5.f * Sc, 2.f * Sc, Bh + 10.f * Sc);
+		DrawText(FString::Printf(TEXT("%.0f %%"), V * 100.f), InkD, Bx + Bw + 10.f * Sc, Y, Font, 1.0f * Sc);
+		Y += 46.f * Sc;
+	}
+	DrawText(TEXT("Hoch/runter: waehlen   Links/rechts, +/-: stellen"), InkSoft, L, Y + 4.f * Sc, GEngine->GetMediumFont(), 0.95f * Sc);
+	DrawText(TEXT("O oder Eingabe: schliessen"), InkSoft, L, Y + 26.f * Sc, GEngine->GetMediumFont(), 0.95f * Sc);
 }

@@ -21,4 +21,5 @@ private:
 	void DrawYard(class AAntilliaShip* Ship, class AAntilliaPort* Port);
 	void DrawChart(class AAntilliaShip* Ship);
 	void DrawBoarding(class AAntilliaShip* Ship);
+	void DrawSoundPanel(class AAntilliaShip* Ship);
 };
