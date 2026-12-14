@@ -11,6 +11,7 @@
 #include "AntilliaWindSubsystem.h"
 #include "AntilliaTimeOfDay.h"
 #include "EngineUtils.h"
+#include "AntilliaTypes.h"
 
 namespace
 {
@@ -158,7 +159,58 @@ void AAntilliaHUD::DrawChart(AAntilliaShip* Ship)
 
 	auto ToScreen = [&](const FVector2D& Wp) { const FVector2D U = Terrain->WorldToChart(Wp); return FVector2D(X0 + U.X * Wc, Y0 + U.Y * Hc); };
 
-	// Haefen mit Nationalfarbe
+	// Gradzahlen am Rand (Netz alle 5 Grad liegt schon in der Kartentextur)
+	{
+		const float Ls = 1.0f * Sc;
+		for (int32 Lon = -95; Lon <= -60; Lon += 5)
+		{
+			const FVector2D P = ToScreen(AntilliaRules::GeoToWorld((float)Lon, 20.f));
+			if (P.X < X0 + 20.f * Sc || P.X > X0 + Wc - 20.f * Sc) continue;
+			const FString S = FString::Printf(TEXT("%d\u00B0 W"), -Lon);
+			float Tw = 0.f, Th = 0.f; GetTextSize(S, Tw, Th, Small, Ls);
+			DrawText(S, Parchment, P.X - Tw * 0.5f, Y0 - Th - 8.f * Sc, Small, Ls);
+		}
+		for (int32 Lat = 10; Lat <= 30; Lat += 5)
+		{
+			const FVector2D P = ToScreen(AntilliaRules::GeoToWorld(-80.f, (float)Lat));
+			if (P.Y < Y0 + 10.f * Sc || P.Y > Y0 + Hc - 10.f * Sc) continue;
+			const FString S = FString::Printf(TEXT("%d\u00B0 N"), Lat);
+			float Tw = 0.f, Th = 0.f; GetTextSize(S, Tw, Th, Small, Ls);
+			DrawText(S, Parchment, X0 - Tw - 10.f * Sc, P.Y - Th * 0.5f, Small, Ls);
+		}
+	}
+
+	// Haefen mit Nationalfarbe; Namen nur dort, wo sie nichts ueberdecken (dichte Kleine Antillen)
+	TArray<FBox2D> Taken;
+	struct FPortMark { FVector2D P; FString Name; };
+	TArray<FPortMark> Marks;
+	for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
+	{
+		const FVector2D P = ToScreen(FVector2D(It->GetActorLocation().X, It->GetActorLocation().Y));
+		Marks.Add({ P, It->PortName.ToString() });
+		Taken.Add(FBox2D(P - FVector2D(6.f * Sc), P + FVector2D(6.f * Sc)));
+	}
+	const float LabelScale = 1.2f * Sc;
+	for (const FPortMark& M : Marks)
+	{
+		float Tw = 0.f, Th = 0.f;
+		GetTextSize(M.Name, Tw, Th, Small, LabelScale);
+		const FVector2D Offs[] = { FVector2D(9.f * Sc, -Th * 0.5f), FVector2D(-9.f * Sc - Tw, -Th * 0.5f), FVector2D(-Tw * 0.5f, -Th - 7.f * Sc), FVector2D(-Tw * 0.5f, 7.f * Sc) };
+		for (const FVector2D& O : Offs)
+		{
+			const FBox2D Box(M.P + O, M.P + O + FVector2D(Tw, Th));
+			bool bFree = Box.Min.X > X0 && Box.Max.X < X0 + Wc && Box.Min.Y > Y0 && Box.Max.Y < Y0 + Hc;
+			for (const FBox2D& T : Taken)
+			{
+				const bool bSelf = T.IsInside(M.P);
+				if (!bSelf && T.Intersect(Box)) { bFree = false; break; }
+			}
+			if (!bFree) continue;
+			Taken.Add(Box);
+			DrawText(M.Name, FLinearColor(0.025f, 0.015f, 0.006f), Box.Min.X, Box.Min.Y, Small, LabelScale); // Canvas linear: dunkle Tinte
+			break;
+		}
+	}
 	for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
 	{
 		const FVector2D P = ToScreen(FVector2D(It->GetActorLocation().X, It->GetActorLocation().Y));
@@ -174,7 +226,6 @@ void AAntilliaHUD::DrawChart(AAntilliaShip* Ship)
 		const float R = 5.f * Sc;
 		DrawRect(Ink, P.X - R - 1.f, P.Y - R - 1.f, 2.f * R + 2.f, 2.f * R + 2.f);
 		DrawRect(C, P.X - R, P.Y - R, 2.f * R, 2.f * R);
-		DrawText(It->PortName.ToString(), Ink, P.X + 8.f * Sc, P.Y - 9.f * Sc, Small, 1.05f * Sc);
 	}
 
 	// Kurs
@@ -182,13 +233,21 @@ void AAntilliaHUD::DrawChart(AAntilliaShip* Ship)
 	if (Ship->HasCourse())
 	{
 		const FVector2D T = ToScreen(Ship->GetCourseTarget());
-		// gestrichelte Linie
-		const FVector2D D = T - Me;
-		const int32 Seg = FMath::Max(1, FMath::RoundToInt(D.Size() / (12.f * Sc)));
-		for (int32 i = 0; i < Seg; i += 2)
+		// gestrichelte Linie ueber die Wegpunkte des Seewegs
+		FVector2D From = Me;
+		TArray<FVector2D> Pts;
+		for (const FVector2D& W : Ship->GetCourseWaypoints()) Pts.Add(ToScreen(W));
+		if (Pts.Num() == 0) Pts.Add(T);
+		for (const FVector2D& To2 : Pts)
 		{
-			const FVector2D A = Me + D * ((float)i / Seg), B = Me + D * (FMath::Min(i + 1, Seg) / (float)Seg);
-			DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(0.55f, 0.05f, 0.03f), 2.f * Sc);
+			const FVector2D D = To2 - From;
+			const int32 Seg = FMath::Max(1, FMath::RoundToInt(D.Size() / (12.f * Sc)));
+			for (int32 i = 0; i < Seg; i += 2)
+			{
+				const FVector2D A = From + D * ((float)i / Seg), B = From + D * (FMath::Min(i + 1, Seg) / (float)Seg);
+				DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(0.55f, 0.05f, 0.03f), 2.f * Sc);
+			}
+			From = To2;
 		}
 		DrawLine(T.X - 8.f * Sc, T.Y - 8.f * Sc, T.X + 8.f * Sc, T.Y + 8.f * Sc, FLinearColor(0.55f, 0.05f, 0.03f), 3.f * Sc);
 		DrawLine(T.X - 8.f * Sc, T.Y + 8.f * Sc, T.X + 8.f * Sc, T.Y - 8.f * Sc, FLinearColor(0.55f, 0.05f, 0.03f), 3.f * Sc);

@@ -276,3 +276,10 @@ void AAntilliaPort::Tick(float DeltaSeconds)
 		}
 	}
 }
+
+void AAntilliaPort::BeginPlay()
+{
+	Super::BeginPlay();
+	// Die Netze werden nicht mit der Karte gespeichert: im Spiel neu bauen
+	if (Mesh->GetNumSections() == 0) Rebuild();
+}

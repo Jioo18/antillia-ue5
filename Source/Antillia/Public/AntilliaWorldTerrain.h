@@ -44,6 +44,11 @@ public:
 	/** Naechster Punkt mit mindestens MinDepthCm Wassertiefe in Richtung offenes Meer (Ankerplatz) */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") FVector2D FindWaterNear(FVector2D WorldXY, float MinDepthCm, float SearchRadiusCm);
 
+	/** Seeweg um Land und Untiefen herum (A* auf 400-m-Raster, danach geglaettet). Leer, wenn kein Weg. */
+	TArray<FVector2D> FindSeaRoute(FVector2D From, FVector2D To, float MinDepthCm);
+	/** Freie Sicht ueber Wasser mit Mindesttiefe zwischen zwei Punkten */
+	bool IsSeaLineClear(FVector2D A, FVector2D B, float MinDepthCm);
+
 	bool EnsureLoaded();
 
 	/** Seekarte im Stil einer alten Karte (Pergament, Kuestenlinie, Bergschatten), einmal erzeugt */
@@ -64,6 +69,8 @@ private:
 	};
 	TMap<FIntPoint, FTile> Tiles;
 	TArray<uint16> Raw;
+	TArray<uint8> NavGrid;
+	float NavGridDepth = -1.f;
 	UPROPERTY(Transient) TObjectPtr<class UTexture2D> ChartTex;
 	TMap<FIntPoint, float> TileMaxHeight;
 	int32 W = 0, H = 0;

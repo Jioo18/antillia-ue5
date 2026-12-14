@@ -22,6 +22,7 @@ public:
 	AAntilliaPort();
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void BeginPlay() override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Hafen") TObjectPtr<UDataTable> PortTable;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Hafen") FName PortId;

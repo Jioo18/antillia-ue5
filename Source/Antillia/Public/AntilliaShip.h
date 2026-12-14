@@ -133,7 +133,9 @@ public:
 	// --- Seekarte und Kurs ---
 	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") bool IsChartOpen() const { return bChartOpen; }
 	/** Kurs auf einen Punkt (Welt); das Schiff steuert selbst, kreuzt gegen den Wind */
-	UFUNCTION(BlueprintCallable, Category = "Antillia|Karte") void SetCourse(FVector2D WorldXY) { CourseTarget = WorldXY; bHasCourse = true; TackSide = 0; }
+	UFUNCTION(BlueprintCallable, Category = "Antillia|Karte") void SetCourse(FVector2D WorldXY);
+	/** Wegpunkte des Seewegs um Land herum (letzter = Ziel) */
+	const TArray<FVector2D>& GetCourseWaypoints() const { return CourseWaypoints; }
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Karte") void ClearCourse() { bHasCourse = false; }
 	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") bool HasCourse() const { return bHasCourse; }
 	UFUNCTION(BlueprintPure, Category = "Antillia|Karte") FVector2D GetCourseTarget() const { return CourseTarget; }
@@ -151,6 +153,7 @@ private:
 	bool bChartOpen = false;
 	bool bHasCourse = false;
 	FVector2D CourseTarget = FVector2D::ZeroVector;
+	TArray<FVector2D> CourseWaypoints;
 	/** Kreuzen: aktueller Bug (-1/+1), Zeit auf diesem Schlag */
 	int32 TackSide = 0;
 	float TackTimer = 0.f;
@@ -185,6 +188,8 @@ private:
 	bool bGrounded = false;
 	float TravelTestMul = 1.f;
 	int32 TradeTestStep = 0;
+	int32 ChartTestStep = 0;
+	float ChartTestLog = 0.f, ChartTestGameMin = 0.f;
 	float RudderInput = 0.f;
 	float TimeScaleCache = 1.f;
 	float SwellTime = 0.f;

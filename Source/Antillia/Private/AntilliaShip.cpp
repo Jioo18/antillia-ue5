@@ -264,7 +264,8 @@ void AAntilliaShip::SetupPlayerInputComponent(UInputComponent* PlayerInputCompon
 
 void AAntilliaShip::SetTimeScale(float Scale)
 {
-	TimeScaleCache = Scale;
+	// Alle Schiffe laufen im Zeitraffer mit, nicht nur das eigene
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) It->TimeScaleCache = Scale;
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It)
 	{
 		It->TimeScale = Scale;
@@ -294,7 +295,7 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	if (!PC) { RudderInput = 0.f; return; }
 
 	if (HandlePortInput(PC)) { RudderInput = 0.f; return; }
-	if (HandleChartInput(PC)) { RudderInput = 0.f; return; }
+	if (HandleChartInput(PC)) return; // Rudergaenger steuert bei offener Karte weiter (Ruder dort gesetzt)
 
 	// Ruder: A/D (oder Pfeiltasten)
 	RudderInput = 0.f;
@@ -989,10 +990,48 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 
 bool AAntilliaShip::HandleChartInput(APlayerController* PC)
 {
+	// Testablauf ohne Tastatur: -AntilliaChartTest=<Hafen> oeffnet nach 5 s die Karte, setzt Kurs auf den Hafen,
+	// schliesst sie nach 15 s und schaltet Zeitraffer 16 ein; alle 30 s eine Zeile ins Log
+	{
+		static FString ChartTarget;
+		static const bool bChartTest = FParse::Value(FCommandLine::Get(), TEXT("AntilliaChartTest="), ChartTarget);
+		const float T = GetWorld()->GetTimeSeconds();
+		if (bChartTest)
+		{
+			if (ChartTestStep == 0 && T > 5.f)
+			{
+				for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
+				{
+					if (It->PortId == FName(*ChartTarget)) { SetCourse(FVector2D(It->Anchorage.X, It->Anchorage.Y)); Sails = ESailSetting::Full; bAnchored = false; }
+				}
+				bChartOpen = true; ++ChartTestStep;
+			}
+			else if (ChartTestStep == 1 && T > 15.f) { bChartOpen = false; SetTimeScale(16.f); ++ChartTestStep; }
+			if (T - ChartTestLog > 30.f)
+			{
+				ChartTestLog = T;
+				UE_LOG(LogTemp, Display, TEXT("[Kurs] t=%.0f Spielzeit %.0f min, x=%.0f y=%.0f, Ziel noch %.1f km, Kurs %.0f, Wind von %.0f, %.1f kn, Schlag %d, Wegpunkte %d, %s%s"),
+					T, ChartTestGameMin, GetActorLocation().X, GetActorLocation().Y, bHasCourse ? FVector2D::Distance(CourseTarget, FVector2D(GetActorLocation())) / 100000.f : 0.f,
+					GetActorRotation().Yaw, GetWorld()->GetSubsystem<UAntilliaWindSubsystem>() ? GetWorld()->GetSubsystem<UAntilliaWindSubsystem>()->GetWindFromDeg() : 0.f,
+					SpeedKnots, TackSide, CourseWaypoints.Num(), bHasCourse ? TEXT("unterwegs") : TEXT("angekommen/kein Kurs"), bGrounded ? TEXT(", AUF GRUND") : TEXT(""));
+			}
+			ChartTestGameMin += GetWorld()->GetDeltaSeconds() * TimeScaleCache / 60.f;
+		}
+	}
+
 	if (PC->WasInputKeyJustPressed(EKeys::M))
 	{
 		bChartOpen = !bChartOpen;
 		PC->bShowMouseCursor = bChartOpen;
+		// Klicks muessen das Spiel erreichen, ohne dass die Maus eingefangen und der Zeiger versteckt wird
+		if (bChartOpen)
+		{
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			PC->SetInputMode(Mode);
+		}
+		else PC->SetInputMode(FInputModeGameOnly());
 	}
 	if (!bChartOpen) return false;
 
@@ -1023,11 +1062,36 @@ bool AAntilliaShip::HandleChartInput(APlayerController* PC)
 	return true;
 }
 
+void AAntilliaShip::SetCourse(FVector2D WorldXY)
+{
+	CourseTarget = WorldXY;
+	bHasCourse = true;
+	TackSide = 0;
+	CourseWaypoints.Reset();
+	// Seeweg um Inseln und Untiefen: Kiel plus 2 m Wasser darunter
+	for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It)
+	{
+		CourseWaypoints = It->FindSeaRoute(FVector2D(GetActorLocation()), WorldXY, HullDraftM * 100.f + 200.f);
+		break;
+	}
+	if (CourseWaypoints.Num() == 0) CourseWaypoints.Add(WorldXY);
+}
+
 float AAntilliaShip::CourseRudder(float DeltaSeconds)
 {
 	const FVector2D Me(GetActorLocation().X, GetActorLocation().Y);
-	const FVector2D To = CourseTarget - Me;
-	if (To.Size() < 150000.f)
+	// Zwischenziele abhaken: nah dran, oder das naechste ist schon frei sichtbar
+	while (CourseWaypoints.Num() > 1)
+	{
+		bool bPass = FVector2D::Distance(CourseWaypoints[0], Me) < 60000.f;
+		if (!bPass && WorldTerrain.IsValid()) bPass = WorldTerrain->IsSeaLineClear(Me, CourseWaypoints[1], HullDraftM * 100.f + 200.f) && FVector2D::Distance(CourseWaypoints[0], Me) < 200000.f;
+		if (!bPass) break;
+		CourseWaypoints.RemoveAt(0);
+		TackSide = 0;
+	}
+	const FVector2D Aim = CourseWaypoints.Num() > 0 ? CourseWaypoints[0] : CourseTarget;
+	const FVector2D To = Aim - Me;
+	if (CourseWaypoints.Num() <= 1 && FVector2D::Distance(CourseTarget, Me) < 150000.f)
 	{
 		// angekommen (1,5 km): Segel bergen
 		bHasCourse = false;

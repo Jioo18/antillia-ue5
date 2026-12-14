@@ -293,3 +293,103 @@ UTexture2D* AAntilliaWorldTerrain::GetChartTexture()
 	ChartTex->UpdateResource();
 	return ChartTex;
 }
+
+bool AAntilliaWorldTerrain::IsSeaLineClear(FVector2D A, FVector2D B, float MinDepthCm)
+{
+	const float Len = (float)FVector2D::Distance(A, B);
+	const int32 N = FMath::Max(1, FMath::CeilToInt(Len / 10000.f)); // alle 100 m
+	for (int32 i = 0; i <= N; ++i)
+	{
+		if (GetHeightAt(FMath::Lerp(A, B, (float)i / N)) > SeaLevel - MinDepthCm) return false;
+	}
+	return true;
+}
+
+TArray<FVector2D> AAntilliaWorldTerrain::FindSeaRoute(FVector2D From, FVector2D To, float MinDepthCm)
+{
+	TArray<FVector2D> Route;
+	if (!EnsureLoaded()) return Route;
+	if (IsSeaLineClear(From, To, MinDepthCm)) { Route.Add(To); return Route; }
+
+	// Befahrbarkeitsraster: 16 Pixel (400 m) je Zelle, befahrbar wenn ueberall tief genug
+	constexpr int32 C = 16;
+	const int32 Gw = W / C, Gh = H / C;
+	const float MinDepthM = MinDepthCm / 100.f;
+	if (NavGrid.Num() != Gw * Gh || NavGridDepth != MinDepthM)
+	{
+		NavGrid.SetNumZeroed(Gw * Gh);
+		NavGridDepth = MinDepthM;
+		for (int32 gy = 0; gy < Gh; ++gy)
+			for (int32 gx = 0; gx < Gw; ++gx)
+			{
+				bool bFree = true;
+				for (int32 y = 0; y <= C && bFree; y += 4)
+					for (int32 x = 0; x <= C && bFree; x += 4)
+						if (HeightPx(gx * C + x, gy * C + y) > -MinDepthM) bFree = false;
+				NavGrid[gy * Gw + gx] = bFree ? 1 : 0;
+			}
+	}
+	const FVector2D Org = Origin();
+	const float CellW = C * CellCm;
+	auto ToCell = [&](const FVector2D& P) { return FIntPoint(FMath::Clamp(FMath::FloorToInt((P.X - Org.X) / CellW), 0, Gw - 1), FMath::Clamp(FMath::FloorToInt((P.Y - Org.Y) / CellW), 0, Gh - 1)); };
+	auto CellCenter = [&](int32 I) { return Org + (FVector2D(I % Gw, I / Gw) + 0.5f) * CellW; };
+	auto Free = [&](const FIntPoint& Pt) { return Pt.X >= 0 && Pt.Y >= 0 && Pt.X < Gw && Pt.Y < Gh && NavGrid[Pt.Y * Gw + Pt.X]; };
+	// Start/Ziel duerfen in Kuestennaehe liegen: naechste befahrbare Zelle nehmen
+	auto Nearest = [&](FIntPoint P) -> int32
+	{
+		for (int32 R = 0; R < 8; ++R)
+			for (int32 dy = -R; dy <= R; ++dy)
+				for (int32 dx = -R; dx <= R; ++dx)
+					if (FMath::Max(FMath::Abs(dx), FMath::Abs(dy)) == R && Free(P + FIntPoint(dx, dy))) return (P.Y + dy) * Gw + P.X + dx;
+		return INDEX_NONE;
+	};
+	const int32 S = Nearest(ToCell(From)), G = Nearest(ToCell(To));
+	if (S == INDEX_NONE || G == INDEX_NONE) return Route;
+
+	TArray<float> Cost; Cost.Init(TNumericLimits<float>::Max(), Gw * Gh);
+	TArray<int32> Parent; Parent.Init(INDEX_NONE, Gw * Gh);
+	struct FNode { int32 I; float F; };
+	TArray<FNode> Open;
+	auto Pred = [](const FNode& A, const FNode& B) { return A.F < B.F; };
+	const FIntPoint Gp(G % Gw, G / Gw);
+	auto Hdist = [&](int32 I) { return (float)FVector2D::Distance(FVector2D(I % Gw, I / Gw), FVector2D(Gp)); };
+	Cost[S] = 0.f;
+	Open.HeapPush({ S, Hdist(S) }, Pred);
+	static const int32 Dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, Dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+	int32 Expanded = 0;
+	while (Open.Num() > 0 && Expanded < 200000)
+	{
+		FNode N; Open.HeapPop(N, Pred, EAllowShrinking::No);
+		if (N.I == G) break;
+		++Expanded;
+		const FIntPoint P(N.I % Gw, N.I / Gw);
+		for (int32 k = 0; k < 8; ++k)
+		{
+			const FIntPoint Q(P.X + Dx[k], P.Y + Dy[k]);
+			if (!Free(Q)) continue;
+			if (k >= 4 && (!Free(FIntPoint(P.X + Dx[k], P.Y)) || !Free(FIntPoint(P.X, P.Y + Dy[k])))) continue; // keine Ecken schneiden
+			const int32 Qi = Q.Y * Gw + Q.X;
+			const float Nc = Cost[N.I] + (k < 4 ? 1.f : 1.4142f);
+			if (Nc < Cost[Qi]) { Cost[Qi] = Nc; Parent[Qi] = N.I; Open.HeapPush({ Qi, Nc + Hdist(Qi) }, Pred); }
+		}
+	}
+	if (Parent[G] == INDEX_NONE && G != S) return Route;
+
+	TArray<FVector2D> Cells;
+	for (int32 I = G; I != INDEX_NONE; I = Parent[I]) Cells.Insert(CellCenter(I), 0);
+	Cells[0] = From;
+	Cells.Last() = To;
+	// Glaetten: vom aktuellen Punkt aus den entferntesten frei sichtbaren nehmen
+	int32 Cur = 0;
+	while (Cur < Cells.Num() - 1)
+	{
+		int32 Next = Cur + 1;
+		for (int32 j = Cells.Num() - 1; j > Cur + 1; --j)
+		{
+			if (IsSeaLineClear(Cells[Cur], Cells[j], MinDepthCm * 0.7f)) { Next = j; break; }
+		}
+		Route.Add(Cells[Next]);
+		Cur = Next;
+	}
+	return Route;
+}
