@@ -376,6 +376,35 @@ def make_hull_material():
     log("Material %s erstellt (Plankengaenge, Maserung)" % path)
 
 
+def make_terrain_material():
+    """Gelaende der Karibik: Vertex-Farbe (Strand, Wald, Fels, Schelf) mal Rauschen in zwei Groessen."""
+    mat, path = _fresh_material("M_Terrain")
+    mat.set_editor_property("used_with_instanced_static_meshes", False)
+    mat.set_editor_property("two_sided", True)
+    vc = MEL.create_material_expression(mat, unreal.MaterialExpressionVertexColor, -800, 0)
+    n1 = MEL.create_material_expression(mat, unreal.MaterialExpressionNoise, -800, 200)
+    n1.set_editor_property("scale", 0.0004)
+    n1.set_editor_property("levels", 4)
+    n1.set_editor_property("output_min", 0.65)
+    n1.set_editor_property("output_max", 1.25)
+    n2 = MEL.create_material_expression(mat, unreal.MaterialExpressionNoise, -800, 400)
+    n2.set_editor_property("scale", 0.01)
+    n2.set_editor_property("levels", 2)
+    n2.set_editor_property("output_min", 0.8)
+    n2.set_editor_property("output_max", 1.15)
+    m1 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -500, 100)
+    MEL.connect_material_expressions(vc, "RGB", m1, "A")
+    MEL.connect_material_expressions(n1, "", m1, "B")
+    m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, 150)
+    MEL.connect_material_expressions(m1, "", m2, "A")
+    MEL.connect_material_expressions(n2, "", m2, "B")
+    MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    MEL.connect_material_property(vc, "A", unreal.MaterialProperty.MP_ROUGHNESS)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    log("Material %s erstellt" % path)
+
+
 def make_fx_materials():
     """Gefechtseffekte (C++: UAntilliaBattleFX). Daten je Instanz: 0 Deckkraft, 1 Gluehen, 2 Dunkelheit."""
     # Pulverdampf, Brandrauch, Holzstaub
@@ -502,6 +531,7 @@ def make_materials():
         import_flags()
         make_flag_material()
         make_hull_material()
+        make_terrain_material()
     except Exception as e:
         unreal.log_error("[Antillia] Materialien: %s" % e)
     try:
@@ -541,14 +571,8 @@ def spawn(cls, loc=(0, 0, 0), rot=(0, 0, 0), label=None):
     return a
 
 
-def build_map():
-    if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH):
-        levels.load_level(MAP_PATH)
-        for a in actors.get_all_level_actors():
-            actors.destroy_actor(a)
-    else:
-        levels.new_level(MAP_PATH)
-
+def build_environment(extent_cm=800000.0, fog_density=0.004):
+    """Ozean, Sonne, Mond, Himmel, Wolken, Dunst, Himmelslicht, Nachbearbeitung, Tageszeit. Gibt die Tageszeit zurueck."""
     # Wasser: Zone + Ozean
     try:
         zone = spawn(unreal.WaterZone, label="WaterZone")
@@ -559,14 +583,14 @@ def build_map():
         try:
             spline = ocean.get_water_spline()
             spline.clear_spline_points(False)
-            for x, y in ((-390000, -390000), (-389000, -390000), (-389000, -389000), (-390000, -389000)):
+            for x, y in ((-extent_cm * 0.49, -extent_cm * 0.49), (-extent_cm * 0.49 + 1000, -extent_cm * 0.49), (-extent_cm * 0.49 + 1000, -extent_cm * 0.49 + 1000), (-extent_cm * 0.49, -extent_cm * 0.49 + 1000)):
                 spline.add_spline_point(unreal.Vector(x, y, 0), unreal.SplineCoordinateSpace.WORLD, False)
             spline.set_closed_loop(True, True)
-            zone.set_editor_property("zone_extent", unreal.Vector2D(800000, 800000))
+            zone.set_editor_property("zone_extent", unreal.Vector2D(extent_cm, extent_cm))
             oc = ocean.get_water_body_component()
             # Ozean-Flaeche so gross wie die Zone, Kollision passend dazu
-            oc.set_editor_property("ocean_extents", unreal.Vector2D(800000, 800000))
-            oc.set_editor_property("collision_extents", unreal.Vector(400000, 400000, 10000))
+            oc.set_editor_property("ocean_extents", unreal.Vector2D(extent_cm, extent_cm))
+            oc.set_editor_property("collision_extents", unreal.Vector(extent_cm / 2, extent_cm / 2, 10000))
             # Ohne Landschaft nimmt das Wasser diese feste Tiefe fuer Farbe und Truebung.
             # Standard sind 5 m: dann ist das Wasser glasklar und man sieht ins Leere.
             oc.set_editor_property("fixed_water_depth", 100000.0)
@@ -615,7 +639,7 @@ def build_map():
     spawn(unreal.VolumetricCloud, label="Wolken")
     fog = spawn(unreal.ExponentialHeightFog, label="Dunst")
     fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
-    fc.set_editor_property("fog_density", 0.004)
+    fc.set_editor_property("fog_density", fog_density)
     fc.set_editor_property("enable_volumetric_fog", True)
 
     sky = spawn(unreal.SkyLight, (0, 0, 1500), label="Himmelslicht")
@@ -630,6 +654,18 @@ def build_map():
     tod.set_editor_property("moon", moon)
     tod.set_editor_property("sky_light", sky)
     tod.set_editor_property("hour", 15.0)
+    return tod
+
+
+def build_map():
+    if unreal.EditorAssetLibrary.does_asset_exist(MAP_PATH):
+        levels.load_level(MAP_PATH)
+        for a in actors.get_all_level_actors():
+            actors.destroy_actor(a)
+    else:
+        levels.new_level(MAP_PATH)
+
+    tod = build_environment()
 
     # Schoner mit Platzhalter-Rumpf (Wuerfel in Schiffsgroesse), bis ein echtes Modell eingesetzt ist
     ship = spawn(unreal.AntilliaShip, (0, 0, 0), (0, 0, 0), "Fortuna (Schoner)")
@@ -717,7 +753,8 @@ def build_map():
     log("Testkarte gespeichert: " + MAP_PATH)
 
 
-import_tables()
-make_materials()
-build_map()
+if not globals().get("ANTILLIA_LIBRARY"):
+    import_tables()
+    make_materials()
+    build_map()
 log("Fertig. Play druecken: A/D Ruder, W/S Segel, 1/2/3 Zeitraffer, rechte Maustaste Kamera.")

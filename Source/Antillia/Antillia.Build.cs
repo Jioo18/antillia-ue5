@@ -6,7 +6,7 @@ public class Antillia : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new string[] {
-			"Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent", "Water", "RenderCore", "RHI"
+			"Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent", "Water", "RenderCore", "RHI", "ImageWrapper"
 		});
 	}
 }

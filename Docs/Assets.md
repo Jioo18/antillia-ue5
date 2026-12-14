@@ -90,3 +90,9 @@ Eingebaut:
   https://sketchfab.com/3d-models/bounty-1d13dbcab1224d54adef7dcf760ede5f
 - „Baltic cutter, Snapp Opp type“ von Museovirasto – Finnish Heritage Agency, CC BY 4.0, Sketchfab (`/Game/Ships/BalticCutter`):
   https://sketchfab.com/3d-models/baltic-cutter-snapp-opp-type-2b4afbe5ce054b2489fc11fc18e156ae
+
+## Karte
+
+| Daten | Quelle | Lizenz | Verwendung |
+|---|---|---|---|
+| Küstenlinien (ne_10m_land, ne_10m_minor_islands) | Natural Earth, naturalearthdata.com | gemeinfrei (Public Domain) | Content/Data/World/Caribbean_Height.png, erzeugt mit Tools/gen_caribbean_heightmap.py. Höhen im Landesinneren sind prozedural, nicht echt. |
