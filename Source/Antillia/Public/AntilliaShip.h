@@ -130,6 +130,8 @@ private:
 
 	TWeakObjectPtr<class UWaterBodyComponent> WaterBody;
 	float BattleLogTimer = 0.f;
+	int32 LogFrames = 0;
+	double LogRealSeconds = 0.0;
 	bool bWreckTestDone = false, bWreckTarget = false;
 	float WaveZ = 0.f;
 	/** KI: Kurs nach Linie, Gegner und Wind */

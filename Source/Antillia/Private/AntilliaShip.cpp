@@ -20,6 +20,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/App.h"
+#include "RenderTimer.h"
+#include "DynamicRHI.h"
 #include "WaterBodyActor.h"
 #include "WaterBodyComponent.h"
 
@@ -401,11 +403,15 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		if (bBattleLog)
 		{
 			BattleLogTimer += DeltaSeconds;
+			LogFrames += 1; LogRealSeconds += FApp::GetDeltaTime(); // FPS als Mittel ueber das Intervall, nicht ein Einzelbild
 			if (BattleLogTimer >= 10.f)
 			{
 				BattleLogTimer = 0.f;
-				UE_LOG(LogTemp, Display, TEXT("[Gefecht] t=%.0f fps=%.0f %s (Team %d) x=%.0f y=%.0f Kurs %.0f Wind %.0f %.1f kn KI=%s | %s | %s"),
-					GetWorld()->GetTimeSeconds(), 1.0 / FMath::Max(FApp::GetDeltaTime(), 1e-4), *ShipName.ToString(), Team, GetActorLocation().X, GetActorLocation().Y,
+				const double AvgFps = LogFrames / FMath::Max(LogRealSeconds, 1e-3);
+				LogFrames = 0; LogRealSeconds = 0.0;
+				UE_LOG(LogTemp, Display, TEXT("[Gefecht] t=%.0f fps=%.0f (Spiel %.1f ms, Render %.1f ms, GPU %.1f ms) %s (Team %d) x=%.0f y=%.0f Kurs %.0f Wind %.0f %.1f kn KI=%s | %s | %s"),
+					GetWorld()->GetTimeSeconds(), AvgFps,
+					FPlatformTime::ToMilliseconds(GGameThreadTime), FPlatformTime::ToMilliseconds(GRenderThreadTime), FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()), *ShipName.ToString(), Team, GetActorLocation().X, GetActorLocation().Y,
 					GetActorRotation().Yaw, RelativeWindDeg(), SpeedKnots, *AIState,
 					*Damage->GetStatusText(), Gunnery ? *Gunnery->GetStatusText() : TEXT("-"));
 			}

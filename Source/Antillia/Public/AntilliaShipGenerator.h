@@ -138,6 +138,8 @@ private:
 	FVector BowspritRoot = FVector::ZeroVector;
 
 	float CurBrace = 0.f, CurFill = 0.6f, CurSet = 0.65f, CurWindRel = 180.f;
+	/** Stand der zuletzt gebauten Segel und Zeit seitdem (Segel nur neu bauen, wenn sich sichtbar etwas geaendert hat) */
+	float BuiltBrace = 0.f, BuiltFill = 0.6f, BuiltSet = 0.65f, SinceSailBuild = 0.f;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FlagMID;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PennantMID;
 	void BuildFlags(bool bCreate);

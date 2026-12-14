@@ -69,6 +69,9 @@ private:
 	int32 NextLight = 0;
 	float SmokeRebuild = 0.f;
 	bool bNewSmoke = false;
+	double FxMs = 0.0;
+	int32 FxFrames = 0;
+	float FxLogTimer = 0.f;
 
 	UPROPERTY() TObjectPtr<AActor> RenderActor;
 	UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> SmokeMesh;

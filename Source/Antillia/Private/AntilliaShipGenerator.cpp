@@ -1028,9 +1028,20 @@ void UAntilliaShipGenerator::UpdateSails(float BraceDeg, float Fill, float SetAm
 	const float NewBrace = FMath::FInterpTo(CurBrace, BraceDeg, Dt, 0.8f);
 	const float NewFill = FMath::FInterpTo(CurFill, Fill, Dt, 1.5f);
 	const float NewSet = FMath::FInterpConstantTo(CurSet, SetAmount, Dt, 0.35f);
-	const bool bChanged = FMath::Abs(NewBrace - CurBrace) > 0.05f || FMath::Abs(NewFill - CurFill) > 0.003f || FMath::Abs(NewSet - CurSet) > 0.001f;
 	CurBrace = NewBrace; CurFill = NewFill; CurSet = NewSet;
-	if (bChanged) BuildSailGeometry(false);
+	// Segel nur neu bauen, wenn sie sich gegenueber dem zuletzt gebauten Stand sichtbar geaendert haben,
+	// und hoechstens ~12 Mal pro Sekunde. Vorher lief BuildSailGeometry bei jeder Boe auf allen Schiffen
+	// in jedem Bild (Fill haengt vom Wind ab, FInterpTo naehert sich nur asymptotisch): im Testgefecht
+	// kostete das bis ~190 ms pro Bild auf dem Spiel-Thread.
+	SinceSailBuild += Dt;
+	const bool bSetting = FMath::Abs(CurSet - BuiltSet) > 0.004f; // Segel setzen/bergen sieht man deutlich
+	const bool bChanged = bSetting || FMath::Abs(CurBrace - BuiltBrace) > 0.6f || FMath::Abs(CurFill - BuiltFill) > 0.025f;
+	if (bChanged && SinceSailBuild >= (bSetting ? 0.05f : 0.08f))
+	{
+		BuiltBrace = CurBrace; BuiltFill = CurFill; BuiltSet = CurSet;
+		SinceSailBuild = 0.f;
+		BuildSailGeometry(false);
+	}
 }
 
 TArray<FVector> UAntilliaShipGenerator::GetGunMuzzles(int32 Side) const

@@ -54,6 +54,7 @@ bool UAntilliaBattleFX::EnsureRender()
 		C->SetStaticMesh(Mesh);
 		if (UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, MatPath)) C->SetMaterial(0, M);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCanEverAffectNavigation(false); // sonst Navigations-Updates bei jeder Instanzaenderung
 		C->SetCastShadow(bShadow);
 		C->NumCustomDataFloats = CustomFloats;
 		C->SetupAttachment(Root);
@@ -127,13 +128,13 @@ void UAntilliaBattleFX::AddMuzzle(const FVector& Muzzle, const FVector& Dir, flo
 		S.Vel = ShipVelocity * 0.3f + Dir * FMath::Lerp(2600.f, 700.f, T) * Size + FMath::VRand() * 150.f;
 		const float R0 = FMath::FRandRange(180.f, 320.f) * Size;
 		S.Scale0 = FVector(R0);
-		S.Scale1 = FVector(FMath::FRandRange(1300.f, 2000.f) * Size);
+		S.Scale1 = FVector(FMath::FRandRange(2200.f, 3400.f) * Size); // groesser: Breitseiten-Rauch stand bis in die Marsen (vorher flache Baenke ueber dem Wasser)
 		S.Life = FMath::FRandRange(55.f, 85.f);
 		S.Opacity = FMath::FRandRange(0.55f, 0.75f);
 		S.Glow = i == 0 ? 0.6f : 0.25f;
 		S.Dark = FMath::FRandRange(0.f, 0.04f); // Schwarzpulverdampf ist fast weiss
 		S.Drag = 2.2f;
-		S.Rise = FMath::FRandRange(8.f, 25.f);
+		S.Rise = FMath::FRandRange(25.f, 60.f);
 		S.WindFollow = FMath::FRandRange(0.6f, 0.9f);
 		S.Rot = FQuat(FVector::UpVector, FMath::FRandRange(0.f, 2.f * PI));
 	}
@@ -258,6 +259,17 @@ void UAntilliaBattleFX::Tick(float DeltaTime)
 {
 	if (!RenderActor) return;
 	const float Dt = FMath::Min(DeltaTime, 0.1f);
+	const double TickStart = FPlatformTime::Seconds();
+	ON_SCOPE_EXIT
+	{
+		// Messung fuer Tests: mittlere Zeit pro Bild alle 10 s ins Protokoll
+		FxMs += (FPlatformTime::Seconds() - TickStart) * 1000.0; ++FxFrames; FxLogTimer += DeltaTime;
+		if (FxLogTimer >= 10.f)
+		{
+			UE_LOG(LogTemp, Display, TEXT("[Gefecht] Effekte: %.2f ms/Bild, %d Teile"), FxMs / FMath::Max(FxFrames, 1), Parts.Num());
+			FxMs = 0.0; FxFrames = 0; FxLogTimer = 0.f;
+		}
+	};
 
 	FVector Wind = FVector::ZeroVector;
 	if (const UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>())
@@ -339,20 +351,41 @@ void UAntilliaBattleFX::Tick(float DeltaTime)
 		}
 	}
 
+	// Instanzen in place aktualisieren. Vorher wurde jedes Mal ClearInstances + AddInstances gemacht:
+	// bei ~3000 Rauchballen kostete das im Testgefecht rund 190 ms pro Bild (5 FPS).
+	// Jetzt nur Anzahl angleichen (am Ende anfuegen/entfernen) und Transformationen gesammelt setzen.
 	auto Push = [](UInstancedStaticMeshComponent* C, const TArray<FTransform>& X, const TArray<float>& Data, int32 NumFloats)
 	{
 		if (!C) return;
-		C->ClearInstances();
-		if (X.Num() == 0) return;
-		C->AddInstances(X, false, true);
+		const int32 Have = C->GetInstanceCount();
+		if (X.Num() == 0)
+		{
+			if (Have > 0) C->ClearInstances();
+			return;
+		}
+		if (Have > X.Num())
+		{
+			TArray<int32> Remove;
+			for (int32 i = X.Num(); i < Have; ++i) Remove.Add(i);
+			C->RemoveInstances(Remove);
+		}
+		const int32 Common = FMath::Min(Have, X.Num());
+		if (Common > 0)
+		{
+			C->BatchUpdateInstancesTransforms(0, TArray<FTransform>(X.GetData(), Common), true, false, true);
+		}
+		if (X.Num() > Have)
+		{
+			C->AddInstances(TArray<FTransform>(X.GetData() + Have, X.Num() - Have), false, true);
+		}
 		if (NumFloats > 0)
 		{
 			for (int32 i = 0; i < X.Num(); ++i)
 			{
 				C->SetCustomData(i, TArrayView<const float>(Data.GetData() + i * NumFloats, NumFloats), false);
 			}
-			C->MarkRenderStateDirty();
 		}
+		C->MarkRenderStateDirty();
 	};
 	// Rauch bewegt sich langsam: 20 Mal pro Sekunde neu aufbauen reicht (spart viel Zeit bei Tausenden Ballen),
 	// ausser es sind gerade neue Ballen dazugekommen
