@@ -7,16 +7,33 @@ void UAntilliaEconomy::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 	Goods = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Goods.DT_Goods"));
 	Ports = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Ports.DT_Ports"));
+	// Proviant und Trinkwasser (DT_Goods.csv); falls die Tabelle noch nicht neu eingelesen ist, hier ergaenzen
+	if (Goods)
+	{
+		auto Ensure = [this](const TCHAR* Id, const TCHAR* Name, int32 Price)
+		{
+			if (Goods->FindRow<FGoodRow>(Id, TEXT("Economy"), false)) return;
+			FGoodRow R;
+			R.DisplayName = FText::FromString(Name);
+			R.BasePrice = Price;
+			Goods->AddRow(Id, R);
+		};
+		Ensure(TEXT("provisions"), TEXT("Proviant"), 14);
+		Ensure(TEXT("water"), TEXT("Trinkwasser"), 2);
+	}
 }
 
 void UAntilliaEconomy::EnsureMarket(FName Port)
 {
-	if (Markets.Contains(Port) || !Goods) return;
+	if (!Goods) return;
+	// Auch nach dem Laden aelterer Spielstaende: neue Waren (Proviant, Wasser) nachtragen
+	if (const TMap<FName, FStock>* Have = Markets.Find(Port); Have && Have->Num() >= Goods->GetRowNames().Num()) return;
 	const FPortRow* Row = Ports ? Ports->FindRow<FPortRow>(Port, TEXT("Economy")) : nullptr;
-	TMap<FName, FStock>& M = Markets.Add(Port);
+	TMap<FName, FStock>& M = Markets.FindOrAdd(Port);
 	FRandomStream Rng(GetTypeHash(Port));
 	for (const FName& G : Goods->GetRowNames())
 	{
+		if (M.Contains(G)) continue;
 		FStock S;
 		const bool bProd = Row && Row->Produces.Contains(G);
 		const bool bDem = Row && Row->Demands.Contains(G);
@@ -24,6 +41,9 @@ void UAntilliaEconomy::EnsureMarket(FName Port)
 		S.Target = bProd ? 260.f : (bDem ? 15.f : 60.f);
 		if (Row && (Row->FreePort || Row->PirateHaven)) S.Target = FMath::Max(S.Target, 50.f);
 		if (G == TEXT("silver")) S.Target = bProd ? 40.f : 4.f;
+		// Schiffsbedarf gibt es in jedem Hafen reichlich (Wasser aus Brunnen und Zisternen)
+		if (G == TEXT("provisions")) S.Target = 240.f;
+		if (G == TEXT("water")) S.Target = 600.f;
 		S.Stock = S.Target * Rng.FRandRange(0.7f, 1.3f);
 		M.Add(G, S);
 	}

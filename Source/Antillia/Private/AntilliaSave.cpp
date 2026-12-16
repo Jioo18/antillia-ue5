@@ -56,6 +56,11 @@ namespace
 			O.Crew = D->Crew;
 			O.Morale = D->Morale;
 			O.Water = D->Water;
+			O.Marines = D->Marines;
+			O.Officers = D->Officers;
+			O.Wounded = D->Wounded;
+			O.Drill = D->Drill;
+			O.MoraleCap = D->MoraleCap;
 		}
 	}
 
@@ -75,9 +80,20 @@ namespace
 		D->Crew = FMath::Clamp(O.Crew, 0, D->MaxCrew);
 		D->Morale = O.Morale;
 		D->Water = O.Water;
+		if (O.Officers >= 0)
+		{
+			D->Marines = FMath::Clamp(O.Marines, 0, D->Crew);
+			D->Officers = FMath::Clamp(O.Officers, 0, D->Crew);
+			D->Wounded = FMath::Max(0, O.Wounded);
+			D->Drill = O.Drill;
+			D->MoraleCap = O.MoraleCap;
+		}
 		S->HullPoints = S->MaxHull * D->GetHullFraction();
 	}
 }
+
+void AntilliaSaveShip(const AAntilliaShip* S, FAntilliaSavedShip& O) { SaveShip(S, O); }
+void AntilliaApplyShipDamage(AAntilliaShip* S, const FAntilliaSavedShip& O) { ApplyShipDamage(S, O); }
 
 void UAntilliaEconomy::ExportState(UAntilliaSaveGame* S) const
 {
@@ -179,6 +195,13 @@ bool AAntilliaShip::SaveGameState(const TCHAR* Reason)
 	S->Wanted = Car->Wanted.Array();
 	S->Prizes = Car->Prizes;
 	S->FlagDesign = Car->FlagDesign;
+	S->CrewLastDay = Car->CrewLastDay;
+	S->UnpaidDays = Car->UnpaidDays;
+	S->PrizeCrewAway = Car->PrizeCrewAway;
+	S->WageAcc = Car->WageAcc;
+	S->HomePort = Car->HomePort;
+	S->Warehouse = Car->Warehouse;
+	S->Docked = Car->Docked;
 	for (const AAntilliaShip* F : GetPlayerFleet()) SaveShip(F, S->Fleet.AddDefaulted_GetRef());
 	S->bHasCourse = bHasCourse;
 	S->CourseTarget = CourseTarget;
@@ -212,37 +235,18 @@ AAntilliaShip* AAntilliaShip::LoadGameState()
 	Car->Wanted = TSet<FName>(S->Wanted);
 	Car->Prizes = S->Prizes;
 	Car->FlagDesign = S->FlagDesign;
+	Car->CrewLastDay = S->CrewLastDay;
+	Car->UnpaidDays = S->UnpaidDays;
+	Car->PrizeCrewAway = S->PrizeCrewAway;
+	Car->WageAcc = S->WageAcc;
+	Car->HomePort = S->HomePort;
+	Car->Warehouse = S->Warehouse;
+	Car->Docked = S->Docked;
 	Car->InvalidateFlag();
 
 	// Flotte: alle bisherigen Begleiter fort, das Flaggschiff behalten, wenn es dasselbe Schiff ist
 	for (AAntilliaShip* F : GetPlayerFleet()) if (F != this) F->Destroy();
-	auto Spawn = [&](const FAntilliaSavedShip& O, bool bFlag) -> AAntilliaShip*
-	{
-		const FTransform Xf(FRotator(0.f, O.Yaw, 0.f), FVector(O.Location.X, O.Location.Y, GetActorLocation().Z));
-		AAntilliaShip* N = GetWorld()->SpawnActorDeferred<AAntilliaShip>(AAntilliaShip::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (!N) return nullptr;
-		N->AutoPossessPlayer = EAutoReceiveInput::Disabled;
-		N->AutoPossessAI = EAutoPossessAI::Disabled;
-		N->ShipTable = ShipTable;
-		N->WoodTable = WoodTable;
-		N->DesignTable = DesignTable;
-		N->ShipDesign = O.Design;
-		N->ShipClass = O.ShipClass;
-		N->FrameWood = O.FrameWood;
-		N->PlankWood = O.PlankWood;
-		N->PaintChoice = O.Paint;
-		N->ForceNation = Car->GetPlayerFlag();
-		N->bAlwaysGenerate = true;
-		N->bAutoFire = !bFlag;
-		N->bShowDebugHud = bFlag;
-		N->Team = Team;
-		N->bPlayerFleet = true;
-		N->LineSpacing = 22500.f;
-		N->TimeScaleCache = TimeScaleCache;
-		N->FinishSpawning(Xf);
-		N->ShipName = FText::FromString(O.Name);
-		return N;
-	};
+	auto Spawn = [&](const FAntilliaSavedShip& O, bool bFlag) -> AAntilliaShip* { return SpawnSavedShip(O, bFlag); };
 
 	AAntilliaShip* Flag = this;
 	const FAntilliaSavedShip& F0 = S->Fleet[0];

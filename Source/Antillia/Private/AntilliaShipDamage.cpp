@@ -21,6 +21,9 @@ void UAntilliaShipDamage::Setup(float InMaxHull, float InArmor, int32 InCrew, in
 	Armor = InArmor;
 	MaxCrew = FMath::Max(InCrew, 1);
 	Crew = MaxCrew;
+	Wounded = 0;
+	Marines = FMath::Min(Marines, Crew);
+	Officers = FMath::Min(Officers, Crew);
 	GunsPerSide = FMath::Max(InGunsPerSide, 0);
 	GunsPort = GunsStarboard = GunsPerSide;
 	LengthCm = LengthM * 100.f;
@@ -64,6 +67,12 @@ void UAntilliaShipDamage::Casualty(int32 Count)
 {
 	Count = FMath::Clamp(Count, 0, Crew);
 	if (Count <= 0) return;
+	// Marinesoldaten und Offiziere fallen anteilig; etwa 6 von 10 Getroffenen sind verwundet und kommen spaeter zurueck
+	auto Share = [&](int32& Part) { const float E = (float)Count * Part / FMath::Max(Crew, 1); int32 N = FMath::FloorToInt(E); if (FMath::FRand() < E - N) ++N; Part = FMath::Max(0, Part - N); };
+	Share(Marines);
+	Share(Officers);
+	int32 Hurt = FMath::FloorToInt(Count * 0.6f); if (FMath::FRand() < Count * 0.6f - Hurt) ++Hurt;
+	Wounded += Hurt;
 	Crew -= Count;
 	Casualties += Count;
 	// Verluste druecken die Moral, relativ zur Besatzung
@@ -243,7 +252,16 @@ float UAntilliaShipDamage::GetReloadFactor() const
 	const float CrewFrac = (float)Crew / MaxCrew;
 	const float CrewFactor = 1.f / FMath::Clamp(CrewFrac * 1.4f, 0.25f, 1.f);
 	const float MoraleFactor = 1.f + (1.f - FMath::Clamp(Morale / 100.f, 0.f, 1.f)) * 0.4f;
-	return CrewFactor * MoraleFactor;
+	// Drill: eine eingespielte Geschuetzmannschaft laedt ein Drittel schneller als eine frisch angeheuerte
+	const float DrillFactor = 1.25f - 0.45f * FMath::Clamp(Drill, 0.f, 100.f) / 100.f;
+	return CrewFactor * MoraleFactor * DrillFactor;
+}
+
+float UAntilliaShipDamage::GetHandlingFactor() const
+{
+	// Wenden, Halsen und Brassen: Ausbildung und genug Haende (die Haelfte der Sollstaerke reicht noch fuer volle Manoever)
+	const float Hands = FMath::Clamp((float)Crew / FMath::Max(MaxCrew, 1) * 2.f, 0.45f, 1.f);
+	return (0.8f + 0.35f * FMath::Clamp(Drill, 0.f, 100.f) / 100.f) * Hands;
 }
 
 float UAntilliaShipDamage::GetSinkOffset() const
@@ -375,7 +393,9 @@ void UAntilliaShipDamage::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 
 	// Moral erholt sich langsam, solange es nicht zu schlimm steht
-	Morale = FMath::Clamp(Morale + Dt * 0.05f, 0.f, 100.f);
+	// ... aber nur bis zur Stimmung an Bord (unbezahlte Heuer, Hunger, Durst)
+	if (Morale < MoraleCap) Morale = FMath::Min(Morale + Dt * 0.05f, MoraleCap);
+	Morale = FMath::Clamp(Morale, 0.f, 100.f);
 
 	// --- Sinken oder Kentern ---
 	const float HullFrac = GetHullFraction();

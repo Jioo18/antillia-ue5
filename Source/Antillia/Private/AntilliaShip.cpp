@@ -100,6 +100,7 @@ void AAntilliaShip::SetupCombat()
 	Damage->Setup(MaxHull, ArmorValue, CrewSize, PerSide, HullLengthM, HullBeamM, HullDraftM, GetDeckHeightCm(), Generator && Generator->IsVisible() ? Generator.Get() : nullptr);
 	Gunnery->Setup(this, GunCaliber, PerSide);
 	Gunnery->bAutoFire = bAutoFire;
+	InitCrewMix();
 }
 
 float AAntilliaShip::GetDeckHeightCm() const
@@ -589,7 +590,8 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		const float RelW = RelativeWindDeg();
 		if (FMath::Abs(RelW) < (bForeAftRig ? 40.f : 55.f)) IronsYaw = -(RelW >= 0.f ? 1.f : -1.f) * TurnRateDeg * 0.5f;
 	}
-	YawRate = FMath::FInterpTo(YawRate, Rudder * TurnRateDeg * Steerage + IronsYaw, Dt, 1.5f);
+	const float Handling = Damage ? Damage->GetHandlingFactor() : 1.f; // Ausbildung und Haende an den Brassen
+	YawRate = FMath::FInterpTo(YawRate, Rudder * TurnRateDeg * Steerage * Handling + IronsYaw, Dt, 1.5f * Handling);
 
 	FRotator Rot = GetActorRotation();
 	Rot.Yaw += YawRate * Dt;
@@ -1134,6 +1136,9 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	UpdateFleetCargo();
 	FleetTestTick(PC);
 	LiveryTest(PC);
+	CrewTest(PC);
+	HomeTest(PC);
+	if (CheckShipLost(PC, GetWorld()->GetDeltaSeconds())) return true;
 
 	// Automatischer Handelstest ohne Tastatur (offscreen): -AntilliaTradeTest=<Zielhafen>
 	// 8 s: im naechsten Hafen einlaufen, 30 Zucker kaufen; 25 s: zum Zielhafen versetzen; 30 s: allen Zucker verkaufen.
@@ -1289,11 +1294,16 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 		NearPort = Best;
 		for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Eco->SyncDay(It->CampaignDay); break; }
 	}
+	CrewDayTick(NearPort.Get());
 
 	AAntilliaPort* Port = NearPort.Get();
 	UAntilliaCareer* Career = GetGameInstance()->GetSubsystem<UAntilliaCareer>();
 	const FPortRow* PortRow = (Port && Port->PortTable) ? Port->PortTable->FindRow<FPortRow>(Port->PortId, TEXT("Hafen")) : nullptr;
 	const bool bPortOpenToUs = !Career || !Port || Career->IsPortOpen(Port->Nation, PortRow && PortRow->PirateHaven, PortRow && PortRow->FreePort);
+
+	// I: Schiffsbuch (Mannschaft, Vorraete, Kanonen, Schaeden; im Hafen Anheuern)
+	if (bLogOpen) return HandleLogInput(PC, Port);
+	if (PC->WasInputKeyJustPressed(EKeys::I)) { bLogOpen = true; LogSel = 0; if (Career) Career->CrewNews.Reset(); return true; }
 
 	if (!bPortOpen)
 	{
@@ -1325,6 +1335,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 			bAnchored = true;
 			MarketSel = 0;
 			Eco->LastTradeText.Reset();
+			OnEnterPortCrew(Port);
 			SaveGameState(*FString::Printf(TEXT("Einlaufen in %s"), *Port->PortName.ToString()));
 		}
 		return false;
@@ -1334,6 +1345,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	// Y: Werft (nur in Haefen mit Werft)
 	if (bYardOpen) return HandleYardInput(PC, Port);
 	// U: Anstrich (Werft), J: eigene Flagge (Segelmacher, in jedem Hafen)
+	if (bHomeOpen) return HandleHomeInput(PC, Port);
 	if (bPaintOpen) return HandlePaintInput(PC, Port);
 	if (bFlagOpen) return HandleFlagInput(PC, Port);
 	if (PC->WasInputKeyJustPressed(EKeys::U))
@@ -1351,6 +1363,8 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 			return true;
 		}
 	}
+	// V: Heimathafen (einrichten; Lagerhaus und Liegeplatz)
+	if (PC->WasInputKeyJustPressed(EKeys::V)) { bHomeOpen = true; HomeSel = 0; Eco->LastTradeText.Reset(); return true; }
 	if (PC->WasInputKeyJustPressed(EKeys::Y))
 	{
 		if (GetYardOffers(Port).Num() > 0 || GetPlayerFleet().Num() > 1) { bYardOpen = true; YardSel = 0; Eco->LastTradeText.Reset(); return true; }
@@ -1589,6 +1603,7 @@ void AAntilliaShip::TakePrize(AAntilliaShip* Prize)
 	if (Taken > 0) { Eco->Cargo.FindOrAdd(G) += Taken; CargoTxt = FString::Printf(TEXT(" und %d %s"), Taken, *G.ToString()); }
 	Eco->LastTradeText = FString::Printf(TEXT("Prise %s genommen: %d Taler%s"), *Prize->ShipName.ToString(), Loot, *CargoTxt);
 	if (Career) Career->Prizes++;
+	if (const int32 Pc = DetachPrizeCrew(Prize); Pc > 0) Eco->LastTradeText += FString::Printf(TEXT(", %d Mann Prisenbesatzung abgestellt"), Pc);
 	Prize->SetLifeSpan(2.f);
 	PrizeInReach = nullptr;
 	if (GEngine) GEngine->AddOnScreenDebugMessage(20, 8.f, FColor(240, 210, 120), Eco->LastTradeText);

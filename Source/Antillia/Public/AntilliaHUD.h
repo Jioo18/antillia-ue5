@@ -24,6 +24,8 @@ private:
 	void DrawSoundPanel(class AAntilliaShip* Ship);
 	void DrawPaint(class AAntilliaShip* Ship);
 	void DrawFlagDesigner(class AAntilliaShip* Ship);
+	void DrawShipLog(class AAntilliaShip* Ship);
+	void DrawHome(class AAntilliaShip* Ship, class AAntilliaPort* Port);
 	/** Pergament mit Titel, gibt die Innenraender zurueck */
 	void DrawParchment(float X0, float Y0, float W, float H, const FString& Title, float& L, float& R, float& Y);
 };

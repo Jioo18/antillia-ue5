@@ -389,4 +389,63 @@ private:
 	bool HandlePaintInput(APlayerController* PC, class AAntilliaPort* Port);
 	bool HandleFlagInput(APlayerController* PC, class AAntilliaPort* Port);
 	void LiveryTest(APlayerController* PC);
+
+	// --- Mannschaft und Schiffsbuch (Taste I, AntilliaCrew.cpp) ---
+public:
+	bool IsLogOpen() const { return bLogOpen; }
+	int32 GetLogSel() const { return LogSel; }
+	/** Zusammensetzung nach Schiffsklasse und Rolle (Offiziere, Marinesoldaten, Drill); nach Setup */
+	void InitCrewMix();
+	/** Soll an Offizieren und Marinesoldaten fuer dieses Schiff */
+	int32 GetOfficerTarget() const;
+	int32 GetMarineTarget() const;
+	/** Heuer der ganzen Flotte je Tag (Taler) */
+	float GetFleetWagesPerDay() const;
+	/** Koepfe an Bord der Flotte (gesund und verwundet) */
+	int32 GetFleetMen() const;
+	/** Verbrauch je Mann und Tag (Tonnen): 1,6 kg Zwieback, Poekelfleisch, Erbsen; 4,5 l Wasser */
+	static constexpr float FoodPerManDay = 0.0016f;
+	static constexpr float WaterPerManDay = 0.0045f;
+	/** Angebot an Seeleuten / Marinesoldaten im Hafen (0, wenn keine) */
+	int32 GetHireSailors(const class AAntilliaPort* Port) const;
+	int32 GetHireMarines(const class AAntilliaPort* Port) const;
+	static int32 SailorBounty(const class AAntilliaPort* Port);
+	static constexpr int32 MarineBounty = 15;
+	static constexpr int32 OfficerBounty = 60;
+	/** Prisenbesatzung abstellen (beim Nehmen einer Prise) */
+	int32 DetachPrizeCrew(const AAntilliaShip* Prize);
+	/** Beim Einlaufen: Prisenbesatzungen kehren zurueck, Fahnenflucht bei schlechter Stimmung */
+	void OnEnterPortCrew(class AAntilliaPort* Port);
+private:
+	bool bLogOpen = false;
+	int32 LogSel = 0;
+	int32 CrewTestStep = 0;
+	void CrewDayTick(class AAntilliaPort* Port);
+	void CrewDay(class AAntilliaPort* Port, FString& News);
+	bool HandleLogInput(APlayerController* PC, class AAntilliaPort* Port);
+	int32 HireCrew(AAntilliaShip* S, class AAntilliaPort* Port, bool bMarines);
+	int32 BuyStores(class AAntilliaPort* Port, int32 Days);
+	void CrewTest(APlayerController* PC);
+
+	// --- Heimathafen (Taste V, AntilliaHome.cpp) ---
+public:
+	bool IsHomeOpen() const { return bPortOpen && bHomeOpen; }
+	int32 GetHomeSel() const { return HomeSel; }
+	/** Zeilen der Heimathafen-Liste: Waren (Lager und Ladung), dann Schiffe der Flotte, dann abgelegte Schiffe */
+	struct FHomeRow { int32 Kind = 0; FName Good; int32 Index = -1; };
+	TArray<FHomeRow> GetHomeRows() const;
+	static int32 HomePortPrice(const class AAntilliaPort* Port);
+	static constexpr int32 MaxDocked = 3;
+	/** Schiff aus einem Spielstand-Eintrag bauen (Laden, Liegeplatz, Neubeginn) */
+	AAntilliaShip* SpawnSavedShip(const struct FAntilliaSavedShip& O, bool bFlag);
+private:
+	bool bHomeOpen = false;
+	int32 HomeSel = 0;
+	float LostTimer = 0.f;
+	int32 HomeTestStep = 0;
+	bool HandleHomeInput(APlayerController* PC, class AAntilliaPort* Port);
+	/** Flaggschiff verloren: naechstes Schiff der Flotte uebernehmen oder im Heimathafen neu beginnen */
+	bool CheckShipLost(APlayerController* PC, float Dt);
+	void RestartAtHome(APlayerController* PC);
+	void HomeTest(APlayerController* PC);
 };

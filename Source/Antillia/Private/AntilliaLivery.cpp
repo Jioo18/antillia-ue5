@@ -22,6 +22,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "ImageUtils.h"
+#include "AntilliaSave.h"
 
 namespace
 {
@@ -144,7 +145,11 @@ void AAntilliaShip::RebuildLook()
 {
 	// Neu bauen (der Generator faerbt den Rumpf beim Bauen), Flagge und Wimpel danach wiederherstellen
 	const FName Flying = Nation;
+	// Schaeden und Mannschaft bleiben, wie sie sind (der Neubau setzt sonst alles auf neu)
+	FAntilliaSavedShip Keep;
+	AntilliaSaveShip(this, Keep);
 	ApplyClassStats();
+	AntilliaApplyShipDamage(this, Keep);
 	SetFlagNation(Flying);
 	ApplyCustomFlags();
 }

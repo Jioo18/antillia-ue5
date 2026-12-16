@@ -46,6 +46,20 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 Crew = 100;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 MaxCrew = 100;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") float Morale = 100.f;
+	// Mannschaft im Einzelnen (Teil von Crew): Marinesoldaten und Offiziere; Verwundete zaehlen nicht zu Crew
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Mannschaft") int32 Marines = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Mannschaft") int32 Officers = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Mannschaft") int32 Wounded = 0;
+	/** Ausbildung 0..100: Geschuetzdrill, Segelmanoever, Entern */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Mannschaft") float Drill = 50.f;
+	/** Stimmung an Bord (Heuer, Proviant, Wasser): die Gefechtsmoral erholt sich nur bis hierhin */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Mannschaft") float MoraleCap = 100.f;
+	/** Faktor fuer Wenden und Manoever (Ausbildung, genug Haende an den Brassen) */
+	float GetHandlingFactor() const;
+	/** Faktor fuer die Kampfkraft beim Entern (Ausbildung) */
+	float GetDrillCombatFactor() const { return 0.85f + 0.3f * FMath::Clamp(Drill, 0.f, 100.f) / 100.f; }
+	/** Ausbildung steigt (Gefecht, Seezeit), hoechstens bis 100 */
+	void AddDrill(float D) { Drill = FMath::Clamp(Drill + D, 0.f, 100.f); }
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 GunsPort = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 GunsStarboard = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") int32 GunsPerSide = 0;

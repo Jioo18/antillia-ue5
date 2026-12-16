@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "AntilliaTypes.h"
+#include "AntilliaSave.h"
 #include "AntilliaCareer.generated.h"
 
 class AAntilliaShip;
@@ -57,6 +58,23 @@ public:
 	void InvalidateFlag() { FlagTex = nullptr; PennantTex = nullptr; }
 	/** Flagge in Pixel zeichnen (sRGB), auch fuer Vorschau und Test */
 	static void RenderFlag(const TArray<uint8>& Design, bool bPennant, int32 W, int32 H, TArray<FColor>& Out);
+	// Mannschaft der Flotte (Schiffsbuch): Abrechnung je Spieltag
+	UPROPERTY() int32 CrewLastDay = -1;
+	UPROPERTY() int32 UnpaidDays = 0;
+	UPROPERTY() int32 PrizeCrewAway = 0;
+	/** Offene Heuer (Taler, auch Rueckstand) und angebrochene Tonnen Proviant/Wasser */
+	UPROPERTY() float WageAcc = 0.f;
+	float FoodAcc = 0.f, WaterAcc = 0.f;
+	bool bHungry = false, bThirsty = false;
+	/** Angebot zum Anheuern je Hafen (erholt sich Tag fuer Tag) */
+	TMap<FName, float> HiredSailors, HiredMarines;
+	/** Letzte Nachricht aus dem Schiffsbuch */
+	FString CrewNews;
+
+	// Heimathafen: Lagerhaus und Liegeplatz (bis zu 3 Schiffe)
+	UPROPERTY() FName HomePort;
+	UPROPERTY() TMap<FName, int32> Warehouse;
+	UPROPERTY() TArray<FAntilliaSavedShip> Docked;
 private:
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> FlagTex;
 	UPROPERTY(Transient) TObjectPtr<UTexture2D> PennantTex;

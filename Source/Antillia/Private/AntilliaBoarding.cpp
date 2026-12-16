@@ -40,6 +40,8 @@ namespace
 
 	float MarineShare(const AAntilliaShip* S)
 	{
+		// Tatsaechlich an Bord (Schiffsbuch); die Klassenregel unten gilt nur, wenn nichts eingetragen ist
+		if (S->Damage && S->Damage->Crew > 0 && S->Damage->Marines > 0) return FMath::Clamp((float)S->Damage->Marines / S->Damage->Crew, 0.f, 0.6f);
 		if (IsPirate(S) || IsTrader(S)) return 0.f;
 		if (S->GunCount >= 50) return 0.18f;  // Victory 1805: 146 Marines bei 821 Mann
 		if (S->GunCount >= 28) return 0.14f;
@@ -68,7 +70,7 @@ namespace
 		const float Men = S->Damage->Crew * (bAttack ? (IsPirate(S) ? 0.9f : 0.75f) : 1.f);
 		const float Mar = Men * MarineShare(S);
 		const float Shock = FMath::Clamp(S->Damage->GrapeShock / FMath::Max(1, S->Damage->MaxCrew), 0.f, 0.5f);
-		return ((Men - Mar) * Quality(S) + Mar * 1.4f) * MoraleFactor(S->Damage->Morale - Shock * 150.f) * (bAttack ? 1.f : 1.25f);
+		return ((Men - Mar) * Quality(S) + Mar * 1.4f) * MoraleFactor(S->Damage->Morale - Shock * 150.f) * S->Damage->GetDrillCombatFactor() * (bAttack ? 1.f : 1.25f);
 	}
 
 	struct FBoardBuf
@@ -210,6 +212,9 @@ void AAntilliaShip::EndBoarding(int32 Outcome)
 
 	BoardResultTime = 10.f;
 	BoardCooldown = 120.f;
+	// Ein ueberstandenes Entergefecht schult beide Mannschaften
+	if (Damage) Damage->AddDrill(3.f);
+	if (Foe && Foe->Damage) Foe->Damage->AddDrill(2.f);
 	if (Foe)
 	{
 		Foe->Board = B; // der Verteidiger zeigt das Ergebnis selbst noch an
@@ -328,8 +333,8 @@ void AAntilliaShip::UpdateBoarding(float Dt)
 	B.DefMarines = FMath::Min(B.DefMarines, B.DefMen);
 	B.AtkMorale = Damage->Morale;
 	B.DefMorale = Foe->Damage->Morale;
-	B.AtkPower = ((B.AtkMen - B.AtkMarines) * AtkQuality + B.AtkMarines * 1.4f) * MoraleFactor(B.AtkMorale) * AtkHeight;
-	B.DefPower = ((B.DefMen - B.DefMarines) * DefQuality + B.DefMarines * 1.4f) * MoraleFactor(B.DefMorale) * DefHeight;
+	B.AtkPower = ((B.AtkMen - B.AtkMarines) * AtkQuality + B.AtkMarines * 1.4f) * MoraleFactor(B.AtkMorale) * AtkHeight * Damage->GetDrillCombatFactor();
+	B.DefPower = ((B.DefMen - B.DefMarines) * DefQuality + B.DefMarines * 1.4f) * MoraleFactor(B.DefMorale) * DefHeight * Foe->Damage->GetDrillCombatFactor();
 
 	// Verluste je Sekunde
 	float ToDef = 0.f, ToAtk = 0.f;

@@ -181,6 +181,8 @@ void UAntilliaGunnery::FireGun(const FPendingShot& Shot)
 
 	Gun.Loaded = Ammo;
 	Gun.Reload = BaseReloadSeconds() * FMath::FRandRange(0.9f, 1.15f);
+	// Jeder scharfe Schuss uebt die Geschuetzmannschaft (eine Breitseite von 10 Kanonen: +0.1 Drill)
+	if (Ship && Ship->Damage) Ship->Damage->AddDrill(0.01f);
 }
 
 AAntilliaShip* UAntilliaGunnery::FindTarget(int32 Side, float MaxRangeCm) const
