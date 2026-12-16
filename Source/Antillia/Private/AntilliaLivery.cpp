@@ -26,21 +26,21 @@
 namespace
 {
 	struct FPaintOpt { const TCHAR* Name; FLinearColor C; int32 Price; };
-	const FLinearColor Black(0.018f, 0.016f, 0.014f), Ochre(0.40f, 0.25f, 0.055f), Wood(0.16f, 0.09f, 0.045f), White(0.52f, 0.50f, 0.44f);
+	const FLinearColor PBlack(0.018f, 0.016f, 0.014f), POchre(0.40f, 0.25f, 0.055f), PWood(0.16f, 0.09f, 0.045f), PWhite(0.52f, 0.50f, 0.44f);
 	// Feld 0: Bordwand ueber der Wasserlinie
 	const FPaintOpt GHull[] = {
-		{ TEXT("Schwarz"), Black, 300 },
-		{ TEXT("Holz, geoelt"), Wood, 200 },
+		{ TEXT("Schwarz"), PBlack, 300 },
+		{ TEXT("Holz, geoelt"), PWood, 200 },
 		{ TEXT("Ochsenblutrot"), FLinearColor(0.16f, 0.02f, 0.014f), 320 },
 		{ TEXT("Preussischblau"), FLinearColor(0.018f, 0.035f, 0.09f), 420 },
 		{ TEXT("Dunkelgruen"), FLinearColor(0.02f, 0.06f, 0.03f), 320 },
 	};
 	// Feld 1: Band auf Hoehe der Pforten
 	const FPaintOpt GStrake[] = {
-		{ TEXT("Gelber Ocker"), Ochre, 150 },
-		{ TEXT("Schwarz"), Black, 120 },
+		{ TEXT("Gelber Ocker"), POchre, 150 },
+		{ TEXT("Schwarz"), PBlack, 120 },
 		{ TEXT("Rot"), FLinearColor(0.30f, 0.05f, 0.035f), 160 },
-		{ TEXT("Weiss"), White, 150 },
+		{ TEXT("Weiss"), PWhite, 150 },
 		{ TEXT("Blau"), FLinearColor(0.05f, 0.16f, 0.36f), 220 },
 		{ TEXT("Strohgelb"), FLinearColor(0.55f, 0.42f, 0.12f), 160 },
 	};
@@ -48,10 +48,10 @@ namespace
 	const FPaintOpt GTrim[] = {
 		{ TEXT("Rot"), FLinearColor(0.45f, 0.06f, 0.04f), 150 },
 		{ TEXT("Blattgold"), FLinearColor(0.70f, 0.48f, 0.12f), 900 },
-		{ TEXT("Ocker"), Ochre, 150 },
+		{ TEXT("Ocker"), POchre, 150 },
 		{ TEXT("Blau"), FLinearColor(0.05f, 0.12f, 0.35f), 220 },
 		{ TEXT("Gruen"), FLinearColor(0.08f, 0.22f, 0.10f), 200 },
-		{ TEXT("Schwarz"), Black, 120 },
+		{ TEXT("Schwarz"), PBlack, 120 },
 	};
 	// Feld 3: Unterwasserschiff
 	const FPaintOpt GBottom[] = {

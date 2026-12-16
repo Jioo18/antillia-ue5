@@ -139,12 +139,18 @@ FString AAntilliaShip::DescribeGameState() const
 		FString Ws;
 		for (const FName& N : W) Ws += N.ToString() + TEXT(" ");
 		Out += FString::Printf(TEXT(" | Laufbahn %d %s, gesucht: %s, Prisen %d"), (int32)Car->Career, *Car->PlayerNation.ToString(), *Ws, Car->Prizes);
+		FString Fd;
+		for (uint8 B : Car->FlagDesign) Fd += FString::Printf(TEXT("%d"), B);
+		Out += FString::Printf(TEXT(", Flagge [%s]"), *Fd);
 	}
 	for (const AAntilliaShip* S : GetPlayerFleet())
 	{
 		Out += FString::Printf(TEXT(" | %d %s (%s) bei %.0f/%.0f Kurs %.0f, Rumpf %.0f%%, Mannschaft %d"), S->FleetIndex, *S->ShipName.ToString(), *S->ShipDesign.ToString(),
 			S->GetActorLocation().X / 1000.f, S->GetActorLocation().Y / 1000.f, (float)S->GetActorRotation().Yaw,
 			S->Damage ? S->Damage->GetHullFraction() * 100.f : -1.f, S->Damage ? S->Damage->Crew : -1);
+		FString Pc;
+		for (int32 V : S->PaintChoice) Pc += FString::Printf(TEXT("%d "), V);
+		Out += FString::Printf(TEXT(", Anstrich [%s]"), *Pc.TrimEnd());
 	}
 	return Out;
 }
@@ -333,6 +339,10 @@ bool AAntilliaShip::SaveLoadTick(APlayerController* PC)
 		Car->Wanted.Add(TEXT("ESP"));
 		if (Damage) { Damage->HullSections[0] *= 0.5f; Damage->Crew -= 11; }
 		if (UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>()) W->SetWind(205.f, 9.f);
+		// Anstrich je Schiff und eigene Flagge (Wimpel)
+		PaintChoice = { 3, 3, 1, 1 }; RebuildLook();
+		for (AAntilliaShip* F : GetPlayerFleet()) if (F != this) { F->PaintChoice = { 2, 1, 1, 0 }; F->RebuildLook(); }
+		Car->FlagDesign = { 0, 6, 3, 1, 1, 2 }; Car->InvalidateFlag(); ApplyCustomFlags();
 		Before = DescribeGameState();
 		UE_LOG(LogTemp, Display, TEXT("[Spielstand] vorher: %s"), *Before);
 		SaveGameState(TEXT("Test"));
@@ -348,6 +358,8 @@ bool AAntilliaShip::SaveLoadTick(APlayerController* PC)
 		Eco->Cargo.Reset();
 		Car->Prizes = 0;
 		Car->Wanted.Reset();
+		PaintChoice.Reset(); RebuildLook();
+		Car->FlagDesign.Reset(); Car->InvalidateFlag();
 		if (Damage) { Damage->HullSections[0] = Damage->HullSections[1]; Damage->Crew = Damage->MaxCrew; }
 		if (UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>()) W->SetWind(20.f, 20.f);
 		SetActorLocation(GetActorLocation() + FVector(300000.f, 0.f, 0.f));
