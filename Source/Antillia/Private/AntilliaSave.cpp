@@ -214,6 +214,7 @@ bool AAntilliaShip::SaveGameState(const TCHAR* Reason)
 	S->PrizeCrewAway = Car->PrizeCrewAway;
 	S->WageAcc = Car->WageAcc;
 	S->HomePort = Car->HomePort;
+	S->CaptainName = Car->CaptainName;
 	S->Warehouse = Car->Warehouse;
 	if (UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>()) S->Inventory = Up->Inventory;
 	S->Docked = Car->Docked;
@@ -255,6 +256,7 @@ AAntilliaShip* AAntilliaShip::LoadGameState()
 	Car->PrizeCrewAway = S->PrizeCrewAway;
 	Car->WageAcc = S->WageAcc;
 	Car->HomePort = S->HomePort;
+	Car->CaptainName = S->CaptainName;
 	Car->Warehouse = S->Warehouse;
 	if (UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>()) Up->Inventory = S->Inventory;
 	Car->Docked = S->Docked;
@@ -339,6 +341,10 @@ bool AAntilliaShip::SaveLoadTick(APlayerController* PC)
 			if (GEngine && F) GEngine->AddOnScreenDebugMessage(26, 10.f, FColor(240, 210, 120), Bt->Report.Left(Bt->Report.Find(TEXT("\n")) > 0 ? Bt->Report.Find(TEXT("\n")) : Bt->Report.Len()) + TEXT(": zurueck auf der Weltkarte."));
 			return F != nullptr;
 		}
+		// Titelbildschirm wie in der ersten Spielversion (nicht in Testlaeufen, nicht mit -AntilliaNewGame/-AntilliaLoadGame)
+		const bool bTitle = bSea && !bBattle && !FParse::Param(Cmd, TEXT("AntilliaNewGame")) && !FParse::Param(Cmd, TEXT("AntilliaLoadGame"))
+			&& (!FString(Cmd).Contains(TEXT("Test")) || FParse::Param(Cmd, TEXT("AntilliaTitleTest")));
+		if (bTitle) { bTitleOpen = true; return false; }
 		if (bSea && (bWant || bBattle) && LoadGameState()) return true;
 	}
 	static bool bLoadLogged = false;

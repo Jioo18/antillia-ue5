@@ -558,6 +558,16 @@ public:
 	/** KI-Schiffe: zufaellige Stufe und 0..Plaetze Teile */
 	void RollLoot(float Bonus);
 	float GetTimeScale() const { return TimeScaleCache; }
+	// Titelbildschirm wie in der ersten Spielversion (AntilliaTitle.cpp)
+	bool bTitleOpen = false;
+	int32 TitleCareer = 0, TitleField = 0, TitleTestStep = 0;
+	FName TitlePatron = TEXT("ENG"), TitleHome = TEXT("portroyal");
+	FString TitleCaptain = TEXT("Kapitaen Morgenstern"), TitleShip = TEXT("Fortuna");
+	float TitleYaw = 0.f;
+	bool HasSaveGame() const;
+	TArray<class AAntilliaPort*> GetTitleHomes() const;
+	void TitleTick(APlayerController* PC, float Dt);
+	void OnTitleButton(FName Id, int32 Arg, APlayerController* PC);
 	// Hafenbildschirm mit Reitern wie in der ersten Spielversion (AntilliaPortScreen.cpp)
 	int32 PortTab = 0, PortFleetSel = 0, PortYardSel = 0, PortTavShip = 0;
 	void OnPortButton(FName Id, int32 Arg, class AAntilliaPort* Port);

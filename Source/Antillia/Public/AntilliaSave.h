@@ -97,6 +97,7 @@ public:
 	UPROPERTY() float WageAcc = 0.f;
 	// Heimathafen: Lagerhaus und abgelegte Schiffe
 	UPROPERTY() FName HomePort;
+	UPROPERTY() FString CaptainName;
 	UPROPERTY() TMap<FName, int32> Warehouse;
 	UPROPERTY() TArray<FShipItem> Inventory;
 	UPROPERTY() TArray<FAntilliaSavedShip> Docked;

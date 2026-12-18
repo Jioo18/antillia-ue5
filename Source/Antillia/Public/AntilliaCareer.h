@@ -73,6 +73,8 @@ public:
 
 	// Heimathafen: Lagerhaus und Liegeplatz (bis zu 3 Schiffe)
 	UPROPERTY() FName HomePort;
+	/** Name des Kapitaens (Titelbildschirm) */
+	UPROPERTY() FString CaptainName;
 	UPROPERTY() TMap<FName, int32> Warehouse;
 	UPROPERTY() TArray<FAntilliaSavedShip> Docked;
 private:

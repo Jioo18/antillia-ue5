@@ -350,6 +350,7 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!PC) { RudderInput = 0.f; return; }
 	if (SaveLoadTick(PC)) { RudderInput = 0.f; return; } // geladen: evtl. ist jetzt ein anderes Schiff das Flaggschiff
+	if (bTitleOpen) { TitleTick(PC, DeltaSeconds); RudderInput = 0.f; return; }
 
 	if (HandlePortInput(PC)) { RudderInput = 0.f; return; }
 	if (HandleChartInput(PC)) return; // Rudergaenger steuert bei offener Karte weiter (Ruder dort gesetzt)

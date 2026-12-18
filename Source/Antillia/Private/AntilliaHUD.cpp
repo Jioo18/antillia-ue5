@@ -35,6 +35,7 @@ void AAntilliaHUD::DrawHUD()
 	if (!Ship || !Canvas) return;
 	ChartRect = FBox2D(ForceInit);
 	Buttons.Reset();
+	if (Ship->bTitleOpen) { DrawTitle(Ship); return; }
 	if (Ship->IsChartOpen())
 	{
 		DrawChart(Ship);
@@ -1223,7 +1224,7 @@ void AAntilliaHUD::DrawWorldHud(AAntilliaShip* Ship)
 			{TEXT("Ladung"), Eco ? FString::Printf(TEXT("%d/%d"), Eco->GetCargoUsed(), Eco->CargoCapacity) : TEXT("-")}, {TEXT("Besatzung"), FString::FromInt(Crew)} };
 		const float Kn = Wind ? Wind->GetWindKnots() : 0.f;
 		const FString WindTxt = Kn < 4.f ? TEXT("Flaute") : Kn < 10.f ? TEXT("leichte Brise") : Kn < 18.f ? TEXT("frische Brise") : Kn < 26.f ? TEXT("steife Brise") : TEXT("Sturm");
-		const FString Capt = Career ? Career->GetCareerText().ToString() : TEXT("");
+		const FString Capt = Career ? (Career->CaptainName.IsEmpty() ? Career->GetCareerText().ToString() : Career->CaptainName + TEXT("  -  ") + Career->GetCareerText().ToString()) : TEXT("");
 		// Breiten bestimmen
 		const float Pad = 14.f * Sc, Gap = 22.f * Sc, Hh = 58.f * Sc;
 		float Cw, Ch; GetTextSize(Capt, Cw, Ch, Font, 1.0f * Sc);
