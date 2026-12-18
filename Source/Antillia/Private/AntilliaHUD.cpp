@@ -6,6 +6,7 @@
 #include "AntilliaCareer.h"
 #include "AntilliaShipDamage.h"
 #include "AntilliaBattle.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -97,6 +98,7 @@ void AAntilliaHUD::DrawHUD()
 		if (Ship->IsLogOpen()) DrawShipLog(Ship);
 		else if (Ship->IsHomeOpen()) DrawHome(Ship, Port);
 		else if (Ship->IsRepairOpen()) DrawRepair(Ship, Port);
+		else if (Ship->IsTavernOpen()) DrawTavern(Ship, Port);
 		else if (Ship->IsPaintOpen()) DrawPaint(Ship);
 		else if (Ship->IsFlagDesignerOpen()) DrawFlagDesigner(Ship);
 		else if (Ship->IsYardOpen()) DrawYard(Ship, Port); else DrawMarket(Ship, Port);
@@ -203,7 +205,7 @@ void AAntilliaHUD::DrawMarket(AAntilliaShip* Ship, AAntilliaPort* Port)
 		else if (Career->Career == ECareer::Privateer) Opt = Port->Nation == Career->PlayerNation ? TEXT("L: Kaperbrief zurueckgeben") : TEXT("K: Kaperbrief dieser Nation statt des alten (1000 Taler)    L: Kaperbrief zurueckgeben");
 		else Opt = TEXT("L: Begnadigung kaufen (2000 Taler)");
 		if (!Opt.IsEmpty()) DrawText(Opt, InkSoft, X0 + 36.f * Sc, Y + 34.f * Sc, Font, 1.15f * Sc);
-		DrawText(TEXT("I Schiffsbuch    R Reparatur    V Heimathafen    U Anstrich    J Flagge"), InkSoft, X0 + 36.f * Sc, Y + 68.f * Sc, Font, 1.15f * Sc);
+		DrawText(TEXT("T Taverne    I Schiffsbuch    R Reparatur    V Heimathafen    U Anstrich    J Flagge"), InkSoft, X0 + 36.f * Sc, Y + 68.f * Sc, Font, 1.15f * Sc);
 	}
 }
 
@@ -803,7 +805,7 @@ void AAntilliaHUD::DrawShipLog(AAntilliaShip* Ship)
 	{
 		DrawText(FString::Printf(TEXT("Im Hafen zu haben: %d Seeleute (Handgeld %d Taler), %d Marinesoldaten (%d Taler), Offiziere je %d Taler"),
 			Ship->GetHireSailors(Port), AAntilliaShip::SailorBounty(Port), Ship->GetHireMarines(Port), AAntilliaShip::MarineBounty, AAntilliaShip::OfficerBounty), InkD, L, Yf, Font, 1.05f * Sc);
-		DrawText(TEXT("W/S Schiff    H anheuern bis zur Sollstaerke    M Marinesoldaten    B Proviant und Wasser fuer 30 Tage    I schliessen"), InkSoft, L, Yf + 44.f * Sc, Small, 1.05f * Sc);
+		DrawText(TEXT("W/S Schiff    B Proviant und Wasser fuer 30 Tage    I schliessen    (Anheuern in der Taverne: T)"), InkSoft, L, Yf + 44.f * Sc, Small, 1.05f * Sc);
 	}
 	else DrawText(TEXT("W/S Schiff    I schliessen    (Anheuern und Vorraete im Hafen)"), InkSoft, L, Yf + 44.f * Sc, Small, 1.05f * Sc);
 }
@@ -934,33 +936,46 @@ void AAntilliaHUD::DrawWorldMarkers(AAntilliaShip* Ship)
 		AAntilliaShip* S = *It;
 		if (!S->Damage || S->Damage->bSinking) continue;
 		FVector2D P;
-		if (!Project(S->GetActorLocation() + FVector(0, 0, 2500.f), P)) continue;
-		if (S != Ship) { FWorldMarker& Mk = WorldMarkers.AddDefaulted_GetRef(); Mk.Screen = P; Mk.Radius = 12.f * Sc; Mk.Ship = S; }
-		if (Show <= 0.f) continue;
+		// Das Modell selbst zeigt das Schiff in echter Groesse; ueber jeder Flotte ein Schild mit Flagge, Name und Schiffszahl
+		const bool bEscort = S->IsPlayerSide() && S != Ship;
+		if (S->GetSightAlpha() <= 0.01f) continue; // nicht in Sicht: kein Modell, kein Schild
+		const float ShowS = Show * S->GetSightAlpha();
+		FVector2D Pm;
+		if (!Project(S->GetActorLocation(), Pm)) continue;
+		const float Top = S->GetHullSizeCm().X * 1.05f;
+		if (!Project(S->GetActorLocation() + FVector(0, 0, Top), P)) continue;
+		if (S != Ship) { FWorldMarker& Mk = WorldMarkers.AddDefaulted_GetRef(); Mk.Screen = (Pm + P) * 0.5f; Mk.Radius = FMath::Max(14.f * Sc, (float)FVector2D::Distance(Pm, P) * 0.6f); Mk.Ship = S; }
+		if (ShowS <= 0.f || bEscort) continue;
 		const bool bMine = S->IsPlayerSide();
 		const bool bHostile = !bMine && UAntilliaCareer::AreHostile(Ship, S);
-		const FLinearColor C = bMine ? FLinearColor(0.35f, 0.8f, 1.f, Show) : (bHostile ? FLinearColor(1.f, 0.3f, 0.2f, Show) : FLinearColor(0.95f, 0.9f, 0.75f, Show));
-		// Pfeil in Fahrtrichtung (Bildschirmrichtung aus einem Punkt voraus)
-		FVector2D Ahead;
-		FVector2D Dir(0, -1);
-		if (PC->ProjectWorldLocationToScreen(S->GetActorLocation() + S->GetActorForwardVector() * 20000.f + FVector(0, 0, 2500.f), Ahead, true) && !(Ahead - P).IsNearlyZero()) Dir = (Ahead - P).GetSafeNormal();
-		const FVector2D Side(-Dir.Y, Dir.X);
-		const float L = 13.f * Sc * Size;
-		const FVector2D Tip = P + Dir * L, B1 = P - Dir * L * 0.7f + Side * L * 0.55f, B2 = P - Dir * L * 0.7f - Side * L * 0.55f;
-		for (int32 k = 0; k < 3; ++k)
-		{
-			const float W = k == 0 ? 4.f : 2.f;
-			const FLinearColor Cc = k == 0 ? FLinearColor(0, 0, 0, 0.8f * Show) : C;
-			if (k == 2) break;
-			DrawLine(Tip.X, Tip.Y, B1.X, B1.Y, Cc, W * Sc); DrawLine(B1.X, B1.Y, B2.X, B2.Y, Cc, W * Sc); DrawLine(B2.X, B2.Y, Tip.X, Tip.Y, Cc, W * Sc);
-		}
-		if (S == Ship) continue;
+		const FLinearColor C = bMine ? FLinearColor(0.35f, 0.8f, 1.f, ShowS) : (bHostile ? FLinearColor(1.f, 0.3f, 0.2f, ShowS) : FLinearColor(0.95f, 0.9f, 0.75f, ShowS));
 		const bool bFollow = Ship->GetFollowShip() == S;
-		if (UTexture2D* F = WorldFlag(S->Nation)) DrawTexture(F, P.X + L + 3.f * Sc, P.Y - L, 21.f * Sc * Size, 14.f * Sc * Size, 0, 0, 1, 1, FLinearColor(1, 1, 1, Show));
-		const FString Label = H > 120000.f ? S->ShipName.ToString() : FString::Printf(TEXT("%s (%s)"), *S->ShipName.ToString(), *S->ShipClass.ToString());
+		const int32 NumShips = S == Ship ? FMath::Max(1, Ship->GetPlayerFleet().Num()) : 1;
+		FString Label = H > 120000.f ? S->ShipName.ToString() : FString::Printf(TEXT("%s (%s)"), *S->ShipName.ToString(), *S->ShipClass.ToString());
+		if (NumShips > 1) Label += FString::Printf(TEXT("  (%d Schiffe)"), NumShips);
 		float Tw, Th; GetTextSize(Label, Tw, Th, Font, 1.0f * Sc * Size);
-		DrawText(Label, FLinearColor(0, 0, 0, 0.85f * Show), P.X - Tw * 0.5f + 1.f, P.Y + L + 2.f * Sc + 1.f, Font, 1.0f * Sc * Size);
-		DrawText(Label, bFollow ? FLinearColor(1.f, 0.85f, 0.4f, Show) : C, P.X - Tw * 0.5f, P.Y + L + 2.f * Sc, Font, 1.0f * Sc * Size);
+		const float Fw = 24.f * Sc * Size, Fh = 16.f * Sc * Size;
+		const float Bw = Tw + Fw + 18.f * Sc, Bx = P.X - Bw * 0.5f, By = P.Y - Th - 10.f * Sc;
+		DrawRect(FLinearColor(0.02f, 0.03f, 0.05f, 0.6f * ShowS), Bx, By, Bw, Th + 6.f * Sc);
+		DrawRect(C, Bx, By + Th + 4.f * Sc, Bw, 2.f * Sc);
+		if (UTexture2D* F = WorldFlag(S->Nation)) DrawTexture(F, Bx + 5.f * Sc, By + (Th + 6.f * Sc - Fh) * 0.5f, Fw, Fh, 0, 0, 1, 1, FLinearColor(1, 1, 1, ShowS));
+		DrawText(Label, bFollow ? FLinearColor(1.f, 0.85f, 0.4f, ShowS) : C, Bx + Fw + 12.f * Sc, By + 3.f * Sc, Font, 1.0f * Sc * Size);
+	}
+
+	// Sichtkreis um die eigene Flotte (dezent, nur aus der Hoehe)
+	if (Show > 0.f)
+	{
+		const float Rs = Ship->GetSightRange(nullptr);
+		const FVector C0 = Ship->GetActorLocation();
+		FVector2D Prev; bool bPrev = false;
+		for (int32 k = 0; k <= 64; ++k)
+		{
+			const float A = 2.f * PI * k / 64.f;
+			FVector2D Q;
+			const bool bOk = PC->ProjectWorldLocationToScreen(FVector(C0.X + FMath::Cos(A) * Rs, C0.Y + FMath::Sin(A) * Rs, 0.f), Q, true);
+			if (bOk && bPrev && (k & 1)) DrawLine(Prev.X, Prev.Y, Q.X, Q.Y, FLinearColor(0.8f, 0.92f, 1.f, 0.45f * Show), 1.5f * Sc);
+			Prev = Q; bPrev = bOk;
+		}
 	}
 
 	// Kurs: Linie vom Schiff ueber die Wegpunkte (aus der Hoehe gut sichtbar)
@@ -981,8 +996,29 @@ void AAntilliaHUD::DrawWorldMarkers(AAntilliaShip* Ship)
 		}
 	}
 
+	// Kompassrose oben rechts: zeigt, wo Norden liegt (N richtet die Kamera nach Norden aus)
+	{
+		const float CamYaw = PC->PlayerCameraManager ? (float)PC->PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
+		const float A = FMath::DegreesToRadians(-90.f - CamYaw);
+		const FVector2D C(Canvas->ClipX - 70.f * Sc, 120.f * Sc);
+		const float Rr = 34.f * Sc;
+		const FVector2D N(FMath::Sin(A), -FMath::Cos(A)), E(-N.Y, N.X);
+		for (int32 k = 0; k < 32; ++k)
+		{
+			const float a0 = 2.f * PI * k / 32.f, a1 = 2.f * PI * (k + 1) / 32.f;
+			DrawLine(C.X + FMath::Cos(a0) * Rr, C.Y + FMath::Sin(a0) * Rr, C.X + FMath::Cos(a1) * Rr, C.Y + FMath::Sin(a1) * Rr, FLinearColor(0.95f, 0.9f, 0.78f, 0.9f), 2.f * Sc);
+		}
+		const FVector2D Tip = C + N * Rr * 0.95f, Tail = C - N * Rr * 0.95f;
+		DrawLine(C.X + E.X * 6.f * Sc, C.Y + E.Y * 6.f * Sc, Tip.X, Tip.Y, FLinearColor(0.85f, 0.1f, 0.08f, 1.f), 3.f * Sc);
+		DrawLine(C.X - E.X * 6.f * Sc, C.Y - E.Y * 6.f * Sc, Tip.X, Tip.Y, FLinearColor(0.85f, 0.1f, 0.08f, 1.f), 3.f * Sc);
+		DrawLine(C.X + E.X * 6.f * Sc, C.Y + E.Y * 6.f * Sc, Tail.X, Tail.Y, FLinearColor(0.95f, 0.9f, 0.78f, 1.f), 2.f * Sc);
+		DrawLine(C.X - E.X * 6.f * Sc, C.Y - E.Y * 6.f * Sc, Tail.X, Tail.Y, FLinearColor(0.95f, 0.9f, 0.78f, 1.f), 2.f * Sc);
+		const FVector2D Np = C + N * (Rr + 14.f * Sc);
+		float Nw, Nh; GetTextSize(TEXT("N"), Nw, Nh, Font, 1.2f * Sc);
+		DrawText(TEXT("N"), FLinearColor(1.f, 0.95f, 0.85f, 1.f), Np.X - Nw * 0.5f, Np.Y - Nh * 0.5f, Font, 1.2f * Sc);
+	}
 	// Steuerhinweis unten
-	const FString Hint = TEXT("Weltkarte   |   Rechtsklick: Kurs, Hafen anlaufen, Schiff verfolgen   |   rechts/Mitte ziehen: drehen   |   Mausrad: Hoehe   |   M Seekarte   1/2/3 Zeit");
+	const FString Hint = TEXT("Weltkarte   |   Rechtsklick: Kurs, Hafen anlaufen, Schiff verfolgen   |   rechts/Mitte ziehen: neigen   |   Mausrad: Hoehe   |   M Seekarte   1/2/3 Zeit");
 	float Tw, Th; GetTextSize(Hint, Tw, Th, Font, 1.0f * Sc);
 	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), (Canvas->ClipX - Tw) * 0.5f - 10.f * Sc, Canvas->ClipY - 37.f * Sc, Tw + 20.f * Sc, Th + 8.f * Sc);
 	DrawText(Hint, FLinearColor(0.95f, 0.9f, 0.78f, 1.f), (Canvas->ClipX - Tw) * 0.5f, Canvas->ClipY - 32.f * Sc, Font, 1.0f * Sc);
@@ -1090,4 +1126,54 @@ void AAntilliaHUD::DrawRepair(AAntilliaShip* Ship, AAntilliaPort* Port)
 	}
 	if (!Eco->LastTradeText.IsEmpty()) { DrawText(Eco->LastTradeText, InkD, L, Y, Font, 1.2f * Sc); Y += 40.f * Sc; }
 	DrawText(TEXT("W/S waehlen    Eingabe: reparieren lassen    R/Esc zurueck"), InkSoft, L, Y, Font, 1.2f * Sc);
+}
+
+void AAntilliaHUD::DrawTavern(AAntilliaShip* Ship, AAntilliaPort* Port)
+{
+	// Taverne: Angebot an Leuten, Zielschiff, Geruechte am Tresen
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	UAntilliaCareer* Car = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+	if (!Eco || !Car || !Port) return;
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetLargeFont();
+	const FLinearColor InkD(0.012f, 0.007f, 0.003f, 1.f), InkSoft(0.06f, 0.035f, 0.015f, 1.f), Sel(0.25f, 0.13f, 0.04f, 0.35f), Bad(0.30f, 0.02f, 0.01f, 1.f);
+	TArray<AAntilliaShip*> Fleet = Ship->GetPlayerFleet();
+	if (Fleet.Num() == 0) Fleet.Add(Ship);
+	const AAntilliaShip* Target = Fleet[FMath::Clamp(Ship->GetTavernShip(), 0, Fleet.Num() - 1)];
+	const TArray<AAntilliaShip::FTavernOffer> Offers = Ship->GetTavernOffers(Port);
+	const TArray<FString> Rumors = Ship->GetRumors(Port);
+	const float W = 1400.f * Sc, H = FMath::Min(Canvas->ClipY - 20.f, (420.f + Offers.Num() * 52.f + Rumors.Num() * 40.f) * Sc);
+	const float X0 = (Canvas->ClipX - W) * 0.5f, Y0 = FMath::Max(10.f, (Canvas->ClipY - H) * 0.5f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.35f), 0.f, 0.f, Canvas->ClipX, Canvas->ClipY);
+	float L, R, Y;
+	DrawParchment(X0, Y0, W, H, FString::Printf(TEXT("Taverne in %s   (Kasse %d Taler)"), *Port->PortName.ToString(), Eco->Gold), L, R, Y);
+	const UAntilliaShipDamage* D = Target->Damage;
+	DrawText(FString::Printf(TEXT("A/D Schiff:  %s  -  %d/%d Mann, davon %d Marinesoldaten, %d Offiziere, %d verwundet, Drill %.0f"), *Target->ShipName.ToString(),
+		D ? D->Crew + D->Wounded : 0, D ? D->MaxCrew : 0, D ? D->Marines : 0, D ? D->Officers : 0, D ? D->Wounded : 0, D ? D->Drill : 0.f), InkD, L, Y, Font, 1.2f * Sc);
+	Y += 56.f * Sc;
+	static const float Col[] = { 0.f, 560.f, 780.f, 980.f };
+	DrawText(TEXT("Wer ist zu haben"), InkSoft, L + Col[0] * Sc, Y, Font, 1.1f * Sc);
+	DrawText(TEXT("Anzahl"), InkSoft, L + Col[1] * Sc, Y, Font, 1.1f * Sc);
+	DrawText(TEXT("Handgeld"), InkSoft, L + Col[2] * Sc, Y, Font, 1.1f * Sc);
+	DrawText(TEXT("Erfahrung"), InkSoft, L + Col[3] * Sc, Y, Font, 1.1f * Sc);
+	Y += 42.f * Sc;
+	for (int32 i = 0; i < Offers.Num(); ++i)
+	{
+		const AAntilliaShip::FTavernOffer& O = Offers[i];
+		if (i == Ship->GetTavernSel()) DrawRect(Sel, L - 8.f * Sc, Y - 4.f * Sc, R - L + 16.f * Sc, 46.f * Sc);
+		const FLinearColor C = O.Available > 0 ? InkD : InkSoft;
+		DrawText(O.Name, C, L + Col[0] * Sc, Y, Font, 1.25f * Sc);
+		DrawText(O.Available > 0 ? FString::FromInt(O.Available) : FString(TEXT("keine")), C, L + Col[1] * Sc, Y, Font, 1.25f * Sc);
+		DrawText(FString::Printf(TEXT("%d Taler"), O.Bounty), O.Bounty > Eco->Gold ? Bad : C, L + Col[2] * Sc, Y, Font, 1.25f * Sc);
+		DrawText(FString::Printf(TEXT("Drill %.0f"), O.Drill), C, L + Col[3] * Sc, Y, Font, 1.25f * Sc);
+		Y += 52.f * Sc;
+	}
+	Y += 10.f * Sc;
+	if (!Car->CrewNews.IsEmpty()) { DrawText(Car->CrewNews, InkD, L, Y, Font, 1.1f * Sc); }
+	Y += 50.f * Sc;
+	DrawText(TEXT("Am Tresen hoert man:"), InkSoft, L, Y, Font, 1.15f * Sc);
+	Y += 40.f * Sc;
+	for (const FString& Rm : Rumors) { DrawText(FString(TEXT("-  ")) + Rm, InkD, L + 10.f * Sc, Y, Font, 1.1f * Sc); Y += 40.f * Sc; }
+	Y += 14.f * Sc;
+	DrawText(TEXT("W/S waehlen    A/D Schiff    Eingabe: bis zur Sollstaerke    Leertaste: einen Mann    B Proviant 30 Tage    T/Esc zurueck"), InkSoft, L, Y, Font, 1.05f * Sc);
 }

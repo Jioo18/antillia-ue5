@@ -461,6 +461,17 @@ public:
 	float GetCameraHeight() const;
 private:
 	void WorldCameraTick(APlayerController* PC, float Dt);
+	/** Weltkarte: aus der Hoehe Flaggschiffe uebergross (Mindestgroesse auf dem Bild), Begleiter ausgeblendet */
+	void WorldScaleTick();
+	int8 WorldMapCache = -1;
+public:
+	/** Weltkarte: Sichtweite dieses Schiffs auf ein Ziel (cm) und ob ein fremdes Schiff gerade gesichtet ist (0..1, sanft) */
+	float GetSightRange(const AAntilliaShip* Target) const;
+	float GetSightAlpha() const { return SightAlpha; }
+private:
+	float WorldModelScale = 1.f;
+	bool bWorldHidden = false, bSighted = true;
+	float SightAlpha = 1.f, SightCheck = 0.f;
 	/** Maus: rechts kurz = Kurs/ansteuern, rechts oder Mitte ziehen = drehen, Rad = Zoom */
 	bool HandleWorldMouse(APlayerController* PC, float Dt);
 	void SetMouseMode(APlayerController* PC, bool bCursor);
@@ -469,6 +480,7 @@ private:
 	double RightDownTime = 0.0;
 	float CamPitchUser = 0.f;
 	bool bWorldCamInit = false;
+	bool bUserRotated = false, bNorthSnap = false;
 	TWeakObjectPtr<AAntilliaShip> FollowShip;
 	TWeakObjectPtr<class AAntilliaPort> FollowPort;
 	float FollowTimer = 0.f;
@@ -517,4 +529,19 @@ private:
 	bool DoRepair(AAntilliaShip* S, class AAntilliaPort* Port);
 	void SeaRepairTick(float Dt);
 	void RepairTest(APlayerController* PC);
+
+	// --- Taverne (AntilliaTavern.cpp): Mannschaft wird nur hier angeheuert, dazu Geruechte ---
+public:
+	struct FTavernOffer { int32 Kind = 0; FString Name; int32 Available = 0; int32 Bounty = 0; float Drill = 15.f; };
+	TArray<FTavernOffer> GetTavernOffers(const class AAntilliaPort* Port) const;
+	TArray<FString> GetRumors(const class AAntilliaPort* Port) const;
+	bool IsTavernOpen() const { return bPortOpen && bTavernOpen; }
+	int32 GetTavernSel() const { return TavernSel; }
+	int32 GetTavernShip() const { return TavernShip; }
+private:
+	bool bTavernOpen = false;
+	int32 TavernSel = 0, TavernShip = 0, TavernTestStep = 0;
+	bool HandleTavernInput(APlayerController* PC, class AAntilliaPort* Port);
+	int32 HireFromTavern(AAntilliaShip* S, class AAntilliaPort* Port, int32 Kind, int32 MaxN);
+	void TavernTest(APlayerController* PC);
 };

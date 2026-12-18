@@ -67,7 +67,7 @@ public:
 	float FoodAcc = 0.f, WaterAcc = 0.f;
 	bool bHungry = false, bThirsty = false;
 	/** Angebot zum Anheuern je Hafen (erholt sich Tag fuer Tag) */
-	TMap<FName, float> HiredSailors, HiredMarines;
+	TMap<FName, float> HiredSailors, HiredMarines, HiredVeterans, HiredOfficers;
 	/** Letzte Nachricht aus dem Schiffsbuch */
 	FString CrewNews;
 

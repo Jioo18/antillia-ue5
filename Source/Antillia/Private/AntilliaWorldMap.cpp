@@ -13,6 +13,10 @@
 #include "AntilliaShipDamage.h"
 #include "AntilliaWorldTerrain.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "AntilliaShipGenerator.h"
+#include "AntilliaCareer.h"
+#include "AntilliaTimeOfDay.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/Engine.h"
@@ -21,6 +25,7 @@
 #include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "UnrealClient.h"
 
 namespace
 {
@@ -78,9 +83,19 @@ void AAntilliaShip::WorldCameraTick(APlayerController* PC, float Dt)
 	// Neigung: nah schraeg von hinten, hoch oben fast senkrecht (stufenlos, ohne Umschalten)
 	const float T = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(FMath::Loge(Arm / 6000.f) / FMath::Loge(500.f), 0.f, 1.f));
 	const float AutoPitch = -(12.f + 66.f * T);
-	FRotator R = CameraBoom->GetRelativeRotation();
-	R.Pitch = FMath::Clamp(AutoPitch + CamPitchUser, -86.f, -3.f);
-	CameraBoom->SetRelativeRotation(R);
+	if (!bBattle)
+	{
+		// Weltkarte: immer Norden oben wie auf einer Seekarte, die Kamera dreht nicht mit dem Kurs
+		if (!CameraBoom->IsUsingAbsoluteRotation()) CameraBoom->SetUsingAbsoluteRotation(true);
+		CameraBoom->SetWorldRotation(FRotator(FMath::Clamp(AutoPitch + CamPitchUser, -86.f, -3.f), -90.f, 0.f));
+	}
+	else
+	{
+		if (CameraBoom->IsUsingAbsoluteRotation()) { CameraBoom->SetUsingAbsoluteRotation(false); CameraBoom->SetRelativeRotation(FRotator(-20.f, 0.f, 0.f)); }
+		FRotator R = CameraBoom->GetRelativeRotation();
+		R.Pitch = FMath::Clamp(AutoPitch + CamPitchUser, -86.f, -3.f);
+		CameraBoom->SetRelativeRotation(R);
+	}
 	// Kameranachlauf nur nah am Schiff (aus der Hoehe wuerde er das Bild schwimmen lassen)
 	CameraBoom->bEnableCameraLag = Arm < 40000.f;
 
@@ -107,9 +122,12 @@ bool AAntilliaShip::HandleWorldMouse(APlayerController* PC, float Dt)
 	if ((bRightDown && bRightDrag) || bMidDown)
 	{
 		const FVector2D D = M - LastMouse;
-		FRotator R = CameraBoom->GetRelativeRotation();
-		R.Yaw += D.X * 0.3f;
-		CameraBoom->SetRelativeRotation(R);
+		if (IsBattleMode())
+		{
+			FRotator R = CameraBoom->GetRelativeRotation();
+			R.Yaw += D.X * 0.3f;
+			CameraBoom->SetRelativeRotation(R);
+		}
 		CamPitchUser = FMath::Clamp(CamPitchUser - D.Y * 0.2f, -40.f, 40.f);
 	}
 	LastMouse = M;
@@ -184,7 +202,9 @@ void AAntilliaShip::WorldTest(APlayerController* PC)
 	// -AntilliaWorldTest=<Armlaenge in m>: Kamera fuer Testbilder der Weltkarte; nach 6 s Kurs auf Montego Bay
 	static float TestArm = -1.f;
 	static const bool bTest = FParse::Value(FCommandLine::Get(), TEXT("AntilliaWorldTest="), TestArm);
-	if (!bTest || WorldTestStep > 1) return;
+	if (!bTest || WorldTestStep > 3) return;
+	if (WorldTestStep == 1 && GetWorld()->GetTimeSeconds() > 16.f) { ++WorldTestStep; FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("welt_%.0f"), TestArm), true, false); return; }
+	if (WorldTestStep == 2 && GetWorld()->GetTimeSeconds() > 19.f) { ++WorldTestStep; PC->ConsoleCommand(TEXT("quit")); return; }
 	CameraBoom->TargetArmLength = TestArm * 100.f;
 	CameraBoom->bEnableCameraLag = false;
 	if (WorldTestStep == 0 && GetWorld()->GetTimeSeconds() > 6.f)
@@ -197,4 +217,54 @@ void AAntilliaShip::WorldTest(APlayerController* PC)
 			WorldTerrain.IsValid() ? WorldTerrain->ViewRadius / 100000.f : 0.f, bHasCourse ? TEXT("gesetzt") : TEXT("-"), CourseWaypoints.Num());
 		++WorldTestStep;
 	}
+}
+
+float AAntilliaShip::GetSightRange(const AAntilliaShip* Target) const
+{
+	// Sichtweite auf dem gestauchten Massstab: etwa 6 km bei Tag und klarer Sicht. Ein hoher Mast sieht weiter,
+	// ein grosses Ziel ist frueher zu sehen; nachts etwa 40 %.
+	float R = 600000.f;
+	R *= FMath::Pow(FMath::Clamp(HullLengthM / 30.f, 0.4f, 2.5f), 0.2f);
+	if (Target) R *= FMath::Pow(FMath::Clamp(Target->HullLengthM / 30.f, 0.4f, 2.5f), 0.3f);
+	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It)
+	{
+		// Daemmerung weich: 40 % in der Nacht, voll am Tag
+		const float H = It->Hour;
+		const float Day = FMath::Clamp(FMath::Min(H - 4.5f, 20.f - H), 0.f, 1.f);
+		R *= FMath::Lerp(0.4f, 1.f, Day);
+		break;
+	}
+	return R;
+}
+
+void AAntilliaShip::WorldScaleTick()
+{
+	// Fremde Schiffe sind auf der Weltkarte nur zu sehen, wenn ein eigenes Schiff sie sichtet (Modell und Schild);
+	// das Schild blendet sanft ein und aus. Eigene Schiffe und Haefen sind immer sichtbar.
+	if (!Generator) return;
+	if (WorldMapCache < 0) WorldMapCache = IsWorldMap() ? 1 : 0;
+	const float Dt = GetWorld()->GetDeltaSeconds();
+	if (WorldMapCache != 1 || IsPlayerSide()) { SightAlpha = 1.f; if (bWorldHidden) { bWorldHidden = false; Generator->SetVisibility(true, true); } return; }
+	SightCheck -= Dt;
+	if (SightCheck <= 0.f)
+	{
+		SightCheck = 0.5f;
+		bSighted = false;
+		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+		const AAntilliaShip* Me = PC ? Cast<AAntilliaShip>(PC->GetPawn()) : nullptr;
+		if (Me)
+		{
+			TArray<AAntilliaShip*> Fleet = Me->GetPlayerFleet();
+			if (Fleet.Num() == 0) Fleet.Add(const_cast<AAntilliaShip*>(Me));
+			for (const AAntilliaShip* F : Fleet)
+			{
+				const float Range = F->GetSightRange(this) * (bSighted ? 1.f : 1.f);
+				// Kleine Schwelle, damit Schiffe am Rand nicht flackern
+				if (FVector::Dist2D(F->GetActorLocation(), GetActorLocation()) < Range * (SightAlpha > 0.5f ? 1.05f : 1.f)) { bSighted = true; break; }
+			}
+		}
+	}
+	SightAlpha = FMath::FInterpConstantTo(SightAlpha, bSighted ? 1.f : 0.f, Dt, 0.7f);
+	const bool bHide = SightAlpha <= 0.01f;
+	if (bHide != bWorldHidden) { bWorldHidden = bHide; Generator->SetVisibility(!bHide, true); }
 }

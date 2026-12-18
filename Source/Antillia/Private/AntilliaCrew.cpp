@@ -324,6 +324,8 @@ void AAntilliaShip::CrewDay(AAntilliaPort* Port, FString& News)
 	// Angebot zum Anheuern erholt sich in allen Haefen (15 % am Tag)
 	for (TPair<FName, float>& P : Car->HiredSailors) P.Value *= 0.85f;
 	for (TPair<FName, float>& P : Car->HiredMarines) P.Value *= 0.85f;
+	for (TPair<FName, float>& P : Car->HiredVeterans) P.Value *= 0.85f;
+	for (TPair<FName, float>& P : Car->HiredOfficers) P.Value *= 0.85f;
 
 	if (!bPaid) News += FString::Printf(TEXT("Heuer nicht bezahlt (%d Taler offen, %d Tage). "), FMath::FloorToInt(Car->WageAcc), Car->UnpaidDays);
 	if (Car->bHungry) News += TEXT("Kein Proviant mehr an Bord! ");
@@ -369,8 +371,6 @@ bool AAntilliaShip::HandleLogInput(APlayerController* PC, AAntilliaPort* Port)
 	// Im Hafen: H anheuern (Offiziere und Matrosen bis Soll), M Marinesoldaten, B Proviant und Wasser fuer 30 Tage
 	if (Port && bPortOpen)
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::H)) HireCrew(Fleet[LogSel], Port, false);
-		if (PC->WasInputKeyJustPressed(EKeys::M)) HireCrew(Fleet[LogSel], Port, true);
 		if (PC->WasInputKeyJustPressed(EKeys::B)) BuyStores(Port, 30);
 	}
 	return true;

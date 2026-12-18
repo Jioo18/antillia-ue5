@@ -31,6 +31,7 @@ private:
 	void DrawHome(class AAntilliaShip* Ship, class AAntilliaPort* Port);
 	void DrawWorldMarkers(class AAntilliaShip* Ship);
 	void DrawRepair(class AAntilliaShip* Ship, class AAntilliaPort* Port);
+	void DrawTavern(class AAntilliaShip* Ship, class AAntilliaPort* Port);
 	void DrawEncounter(class AAntilliaShip* Ship);
 	void DrawBattleStatus(class AAntilliaShip* Ship);
 	/** Pergament mit Titel, gibt die Innenraender zurueck */

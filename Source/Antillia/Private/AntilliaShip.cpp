@@ -509,6 +509,8 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	HandleInput(DeltaSeconds);
 	SeaRepairTick(DeltaSeconds);
+	WorldScaleTick();
+
 
 	// Kielwasser-Spur fuer die Kiellinie
 	TrailTimer += DeltaSeconds * TimeScaleCache;
@@ -1153,6 +1155,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	HomeTest(PC);
 	EncounterTest(PC);
 	RepairTest(PC);
+	TavernTest(PC);
 	WorldTest(PC);
 	// Gefecht (geladen): Aufstellung, Lage, Ende und Bericht
 	if (BattleTick(PC, GetWorld()->GetDeltaSeconds())) return true;
@@ -1369,6 +1372,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	// U: Anstrich (Werft), J: eigene Flagge (Segelmacher, in jedem Hafen)
 	if (bHomeOpen) return HandleHomeInput(PC, Port);
 	if (bRepairOpen) return HandleRepairInput(PC, Port);
+	if (bTavernOpen) return HandleTavernInput(PC, Port);
 	if (bPaintOpen) return HandlePaintInput(PC, Port);
 	if (bFlagOpen) return HandleFlagInput(PC, Port);
 	if (PC->WasInputKeyJustPressed(EKeys::U))
@@ -1389,6 +1393,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	// V: Heimathafen (einrichten; Lagerhaus und Liegeplatz)
 	if (PC->WasInputKeyJustPressed(EKeys::V)) { bHomeOpen = true; HomeSel = 0; Eco->LastTradeText.Reset(); return true; }
 	if (PC->WasInputKeyJustPressed(EKeys::R)) { bRepairOpen = true; RepairSel = 0; Eco->LastTradeText.Reset(); return true; }
+	if (PC->WasInputKeyJustPressed(EKeys::T)) { bTavernOpen = true; TavernSel = 0; TavernShip = 0; if (Career) Career->CrewNews.Reset(); return true; }
 	if (PC->WasInputKeyJustPressed(EKeys::Y))
 	{
 		if (GetYardOffers(Port).Num() > 0 || GetPlayerFleet().Num() > 1) { bYardOpen = true; YardSel = 0; Eco->LastTradeText.Reset(); return true; }

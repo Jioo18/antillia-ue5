@@ -91,7 +91,7 @@ void AAntilliaShip::CheckEncounter(float Dt)
 	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
 	{
 		AAntilliaShip* S = *It;
-		if (S == this || S->IsPlayerSide() || !Active(S) || IsSpared(B, S)) continue;
+		if (S == this || S->IsPlayerSide() || !Active(S) || IsSpared(B, S) || S->GetSightAlpha() < 0.5f) continue; // nur gesichtete Schiffe
 		const bool bFollow = FollowShip.Get() == S;
 		const bool bHostile = UAntilliaCareer::AreHostile(this, S);
 		if (!bFollow && !bHostile) continue;
