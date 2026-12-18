@@ -200,7 +200,7 @@ void AAntilliaHUD::DrawTitle(AAntilliaShip* Ship)
 	UFont* Font = GEngine->GetMediumFont();
 	UFont* Large = GEngine->GetLargeFont();
 	UFont* Small = GEngine->GetSmallFont();
-	const FLinearColor Ink(0.945f, 0.917f, 0.847f, 1.f), Dim(0.725f, 0.698f, 0.627f, 1.f), Gold(0.91f, 0.79f, 0.48f, 1.f);
+	const FLinearColor TInk(0.945f, 0.917f, 0.847f, 1.f), TDim(0.725f, 0.698f, 0.627f, 1.f), TGold(0.91f, 0.79f, 0.48f, 1.f);
 	// Verlauf von links: dunkel hinter dem Formular, rechts frei auf die Karibik
 	const int32 Steps = 120;
 	for (int32 i = 0; i < Steps; ++i)
@@ -211,46 +211,46 @@ void AAntilliaHUD::DrawTitle(AAntilliaShip* Ship)
 	}
 	const float X = 80.f * Sc, W = 560.f * Sc;
 	float Y = 50.f * Sc;
-	DrawText(TEXT("Antillia"), Ink, X, Y, Large, 4.2f * Sc); Y += 120.f * Sc;
-	DrawText(TEXT("W A R   I N   T H E   C A R I B B E A N"), Gold, X + 4.f * Sc, Y, Font, 1.2f * Sc); Y += 36.f * Sc;
-	DrawText(TEXT("Segel, Handel und Kanonen in der Karibik, anno 1715"), Ink, X + 4.f * Sc, Y, Font, 1.15f * Sc); Y += 50.f * Sc;
+	DrawText(TEXT("Antillia"), TInk, X, Y, Large, 4.2f * Sc); Y += 120.f * Sc;
+	DrawText(TEXT("W A R   I N   T H E   C A R I B B E A N"), TGold, X + 4.f * Sc, Y, Font, 1.2f * Sc); Y += 36.f * Sc;
+	DrawText(TEXT("Segel, Handel und Kanonen in der Karibik, anno 1715"), TInk, X + 4.f * Sc, Y, Font, 1.15f * Sc); Y += 50.f * Sc;
 
 	if (Ship->HasSaveGame()) { Button(X, Y, W, 48.f * Sc, TEXT("Gespeichertes Spiel fortsetzen"), TEXT("Load"), 0, true, true, 1.15f); Y += 62.f * Sc; }
 
 	auto Field = [&](const TCHAR* Label, const FString& Val, int32 Idx)
 	{
-		DrawText(Label, Dim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
+		DrawText(Label, TDim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
 		const bool bFocus = Ship->TitleField == Idx;
 		Button(X, Y, W, 42.f * Sc, TEXT(""), TEXT("Field"), Idx, bFocus);
 		const bool bBlink = bFocus && FMath::Fmod(GetWorld()->GetRealTimeSeconds(), 1.f) < 0.5f;
-		DrawText(Val + (bBlink ? TEXT("|") : TEXT("")), Ink, X + 12.f * Sc, Y + 9.f * Sc, Font, 1.1f * Sc);
+		DrawText(Val + (bBlink ? TEXT("|") : TEXT("")), TInk, X + 12.f * Sc, Y + 9.f * Sc, Font, 1.1f * Sc);
 		Y += 52.f * Sc;
 	};
 	Field(TEXT("Name des Kapitaens"), Ship->TitleCaptain, 1);
 	Field(TEXT("Name deines ersten Schiffs"), Ship->TitleShip, 2);
 
-	DrawText(TEXT("Laufbahn"), Dim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
+	DrawText(TEXT("Laufbahn"), TDim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
 	for (int32 i = 0; i < 3; ++i)
 	{
 		Button(X, Y, W, 58.f * Sc, TEXT(""), TEXT("Career"), i, Ship->TitleCareer == i);
-		DrawText(TitleCareerNames[i], Ink, X + 12.f * Sc, Y + 6.f * Sc, Font, 1.1f * Sc);
-		DrawText(TitleCareerDesc[i], Dim, X + 12.f * Sc, Y + 32.f * Sc, Small, 1.0f * Sc);
+		DrawText(TitleCareerNames[i], TInk, X + 12.f * Sc, Y + 6.f * Sc, Font, 1.1f * Sc);
+		DrawText(TitleCareerDesc[i], TDim, X + 12.f * Sc, Y + 32.f * Sc, Small, 1.0f * Sc);
 		Y += 64.f * Sc;
 	}
 	if (Ship->TitleCareer == 1)
 	{
-		DrawText(TEXT("Kaperbrief von"), Dim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
+		DrawText(TEXT("Kaperbrief von"), TDim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
 		const float Bw = (W - 18.f * Sc) / 4.f;
 		for (int32 i = 0; i < 4; ++i)
 		{
 			Button(X + i * (Bw + 6.f * Sc), Y, Bw, 44.f * Sc, TEXT(""), TEXT("Patron"), i, Ship->TitlePatron == TitlePatrons[i]);
 			const FString N = TitlePatrons[i].ToString();
 			if (UTexture2D* F = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *N, *N))) DrawTexture(F, X + i * (Bw + 6.f * Sc) + 8.f * Sc, Y + 10.f * Sc, 36.f * Sc, 24.f * Sc, 0, 0, 1, 1);
-			DrawText(UAntilliaCareer::NationName(TitlePatrons[i]), Ink, X + i * (Bw + 6.f * Sc) + 50.f * Sc, Y + 12.f * Sc, Small, 1.0f * Sc);
+			DrawText(UAntilliaCareer::NationName(TitlePatrons[i]), TInk, X + i * (Bw + 6.f * Sc) + 50.f * Sc, Y + 12.f * Sc, Small, 1.0f * Sc);
 		}
 		Y += 54.f * Sc;
 	}
-	DrawText(TEXT("Heimathafen"), Dim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
+	DrawText(TEXT("Heimathafen"), TDim, X, Y, Small, 1.1f * Sc); Y += 22.f * Sc;
 	{
 		const TArray<AAntilliaPort*> H = Ship->GetTitleHomes();
 		const float Bw = (W - 12.f * Sc) / 3.f;
