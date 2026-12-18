@@ -348,6 +348,7 @@ private:
 	float ShoalCheck = 0.f, ShoalOffset = 0.f;
 	float SteerClearOfShoals(float Desired, float WindFrom, float NoGo, float DeltaSeconds, bool& bAvoided);
 	bool bGrounded = false;
+	float GroundTime = 0.f; // wie lange schon fest (KI setzt die Segel back und treibt achteraus)
 	bool bHitBlocked = false;
 	FVector KedgeDir = FVector::ZeroVector;
 	float KedgeTime = 0.f;
@@ -614,6 +615,7 @@ public:
 	AAntilliaShip* GetTradeShip() const;
 	int32 LootTarget = 0;
 	TMap<FName, int32> LootLoaded;
+	TWeakObjectPtr<AAntilliaShip> BoardAim; // Ziel des Enter-Anlaufs (andere Schiffe derselben Seite suchen sich dann ein anderes)
 	int32 LootGold = 0;
 	TMap<FName, int32> LootCargo;
 	void OpenLoot();

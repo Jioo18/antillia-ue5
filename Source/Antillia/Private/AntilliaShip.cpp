@@ -526,6 +526,9 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		Trail.Add(GetActorLocation());
 		if (Trail.Num() > 300) Trail.RemoveAt(0);
 	}
+	// Kielwasser fuer die Schlachtlinie (auch das direkt gesteuerte Flaggschiff): Hintermaenner wenden an derselben Stelle
+	// und fahren, wenn sie zurueckhaengen, der Spur nach statt ueber Untiefen abzukuerzen
+	if (IsBattleMode() && (CmdWake.Num() == 0 || FVector::Dist2D(CmdWake.Last(), GetActorLocation()) > 1500.f)) { CmdWake.Add(GetActorLocation()); if (CmdWake.Num() > 160) CmdWake.RemoveAt(0); }
 	if ((!IsPlayerControlled() || IsBattleMode()) && bAIControl && (Team != 0 || !ShipRole.IsNone() || bPlayerFleet || IsBattleMode()) && !bAnchored) UpdateAI(DeltaSeconds * TimeScaleCache);
 
 	// Schadenstest (-AntilliaWreckTest=<Entwurf>): nach 5 s bricht der Grossmast dieses Schiffs,
@@ -646,6 +649,15 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 			SpeedKnots *= FMath::Pow(0.05f, Dt);
 			if (SpeedKnots < 0.05f) SpeedKnots = 0.f;
 		}
+		GroundTime = bGrounded ? GroundTime + Dt : 0.f;
+		// KI-Schiffe (nicht das gesteuerte Flaggschiff): nach 3 s Segel back, das Schiff treibt langsam achteraus ins Tiefere,
+		// solange dort genug Wasser ist. Vorher drehte ein festgelaufener Begleiter 100 s mit 0,7 kn auf der Stelle.
+		if (bGrounded && GroundTime > 3.f && !IsPlayerControlled() && !bTowing)
+		{
+			const FVector Stern = Loc - Rot.Vector() * HullLengthM * 60.f;
+			if (Ter->GetHeightAt(FVector2D(Stern.X, Stern.Y)) < Keel)
+				Move = -Rot.Vector() * 1.5f * KnotsToCmPerSec * Dt;
+		}
 		// Warpanker: die Boote bringen den Anker ins tiefe Wasser, die Mannschaft holt das Schiff daran heraus, auch
 		// achteraus oder seitlich (die Richtung sucht UpdateTowing)
 		if (bTowing && !KedgeDir.IsNearlyZero()) { SpeedKnots = GetTowKnots() * 0.6f; Move = KedgeDir * SpeedKnots * KnotsToCmPerSec * Dt; }
@@ -663,7 +675,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 			AddActorWorldOffset(Hit.Normal.GetSafeNormal2D() * 60.f * Dt, false);
 			SpeedKnots *= FMath::Pow(0.5f, Dt);
 		}
-		else if (WorldTerrain.IsValid() && (!bGrounded || (bTowing && !KedgeDir.IsNearlyZero())) && !Move.IsNearlyZero())
+		else if (WorldTerrain.IsValid() && (!bGrounded || GroundTime > 3.f || (bTowing && !KedgeDir.IsNearlyZero())) && !Move.IsNearlyZero())
 		{
 			// Kollision mit dem Gelaende, aber die Seekarte sagt: unter dem Bug ist genug Wasser. Dann darf das Schiff
 			// weiter (z. B. rueckwaerts oder seitlich vom Ufer weg). Sonst blieb ein festgelaufenes Schiff fuer immer am

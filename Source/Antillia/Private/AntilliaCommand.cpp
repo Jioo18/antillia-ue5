@@ -111,8 +111,6 @@ bool AAntilliaShip::CommandSteer(float MyYaw, float WindFrom, float NoGo, float&
 	if (CmdFireTarget.IsValid() && !BcActive(CmdFireTarget.Get())) CmdFireTarget = nullptr;
 	if (Gunnery) Gunnery->PreferTarget = CmdOrder == 2 ? T : CmdFireTarget.Get();
 	WantSails = CmdSails;
-	// Kielwasser merken: Hintermaenner wenden in Folge an derselben Stelle
-	if (CmdWake.Num() == 0 || FVector::Dist2D(CmdWake.Last(), Me) > 1500.f) { CmdWake.Add(Me); if (CmdWake.Num() > 160) CmdWake.RemoveAt(0); }
 
 	if (CmdOrder == 1)
 	{
@@ -193,9 +191,49 @@ bool AAntilliaShip::CommandSteer(float MyYaw, float WindFrom, float NoGo, float&
 		const FVector To = Station - Me;
 		const float D = (float)To.Size2D();
 		DesiredYaw = D > 2500.f ? (float)To.Rotation().Yaw : StationYaw;
+		// Weit zurueck in Kiellinie: nicht quer abkuerzen (dort liegen oft die Untiefen, um die der Vordermann
+		// herumgefahren ist), sondern seinem Kielwasser nachfahren, 250 m voraus auf der Spur
+		if (CmdForm != 1 && D > CmdGap * 0.8f && T->CmdWake.Num() > 2)
+		{
+			int32 Near = INDEX_NONE;
+			float NearD = 60000.f;
+			for (int32 i = 0; i < T->CmdWake.Num(); ++i)
+			{
+				const float Di = (float)FVector::Dist2D(T->CmdWake[i], Me);
+				if (Di < NearD) { NearD = Di; Near = i; }
+			}
+			if (Near != INDEX_NONE)
+			{
+				FVector Aim = T->CmdWake[Near];
+				float Acc = 0.f;
+				for (int32 i = Near + 1; i < T->CmdWake.Num() && Acc < 25000.f; ++i) { Acc += (float)FVector::Dist2D(T->CmdWake[i - 1], T->CmdWake[i]); Aim = T->CmdWake[i]; }
+				const FVector ToAim = Aim - Me;
+				// nur wenn die Spur nicht hinter uns liegt
+				if (FVector::DotProduct((Station - Me).GetSafeNormal2D(), ToAim.GetSafeNormal2D()) > -0.2f && ToAim.Size2D() > 3000.f)
+					DesiredYaw = (float)ToAim.Rotation().Yaw;
+			}
+		}
+		// Liegt der Platz im Wind, nicht hineindrehen (das Schiff bliebe stehen): hoch am Wind auf dem Bug des Vordermanns
+		{
+			const float Off = FMath::FindDeltaAngleDegrees(WindFrom, DesiredYaw);
+			if (FMath::Abs(Off) < NoGo + 12.f)
+			{
+				// auf dem eigenen Bug bleiben (jede Wende kostet Fahrt); gewendet wird erst, wenn der Platz auf der anderen Seite aus dem Wind kommt
+				const float SideMe = FMath::FindDeltaAngleDegrees(WindFrom, MyYaw);
+				const float Sg = FMath::Abs(SideMe) > 1.f ? FMath::Sign(SideMe) : (Off >= 0.f ? 1.f : -1.f);
+				DesiredYaw = WindFrom + Sg * (NoGo + 15.f); // voll und bei: etwas abfallen haelt die Fahrt
+			}
+		}
+		// Weit vom Platz: mit vollen Segeln aufschliessen (liegt der Platz achteraus, mit Gefechtssegeln wenden);
+		// erst nahe am Platz die Fahrt an den Vordermann angleichen
 		const float Ahead = (float)FVector::DotProduct(To, Fwd);
-		WantSails = Ahead < -1500.f ? ESailSetting::Furled : (Ahead < 3000.f ? T->Sails : ESailSetting::Full);
-		State = CmdForm == 1 ? FString::Printf(TEXT("Dwarslinie neben %s"), *T->ShipName.ToString()) : FString::Printf(TEXT("Kiellinie hinter %s"), *T->ShipName.ToString());
+		const float Facing = (float)FVector::DotProduct(To.GetSafeNormal2D(), GetActorForwardVector().GetSafeNormal2D());
+		if (D > CmdGap * 0.6f) WantSails = Facing > -0.3f ? ESailSetting::Full : ESailSetting::Battle;
+		else if (Ahead > 1500.f) WantSails = ESailSetting::Full;
+		else if (Ahead < -5000.f) WantSails = ESailSetting::Furled;
+		else if (Ahead < -1500.f) WantSails = ESailSetting::Battle;
+		else WantSails = T->Sails == ESailSetting::Furled ? ESailSetting::Battle : T->Sails;
+		State = FString::Printf(TEXT("%s %s, %.0f m zum Platz"), CmdForm == 1 ? TEXT("Dwarslinie neben") : TEXT("Kiellinie hinter"), *T->ShipName.ToString(), D / 100.f);
 		return true;
 	}
 	DesiredYaw = MyYaw;
@@ -606,6 +644,18 @@ void AAntilliaShip::BattleCmdTest(APlayerController* PC)
 				*It->ShipName.ToString(), *It->ShipClass.ToString(), It->Rarity, It->IsPlayerSide() ? *It->GetOrderText() : TEXT(""), It->SpeedKnots, It->Damage->GetHullFraction() * 100.f, It->Damage->Crew, *It->AIState);
 		}
 	};
+	{
+		// Zeitreihe der Begleiter (Fahrt, Lage zum Wind, Segel)
+		static double NextTrace = 0.0;
+		if (E > 20.0 && E < 62.0 && T > NextTrace)
+		{
+			NextTrace = T + 2.0;
+			const UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+			for (AAntilliaShip* S : GetPlayerFleet()) if (S != this)
+				UE_LOG(LogTemp, Display, TEXT("[Linie] %.0f s %s: %.1f kn, zum Wind %.0f Grad, Segel %d, %s"), E, *S->ShipName.ToString(), S->SpeedKnots,
+					W ? FMath::FindDeltaAngleDegrees(W->GetWindFromDeg(), (float)S->GetActorRotation().Yaw) : 0.f, (int32)S->Sails, *S->AIState);
+		}
+	}
 	if (TStep == 10 && E > 1.0) { ++TStep; CmdCamArm = 26000.f; FScreenshotRequest::RequestScreenshot(TEXT("kmd_start"), true, false); Log(TEXT("Start")); }
 	else if (TStep == 11 && E > 3.0)
 	{

@@ -538,21 +538,30 @@ void AAntilliaShip::UpdateBoardMesh(float Dt)
 
 bool AAntilliaShip::BoardingApproach(const TArray<AAntilliaShip*>& Enemies, float& OutYaw, ESailSetting& OutSails, FString& OutState)
 {
-	if (BoardCooldown > 0.f || !Damage || IsBoarding()) return false;
+	if (BoardCooldown > 0.f || !Damage || IsBoarding()) { BoardAim = nullptr; return false; }
 	const FVector Me = GetActorLocation();
+	// Ziel waehlen (ab 1,5 km): nah, schwach und lohnend; eines, das ein Verbuendeter schon anlaeuft, nur wenn nichts anderes geht
 	AAntilliaShip* E = nullptr;
-	float Best = 150000.f; // ab 1,5 km
+	float Ratio = 0.f, BestScore = TNumericLimits<float>::Max();
+	const bool bPirate = IsPirate(this);
+	const float MyStr = RoughStrength(this, true);
 	for (AAntilliaShip* O : Enemies)
 	{
 		if (!O || O->IsBoarding() || !O->Damage) continue;
 		const float D = (float)FVector::Dist2D(O->GetActorLocation(), Me);
-		if (D < Best) { Best = D; E = O; }
+		if (D > 150000.f) continue;
+		const float R = MyStr / FMath::Max(1.f, RoughStrength(O, false));
+		float Need = bPirate ? 0.9f : 2.f;
+		if (O->Damage->GetHullFraction() < 0.45f || O->Damage->Morale < 40.f) Need *= 0.7f;
+		if (R < Need) continue;
+		int32 Claimed = 0;
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+			if (*It != this && It->Team == Team && It->BoardAim.Get() == O && It->Damage && !It->Damage->bStruck) ++Claimed;
+		const float Score = D + 45000.f * Claimed - 12000.f * FMath::Clamp(R / Need - 1.f, 0.f, 2.f) - (bPirate ? FMath::Min(O->GetHoldCapacity(), 300) * 40.f : 0.f);
+		if (Score < BestScore) { BestScore = Score; E = O; Ratio = R; }
 	}
+	BoardAim = E;
 	if (!E) return false;
-	const float Ratio = RoughStrength(this, true) / FMath::Max(1.f, RoughStrength(E, false));
-	float Need = IsPirate(this) ? 0.9f : 2.f;
-	if (E->Damage->GetHullFraction() < 0.45f || E->Damage->Morale < 40.f) Need *= 0.7f;
-	if (Ratio < Need) return false;
 
 	// Zielpunkt laengsseits auf der uns zugewandten Seite, etwas voraus (dort ist er gleich)
 	const FVector Fe = E->GetActorForwardVector().GetSafeNormal2D(), Re = E->GetActorRightVector().GetSafeNormal2D();
