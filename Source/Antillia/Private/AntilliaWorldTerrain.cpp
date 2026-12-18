@@ -120,7 +120,7 @@ void AAntilliaWorldTerrain::Tick(float DeltaSeconds)
 	{
 		if (World->ViewLocationsRenderedLastFrame.Num() > 0) View = World->ViewLocationsRenderedLastFrame[0];
 	}
-	UpdateStreaming(View, 3);
+	UpdateStreaming(View, View.Z > 100000.f ? 10 : 3);
 }
 
 void AAntilliaWorldTerrain::UpdateStreaming(const FVector& ViewPos, int32 Budget)
@@ -143,7 +143,9 @@ void AAntilliaWorldTerrain::UpdateStreaming(const FVector& ViewPos, int32 Budget
 			const FVector2D Center = Org + (FVector2D(Key.X, Key.Y) + 0.5f) * TileCm;
 			const float Dist = (float)FVector2D::Distance(Center, FVector2D(ViewPos.X, ViewPos.Y));
 			if (Dist > ViewRadius) continue;
-			const int32 Step = Dist < DetailRadius ? 1 : (Dist < DetailRadius * 2.5f ? 4 : 8);
+			// Aufloesung nach Entfernung; aus grosser Hoehe (Weltkarte) reicht grob, fern noch grober
+			const float Near = FMath::Max(DetailRadius, (float)ViewPos.Z * 1.2f);
+			const int32 Step = Dist < Near ? (ViewPos.Z > 300000.f ? 4 : 1) : (Dist < Near * 2.5f ? 4 : (Dist < Near * 6.f ? 8 : (Dist < Near * 14.f ? 16 : 32)));
 			Wants.Add({ Key, Step, Dist < TileCm * 1.6f, Dist }); // Kollision nur ganz nah (Auflaufen regelt die Hoehenkarte)
 		}
 	}

@@ -322,6 +322,13 @@ void UAntilliaShipDamage::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		(H.Local.Y >= 0.f ? WaterStarboard : WaterPort) += In;
 		(H.Local.X >= 0.f ? WaterBow : WaterStern) += In;
 	}
+	// Sickerwasser durch notduerftig gedichtete Schaeden (zwischen den Gefechten)
+	if (Seep > 0.f)
+	{
+		const float In = Seep * Dt / 60.f;
+		WaterStarboard += In * 0.5f; WaterPort += In * 0.5f; WaterBow += In * 0.5f; WaterStern += In * 0.5f;
+		Inflow += Seep;
+	}
 	LeakRate = Inflow;
 
 	// Zimmerleute stopfen die tiefsten offenen Loecher (Pfropfen, Bleiplatten, Persenning), mehrere Trupps gleichzeitig

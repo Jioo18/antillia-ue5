@@ -7,3 +7,4 @@
 *.wav filter=lfs diff=lfs merge=lfs -text
 Content/Textures/Flags/*.png -filter -diff -merge binary
 Content/Data/World/*.png -filter -diff -merge binary
+Docs/Progress/*.jpg -filter -diff -merge binary

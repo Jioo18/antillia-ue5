@@ -51,6 +51,8 @@ public:
 
 private:
 	void ApplyLighting();
+public:
 	void AdvanceDay();
+private:
 	float SkyRecaptureTimer = 0.f;
 };

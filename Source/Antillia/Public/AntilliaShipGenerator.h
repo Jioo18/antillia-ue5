@@ -112,6 +112,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void SetFlagTexture(UTexture2D* Tex);
 	void SetPennantTexture(UTexture2D* Tex);
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void BreakMast(int32 Index, float Frac, FVector FallDirLocal);
+	/** Mast ohne Wrackteil auf Hoehe Frac setzen (Stumpf nach dem Laden, Notmast; >1 = ganz) */
+	void SetMastStump(int32 Index, float Frac);
 	/** Tauwerk (eigenes Mesh ohne Schattenwurf) */
 	UProceduralMeshComponent* GetRiggingMesh() const { return LadderMesh; }
 

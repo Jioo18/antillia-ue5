@@ -1291,3 +1291,14 @@ void UAntilliaShipGenerator::SetPennantTexture(UTexture2D* Tex)
 	P.PennantTexture = Tex;
 	if (PennantMID && Tex) PennantMID->SetTextureParameterValue(TEXT("FlagTex"), Tex);
 }
+
+void UAntilliaShipGenerator::SetMastStump(int32 Index, float Frac)
+{
+	// Ohne fallendes Wrackteil: gespeicherter Stumpf beim Laden oder ein Notmast (kuerzer, mit den unteren Rahen)
+	if (!MastList.IsValidIndex(Index)) return;
+	MastList[Index].BrokenAt = Frac >= 1.f ? 2.f : FMath::Clamp(Frac, 0.05f, 0.98f);
+	BuildSpars();
+	BuildRigging();
+	BuildSailGeometry(true);
+	BuildFlags(true);
+}

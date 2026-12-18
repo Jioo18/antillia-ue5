@@ -268,7 +268,11 @@ float AAntilliaShip::RelativeWindDeg() const
 
 float AAntilliaShip::GetPointOfSailFactor() const
 {
-	return AntilliaRules::Polar(RelativeWindDeg(), bForeAftRig);
+	// Zerschossene Segel und Notmasten: das Schiff laeuft schlechter an den Wind (Polare um einige Grad verschoben)
+	const float Rel = RelativeWindDeg();
+	const float Pen = Damage ? Damage->GetPointingPenaltyDeg() : 0.f;
+	const float Abs = FMath::Abs(Rel);
+	return AntilliaRules::Polar(FMath::Sign(Rel) * (Abs < 150.f ? FMath::Max(0.f, Abs - Pen * (150.f - Abs) / 150.f) : Abs), bForeAftRig);
 }
 
 FText AAntilliaShip::GetPointOfSailName() const
@@ -397,7 +401,7 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	}
 
 	// Gefecht: Q Backbord-, E Steuerbord-Breitseite; Munition Z/X/C/V
-	if (Gunnery)
+	if (Gunnery && !IsWorldMap())
 	{
 		auto FireSide = [this](int32 Side)
 		{
@@ -472,6 +476,14 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 		}
 	}
 
+	// Weltkarte und Gefecht in der Karibik: Zeiger sichtbar, rechts kurz = Kurs, rechts/Mitte ziehen = drehen, Rad = Zoom
+	if (WorldTerrain.IsValid() || IsWorldMap() || IsBattleMode())
+	{
+		HandleWorldMouse(PC, DeltaSeconds);
+		static const bool bCamFixed = FString(FCommandLine::Get()).Contains(TEXT("AntilliaCam="));
+		if (!bCamFixed && !bBattleCamActive) WorldCameraTick(PC, DeltaSeconds);
+		return;
+	}
 	// Kamera: rechte Maustaste halten und ziehen, Mausrad zoomt
 	if (PC->IsInputKeyDown(EKeys::RightMouseButton))
 	{
@@ -496,6 +508,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	HandleInput(DeltaSeconds);
+	SeaRepairTick(DeltaSeconds);
 
 	// Kielwasser-Spur fuer die Kiellinie
 	TrailTimer += DeltaSeconds * TimeScaleCache;
@@ -1138,7 +1151,16 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	LiveryTest(PC);
 	CrewTest(PC);
 	HomeTest(PC);
+	EncounterTest(PC);
+	RepairTest(PC);
+	WorldTest(PC);
+	// Gefecht (geladen): Aufstellung, Lage, Ende und Bericht
+	if (BattleTick(PC, GetWorld()->GetDeltaSeconds())) return true;
 	if (CheckShipLost(PC, GetWorld()->GetDeltaSeconds())) return true;
+	if (IsBattleMode()) return false;
+	// Weltkarte: Begegnung mit fremden Schiffen
+	if (HandleEncounterInput(PC)) return true;
+	CheckEncounter(GetWorld()->GetDeltaSeconds());
 
 	// Automatischer Handelstest ohne Tastatur (offscreen): -AntilliaTradeTest=<Zielhafen>
 	// 8 s: im naechsten Hafen einlaufen, 30 Zucker kaufen; 25 s: zum Zielhafen versetzen; 30 s: allen Zucker verkaufen.
@@ -1346,6 +1368,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	if (bYardOpen) return HandleYardInput(PC, Port);
 	// U: Anstrich (Werft), J: eigene Flagge (Segelmacher, in jedem Hafen)
 	if (bHomeOpen) return HandleHomeInput(PC, Port);
+	if (bRepairOpen) return HandleRepairInput(PC, Port);
 	if (bPaintOpen) return HandlePaintInput(PC, Port);
 	if (bFlagOpen) return HandleFlagInput(PC, Port);
 	if (PC->WasInputKeyJustPressed(EKeys::U))
@@ -1365,6 +1388,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	}
 	// V: Heimathafen (einrichten; Lagerhaus und Liegeplatz)
 	if (PC->WasInputKeyJustPressed(EKeys::V)) { bHomeOpen = true; HomeSel = 0; Eco->LastTradeText.Reset(); return true; }
+	if (PC->WasInputKeyJustPressed(EKeys::R)) { bRepairOpen = true; RepairSel = 0; Eco->LastTradeText.Reset(); return true; }
 	if (PC->WasInputKeyJustPressed(EKeys::Y))
 	{
 		if (GetYardOffers(Port).Num() > 0 || GetPlayerFleet().Num() > 1) { bYardOpen = true; YardSel = 0; Eco->LastTradeText.Reset(); return true; }
@@ -1438,7 +1462,7 @@ bool AAntilliaShip::HandleChartInput(APlayerController* PC)
 			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
 			PC->SetInputMode(Mode);
 		}
-		else PC->SetInputMode(FInputModeGameOnly());
+		else { PC->SetInputMode(FInputModeGameOnly()); bCursorMode = false; }
 	}
 	if (!bChartOpen) return false;
 
@@ -1447,7 +1471,7 @@ bool AAntilliaShip::HandleChartInput(APlayerController* PC)
 	AAntilliaWorldTerrain* Terrain = nullptr;
 	for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It) { Terrain = *It; break; }
 	float Mx = 0.f, My = 0.f;
-	if (Hud && Terrain && PC->GetMousePosition(Mx, My) && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	if (Hud && Terrain && PC->GetMousePosition(Mx, My) && PC->WasInputKeyJustReleased(EKeys::RightMouseButton))
 	{
 		const FBox2D R = Hud->ChartRect;
 		if (R.bIsValid && Mx >= R.Min.X && Mx <= R.Max.X && My >= R.Min.Y && My <= R.Max.Y)
@@ -1463,7 +1487,7 @@ bool AAntilliaShip::HandleChartInput(APlayerController* PC)
 			}
 		}
 	}
-	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton)) ClearCourse();
+	if (PC->WasInputKeyJustPressed(EKeys::Delete) || PC->WasInputKeyJustPressed(EKeys::BackSpace)) ClearCourse();
 	// Ruder und Segel bleiben bedienbar? Nein: Karte ist offen, das Schiff segelt mit dem Rudergaenger weiter
 	RudderInput = bHasCourse ? CourseRudder(GetWorld()->GetDeltaSeconds() * TimeScaleCache) : 0.f;
 	return true;

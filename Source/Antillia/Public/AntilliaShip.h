@@ -437,7 +437,7 @@ public:
 	static int32 HomePortPrice(const class AAntilliaPort* Port);
 	static constexpr int32 MaxDocked = 3;
 	/** Schiff aus einem Spielstand-Eintrag bauen (Laden, Liegeplatz, Neubeginn) */
-	AAntilliaShip* SpawnSavedShip(const struct FAntilliaSavedShip& O, bool bFlag);
+	AAntilliaShip* SpawnSavedShip(const struct FAntilliaSavedShip& O, bool bFlag, FName EnemyNation = NAME_None, FName EnemyRole = NAME_None);
 private:
 	bool bHomeOpen = false;
 	int32 HomeSel = 0;
@@ -448,4 +448,73 @@ private:
 	bool CheckShipLost(APlayerController* PC, float Dt);
 	void RestartAtHome(APlayerController* PC);
 	void HomeTest(APlayerController* PC);
+
+	// --- Weltkarte (AntilliaWorldMap.cpp): Kamera von nah am Schiff bis hoch ueber die Karibik, Kurs per Rechtsklick ---
+public:
+	/** Karibik als Weltkarte: segeln, handeln, begegnen - nicht schiessen */
+	bool IsWorldMap() const;
+	/** Geladenes Gefecht auf derselben Karte */
+	bool IsBattleMode() const;
+	const AAntilliaShip* GetFollowShip() const { return FollowShip.Get(); }
+	const class AAntilliaPort* GetFollowPort() const { return FollowPort.Get(); }
+	/** Hoehe der Kamera ueber dem Wasser (cm) */
+	float GetCameraHeight() const;
+private:
+	void WorldCameraTick(APlayerController* PC, float Dt);
+	/** Maus: rechts kurz = Kurs/ansteuern, rechts oder Mitte ziehen = drehen, Rad = Zoom */
+	bool HandleWorldMouse(APlayerController* PC, float Dt);
+	void SetMouseMode(APlayerController* PC, bool bCursor);
+	bool bRightDown = false, bRightDrag = false, bMidDown = false, bCursorMode = false;
+	FVector2D RightDownPos = FVector2D::ZeroVector, LastMouse = FVector2D::ZeroVector;
+	double RightDownTime = 0.0;
+	float CamPitchUser = 0.f;
+	bool bWorldCamInit = false;
+	TWeakObjectPtr<AAntilliaShip> FollowShip;
+	TWeakObjectPtr<class AAntilliaPort> FollowPort;
+	float FollowTimer = 0.f;
+	int32 WorldTestStep = 0;
+	void WorldTest(APlayerController* PC);
+
+	// --- Begegnung und Gefecht (AntilliaEncounter.cpp) ---
+public:
+	bool IsEncounterOpen() const { return EncounterShip.IsValid(); }
+	AAntilliaShip* GetEncounterShip() const { return EncounterShip.Get(); }
+	/** Schiffe der fremden Gruppe (Konvoi, Geschwader) */
+	TArray<AAntilliaShip*> GetEncounterGroup() const;
+	/** Chance, einem feindlichen Verband auszuweichen (0..1) */
+	float GetEscapeChance() const;
+	bool IsEncounterHostile() const;
+	bool IsBattleResultOpen() const { return bBattleResult; }
+	FString GetBattleStatus() const;
+private:
+	TWeakObjectPtr<AAntilliaShip> EncounterShip;
+	float EncounterCheck = 0.f;
+	bool bBattleSetupDone = false, bBattleResult = false;
+	float BattleTime = 0.f, BattleCalm = 0.f;
+	int32 EncounterTestStep = 0;
+	double TestShotTime = 0.0;
+	void CheckEncounter(float Dt);
+	bool HandleEncounterInput(APlayerController* PC);
+	void StartBattle();
+	bool BattleTick(APlayerController* PC, float Dt);
+	void SetupBattle();
+	void EndBattle(uint8 How);
+	void ReturnToWorld();
+	void EncounterTest(APlayerController* PC);
+
+	// --- Reparatur (AntilliaRepair.cpp): auf See nur notduerftig, im Hafen Taste R ---
+public:
+	struct FRepairQuote { int32 Hull = 0, Masts = 0, Sails = 0, Rudder = 0, Guns = 0, Total = 0; float Days = 0.f; float HullTo = 1.f; bool bMasts = true; int32 MastsBroken = 0, GunsMissing = 0; };
+	FRepairQuote GetRepairQuote(const AAntilliaShip* S, const class AAntilliaPort* Port) const;
+	bool IsRepairOpen() const { return bPortOpen && bRepairOpen; }
+	int32 GetRepairSel() const { return RepairSel; }
+private:
+	bool bRepairOpen = false;
+	int32 RepairSel = 0;
+	float RepairAcc = 0.f;
+	int32 RepairTestStep = 0;
+	bool HandleRepairInput(APlayerController* PC, class AAntilliaPort* Port);
+	bool DoRepair(AAntilliaShip* S, class AAntilliaPort* Port);
+	void SeaRepairTick(float Dt);
+	void RepairTest(APlayerController* PC);
 };

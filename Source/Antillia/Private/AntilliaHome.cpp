@@ -11,6 +11,7 @@
 #include "AntilliaEconomy.h"
 #include "AntilliaCareer.h"
 #include "AntilliaSave.h"
+#include "AntilliaBattle.h"
 #include "AntilliaTypes.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
@@ -30,7 +31,7 @@ namespace
 	}
 }
 
-AAntilliaShip* AAntilliaShip::SpawnSavedShip(const FAntilliaSavedShip& O, bool bFlag)
+AAntilliaShip* AAntilliaShip::SpawnSavedShip(const FAntilliaSavedShip& O, bool bFlag, FName EnemyNation, FName EnemyRole)
 {
 	UAntilliaCareer* Car = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
 	const FTransform Xf(FRotator(0.f, O.Yaw, 0.f), FVector(O.Location.X, O.Location.Y, GetActorLocation().Z));
@@ -52,6 +53,16 @@ AAntilliaShip* AAntilliaShip::SpawnSavedShip(const FAntilliaSavedShip& O, bool b
 	N->bShowDebugHud = bFlag;
 	N->Team = Team;
 	N->bPlayerFleet = true;
+	if (!EnemyNation.IsNone())
+	{
+		// Gegner im geladenen Gefecht: eigene Flagge und Rolle (wie aus dem Seeverkehr)
+		N->ForceNation = EnemyNation;
+		N->ShipRole = EnemyRole;
+		N->bAutoFire = EnemyRole != TEXT("Trader");
+		N->bShowDebugHud = false;
+		N->Team = 0;
+		N->bPlayerFleet = false;
+	}
 	N->LineSpacing = 22500.f;
 	N->TimeScaleCache = TimeScaleCache;
 	N->FinishSpawning(Xf);
@@ -238,6 +249,8 @@ bool AAntilliaShip::CheckShipLost(APlayerController* PC, float Dt)
 		if (GEngine) GEngine->AddOnScreenDebugMessage(25, 10.f, FColor(240, 210, 120), FString::Printf(TEXT("Die %s fuehrt jetzt die Flotte."), *Next->ShipName.ToString()));
 		return true;
 	}
+	// Im Gefecht: verloren - Abschlussbericht, dann Neubeginn auf der Weltkarte
+	if (IsBattleMode()) { EndBattle((uint8)EBattleEnd::Defeat); return true; }
 	RestartAtHome(PC);
 	return true;
 }

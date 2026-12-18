@@ -2,6 +2,7 @@
 // Beim Start einer Seekarte wird ein vorhandener Spielstand geladen (-AntilliaNewGame: frischer Start).
 // Testlaeufe (Schalter mit "Test") benutzen den Slot "AntilliaTest", damit sie keinen echten Spielstand ueberschreiben.
 #include "AntilliaSave.h"
+#include "AntilliaBattle.h"
 #include "AntilliaShip.h"
 #include "AntilliaPort.h"
 #include "AntilliaEconomy.h"
@@ -61,6 +62,11 @@ namespace
 			O.Wounded = D->Wounded;
 			O.Drill = D->Drill;
 			O.MoraleCap = D->MoraleCap;
+			O.JuryMast = D->JuryMast;
+			O.GunsPort = D->GunsPort;
+			O.GunsStarboard = D->GunsStarboard;
+			O.MastStand.Reset();
+			for (int32 i = 0; i < D->MastHealth.Num(); ++i) O.MastStand.Add(D->GetMastStand(i));
 		}
 	}
 
@@ -71,7 +77,8 @@ namespace
 		// Gebrochene Masten wirklich brechen lassen (damit Rigg und Fahrt stimmen), danach die Werte setzen
 		for (int32 i = 0; i < O.MastHealth.Num() && i < D->MastHealth.Num(); ++i)
 		{
-			if (O.MastHealth[i] <= 0.f && D->MastHealth[i] > 0.f) D->HitMast(i, 0.5f, 10.f, FVector(0.f, 1.f, 0.f));
+			if (O.MastStand.IsValidIndex(i)) { if (O.MastStand[i] < 1.f || D->GetMastStand(i) < 1.f) D->SetMastStand(i, O.MastStand[i]); }
+			else if (O.MastHealth[i] <= 0.f && D->MastHealth[i] > 0.f) D->HitMast(i, 0.5f, 10.f, FVector(0.f, 1.f, 0.f));
 			D->MastHealth[i] = O.MastHealth[i];
 		}
 		if (O.HullSections.Num() == D->HullSections.Num()) D->HullSections = O.HullSections;
@@ -79,7 +86,9 @@ namespace
 		D->Rudder = O.Rudder;
 		D->Crew = FMath::Clamp(O.Crew, 0, D->MaxCrew);
 		D->Morale = O.Morale;
-		D->Water = O.Water;
+		D->SetWaterTons(O.Water);
+		D->JuryMast = O.JuryMast;
+		if (O.GunsPort >= 0) { D->GunsPort = FMath::Clamp(O.GunsPort, 0, D->GunsPerSide); D->GunsStarboard = FMath::Clamp(O.GunsStarboard, 0, D->GunsPerSide); }
 		if (O.Officers >= 0)
 		{
 			D->Marines = FMath::Clamp(O.Marines, 0, D->Crew);
@@ -311,7 +320,19 @@ bool AAntilliaShip::SaveLoadTick(APlayerController* PC)
 		const TCHAR* Cmd = FCommandLine::Get();
 		const bool bSea = TActorIterator<AAntilliaWorldTerrain>(GetWorld()) ? true : false;
 		const bool bWant = FParse::Param(Cmd, TEXT("AntilliaLoadGame")) || (!FParse::Param(Cmd, TEXT("AntilliaNewGame")) && !FString(Cmd).Contains(TEXT("Test")));
-		if (bSea && bWant && LoadGameState()) return true;
+		// Gefecht und Rueckkehr: die Flotte kommt immer aus dem Spielstand
+		UAntilliaBattle* Bt = GetGameInstance()->GetSubsystem<UAntilliaBattle>();
+		const bool bBattle = Bt && (Bt->bActive || Bt->bReturning);
+		if (Bt && Bt->bReturning)
+		{
+			Bt->bReturning = false;
+			UE_LOG(LogTemp, Display, TEXT("[Gefecht] Weltkarte wieder geladen: %s"), *Bt->Report.Replace(TEXT("\n"), TEXT(" | ")));
+			if (Bt->End == EBattleEnd::Defeat) { RestartAtHome(PC); Destroy(); return true; }
+			AAntilliaShip* F = LoadGameState();
+			if (GEngine && F) GEngine->AddOnScreenDebugMessage(26, 10.f, FColor(240, 210, 120), Bt->Report.Left(Bt->Report.Find(TEXT("\n")) > 0 ? Bt->Report.Find(TEXT("\n")) : Bt->Report.Len()) + TEXT(": zurueck auf der Weltkarte."));
+			return F != nullptr;
+		}
+		if (bSea && (bWant || bBattle) && LoadGameState()) return true;
 	}
 	static bool bLoadLogged = false;
 	if (!bLoadLogged && FParse::Param(FCommandLine::Get(), TEXT("AntilliaLoadGame")) && GetWorld()->GetTimeSeconds() > 4.f)

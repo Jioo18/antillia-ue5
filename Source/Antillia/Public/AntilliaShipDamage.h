@@ -96,6 +96,29 @@ public:
 	/** Offene Lecks (noch nicht gestopft) */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") int32 GetOpenLeaks() const;
 
+	// --- Schaeden zwischen den Gefechten (AntilliaRepair.cpp) ---
+	/** Notmast (1) statt des gebrochenen Mastes: kuerzer, weniger Segelflaeche */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") TArray<uint8> JuryMast;
+	/** Stunden Arbeit der Zimmerleute am naechsten Notmast */
+	float JuryWork = 0.f;
+	/** Sickerwasser durch notduerftig gestopfte Loecher (t/min), Pumpen laufen Tag und Nacht */
+	float Seep = 0.f;
+	/** Auf See kommen Rumpf, Segel und Ruder nur bis hierher (Rest braucht eine Werft) */
+	static constexpr float SeaHullCap = 0.7f;
+	static constexpr float SeaSailCap = 0.75f;
+	static constexpr float SeaRudderCap = 0.8f;
+	/** Schlechter am Wind mit zerschossener Takelage oder Notmast (Grad) */
+	float GetPointingPenaltyDeg() const;
+	/** Zimmerleute auf See arbeiten Spielstunden ab (Lecks, Segel flicken, Ruder, Notmast) */
+	void SeaRepair(float GameHours);
+	/** Wasser im Raum setzen (beim Laden) */
+	void SetWaterTons(float Tons);
+	/** Mast als Stumpf oder Notmast wiederherstellen (beim Laden, ohne Wrackteil) */
+	void SetMastStand(int32 Index, float Frac);
+	float GetMastStand(int32 Index) const;
+	/** Werft: alles instand (Masten neu, Rumpf, Segel, Ruder, Kanonen) */
+	void RepairFull(float HullTo, bool bMasts, bool bGuns);
+
 	/** Nur fuer Tests: Mast Index sofort brechen (Hoehe 0..1, Fallrichtung im Schiffssystem) */
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Schaden") void DebugBreakMast(int32 Index, float Height01, FVector LocalDir) { HitMast(Index, Height01, 1.0e6f, LocalDir); }
 

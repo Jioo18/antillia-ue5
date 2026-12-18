@@ -281,6 +281,8 @@ void AAntilliaShip::CrewDay(AAntilliaPort* Port, FString& News)
 		if (!bPaid) Delta -= 6.f + FMath::Min(Car->UnpaidDays, 6);
 		if (Car->bHungry) Delta -= 10.f;
 		if (Car->bThirsty) Delta -= 15.f;
+		// Pumpen Tag und Nacht (Sickerwasser aus notduerftig gedichteten Schaeden) zehren an den Leuten
+		if (!bAshore && D->Seep > 0.3f) Delta -= FMath::Min(6.f, D->Seep * 4.f);
 		D->MoraleCap = FMath::Clamp(D->MoraleCap + Delta, 10.f, 100.f);
 		D->Morale = FMath::Min(D->Morale, D->MoraleCap);
 

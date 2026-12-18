@@ -34,6 +34,11 @@ struct FAntilliaSavedShip
 	UPROPERTY() TArray<float> MastHealth;
 	UPROPERTY() float SailHealth = 1.f;
 	UPROPERTY() float Rudder = 1.f;
+	// Schaeden ueber das Gefecht hinaus: Mast-Stumpf (Anteil der Hoehe, >1 = ganz), Notmasten, Kanonen je Seite (-1 = alter Spielstand)
+	UPROPERTY() TArray<float> MastStand;
+	UPROPERTY() TArray<uint8> JuryMast;
+	UPROPERTY() int32 GunsPort = -1;
+	UPROPERTY() int32 GunsStarboard = -1;
 	UPROPERTY() int32 Crew = 0;
 	UPROPERTY() float Morale = 100.f;
 	UPROPERTY() float Water = 0.f;

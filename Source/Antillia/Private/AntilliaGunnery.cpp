@@ -258,7 +258,7 @@ void UAntilliaGunnery::TickComponent(float DeltaTime, ELevelTick TickType, FActo
 
 	// KI: feuern, wenn ein Gegner querab liegt und die Batterie fast geladen ist
 	AutoCheck -= DeltaTime;
-	if (bAutoFire && !bOut && !Ship->IsBoarding() && AutoCheck <= 0.f) // beim Entern sind die Geschuetzmannschaften an Deck
+	if (bAutoFire && !bOut && !Ship->IsBoarding() && AutoCheck <= 0.f && !Ship->IsWorldMap()) // auf der Weltkarte wird nicht geschossen // beim Entern sind die Geschuetzmannschaften an Deck
 	{
 		AutoCheck = 0.4f;
 		for (int32 Side = -1; Side <= 1; Side += 2)

@@ -1,4 +1,5 @@
 ﻿#include "AntilliaTraffic.h"
+#include "AntilliaBattle.h"
 #include "AntilliaShip.h"
 #include "AntilliaPort.h"
 #include "AntilliaWorldTerrain.h"
@@ -23,6 +24,8 @@ void AAntilliaTraffic::Tick(float DeltaSeconds)
 	Timer -= DeltaSeconds;
 	if (Timer > 0.f) return;
 	Timer = 4.f;
+	// Im geladenen Gefecht kein weiterer Seeverkehr
+	if (const UAntilliaBattle* B = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaBattle>() : nullptr; B && B->bActive) return;
 
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
