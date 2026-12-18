@@ -116,6 +116,9 @@ public:
 	void SetMastStump(int32 Index, float Frac);
 	/** Tauwerk (eigenes Mesh ohne Schattenwurf) */
 	UProceduralMeshComponent* GetRiggingMesh() const { return LadderMesh; }
+	/** Stueckpforten: zu (Deckel geschlossen, Kanonen eingeholt) auf See, offen mit ausgerannten Kanonen im Gefecht */
+	void SetPortsOpen(bool bOpen);
+	bool ArePortsOpen() const { return bPortsOpen; }
 
 private:
 	struct FMastInfo
@@ -133,6 +136,11 @@ private:
 	float HalfBeamAt(float U, float Z) const;
 	float KeelDepthAt(float U) const;
 	float RailHeightAt(float U) const;
+	/** Sprung: Anhebung von Pforten, Baendern und Barkhoelzern zu den Enden hin (cm) */
+	float SheerAt(float U) const;
+	/** Hoehe der Pfortenmitte einer Batterie (k = 0 unterste) */
+	float GunRowZ(int32 K) const;
+	void BuildFittings();
 
 	void BuildHull();
 	void BuildGuns();
@@ -158,4 +166,5 @@ private:
 	int32 SailVertexCount = 0;
 	int32 YardVertexCount = 0;
 	bool bSailsFurledBuilt = false;
+	bool bPortsOpen = false;
 };

@@ -9,7 +9,7 @@
 
 namespace
 {
-	enum ESection : int32 { SecHull = 0, SecDetail = 1, SecSpars = 2, SecRigging = 3, SecSails = 4, SecStern = 5, SecYards = 6, SecFlag = 7, SecPennant = 8 };
+	enum ESection : int32 { SecHull = 0, SecDetail = 1, SecSpars = 2, SecRigging = 3, SecSails = 4, SecStern = 5, SecYards = 6, SecFlag = 7, SecPennant = 8, SecFittings = 9 };
 
 	// Vertex-Alpha = Rauheit (im Material an Roughness angeschlossen)
 	FLinearColor WithRough(const FLinearColor& C, float Rough) { return FLinearColor(C.R, C.G, C.B, Rough); }
@@ -124,16 +124,34 @@ float UAntilliaShipGenerator::RailHeightAt(float U) const
 {
 	const float Bulwark = 110.f;
 	float H = DeckZ + Bulwark;
-	H += (DeckZ + Bulwark) * 0.06f * U * U;                                   // Sprung
-	H += (80.f + P.Castle * 260.f) * SmoothStep01(-0.42f, -0.75f, U);          // Achterdeck / Poop
-	H += (40.f + P.Castle * 140.f) * SmoothStep01(0.55f, 0.8f, U);             // Back
+	H += SheerAt(U) * 1.25f;                                                      // Sprung (Reling etwas staerker als die Pforten)
+	// Fregatten haben eine fast durchgehende Reling (Gangways zwischen Achterdeck und Back)
+	const float CastleK = P.GunDecks == 1 ? 0.35f : 1.f;
+	H += (80.f + P.Castle * 260.f) * CastleK * SmoothStep01(-0.42f, -0.75f, U);          // Achterdeck / Poop
+	H += (40.f + P.Castle * 140.f) * CastleK * SmoothStep01(0.55f, 0.8f, U);             // Back
 	return H;
+}
+
+float UAntilliaShipGenerator::GunRowZ(int32 K) const
+{
+	// Fregatte: die Batterie steht auf dem Hauptdeck, die Pforten liegen gut einen Meter unter der Reling der Gangways
+	// (vorher 3 m darunter: der Rumpf wirkte darueber wie eine schwarze Wand)
+	if (P.GunDecks == 1) return DeckZ - 125.f;
+	return 200.f + 210.f * K;
+}
+
+float UAntilliaShipGenerator::SheerAt(float U) const
+{
+	// Sprung nach Rissen der Zeit (z. B. Fregatten um 1780-1800): vorn gut 1 m, achtern etwa die Haelfte, mittschiffs am tiefsten
+	const float Base = DeckZ + 110.f;
+	return Base * (U > 0.f ? 0.17f : 0.08f) * U * U;
 }
 
 float UAntilliaShipGenerator::HalfBeamAt(float U, float Z) const
 {
 	// Grundriss in Hoehe der Wasserlinie
-	float Plan = U >= 0.f ? 1.f - FMath::Pow(U, 2.4f) : 1.f - FMath::Pow(-U, 3.2f) * 0.5f;
+	// Bug voll und rund (Bugspanten der Zeit), unter Wasser scharf; Heck laeuft zum Spiegel zusammen
+	float Plan = U >= 0.f ? FMath::Pow(FMath::Max(0.f, 1.f - FMath::Pow(U, 2.6f)), 0.7f) : 1.f - FMath::Pow(-U, 3.2f) * 0.5f;
 	Plan = FMath::Max(Plan, 0.f);
 
 	float W;
@@ -194,6 +212,7 @@ void UAntilliaShipGenerator::BuildShip(const FShipBuildParams& InParams)
 
 	BuildHull();
 	BuildGuns();
+	BuildFittings();
 	BuildStern();
 	BuildSpars();
 	BuildRigging();
@@ -316,11 +335,11 @@ void UAntilliaShipGenerator::BuildHull()
 	}
 	for (int32 k = 0; k < P.GunDecks; ++k)
 	{
-		const float Zp = 200.f + 210.f * k;
+		const float Zp = GunRowZ(k);
 		Bands.Add({ Zp - 55.f, Zp + 50.f, WithRough(Pt.Strake, 0.6f) });
 	}
-	// oberstes Band (Schanzkleid) bei Linienschiffen
-	if (P.GunDecks > 0) Bands.Add({ DeckZ + 15.f, DeckZ + 95.f, WithRough(Pt.Strake, 0.6f) });
+	// Kein Band mehr am Schanzkleid: Fregatten haben nur das Band der Batterie, darueber schwarz bis zur Reling
+	// (vorher sah die Fregatte mit zwei Baendern wie ein Zweidecker aus)
 
 	auto ColorAt = [&Bands](float Z) {
 		FLinearColor Out = Bands[0].Col;
@@ -361,8 +380,10 @@ void UAntilliaShipGenerator::BuildHull()
 			const float U = -1.f + 2.f * i / NS;
 			for (int32 j = 0; j < NL; ++j)
 			{
-				const FVector Pnt = HullPoint(this, U, Levels[j].Z, Side, L, RailMax, HB, RH, KD);
-				Hull.Add(Pnt, ColorAt(Levels[j].ColorZ), FVector2D(Pnt.X / 200.f, Pnt.Z / 200.f));
+				// Ueber der Wasserlinie folgen Baender und Plankengaenge dem Sprung (Farbe bleibt an ihrer Hoehenstufe: harte Kanten)
+				const float Zs = Levels[j].Z + SheerAt(U) * SmoothStep01(30.f, 140.f, Levels[j].Z);
+				const FVector Pnt = HullPoint(this, U, Zs, Side, L, RailMax, HB, RH, KD);
+				Hull.Add(Pnt, ColorAt(Levels[j].ColorZ), FVector2D(Pnt.X / 200.f, (Pnt.Z - SheerAt(U) * SmoothStep01(30.f, 140.f, Levels[j].Z)) / 200.f));
 			}
 		}
 		for (int32 i = 0; i < NS; ++i)
@@ -438,7 +459,7 @@ void UAntilliaShipGenerator::BuildGuns()
 		for (int32 k = 0; k < P.GunDecks; ++k)
 		{
 			const float Size = 1.f - 0.12f * k; // unten die schwersten Kaliber
-			Rows.Add({ 200.f + 210.f * k, PerDeck, 72.f * Size, 64.f * Size, 9.5f * Size, -0.62f, 0.66f });
+			Rows.Add({ GunRowZ(k), PerDeck, 72.f * Size, 64.f * Size, 9.5f * Size, -0.62f, 0.66f });
 		}
 		const int32 Upper = FMath::Max(0, (P.Guns - Covered) / 2);
 		if (Upper > 0) Rows.Add({ DeckZ + 55.f, Upper, 48.f, 40.f, 6.f, -0.62f, -0.2f });
@@ -452,11 +473,33 @@ void UAntilliaShipGenerator::BuildGuns()
 		{
 			const float T = R.PerSide == 1 ? 0.5f : (float)g / (R.PerSide - 1);
 			const float U = FMath::Lerp(R.U0, R.U1, T);
-			if (R.Z > RailHeightAt(U) - 25.f) continue;
+			// Pforten folgen dem Sprung; Geschuetze auf dem Oberdeck (Achterdeck, Schoner) stehen auf dem oertlichen Deck
+			const float Zr = R.Z >= DeckZ ? RailHeightAt(U) - 110.f + (R.Z - DeckZ) : R.Z + SheerAt(U);
+			if (Zr > RailHeightAt(U) - 25.f) continue;
 			for (float Side : { 1.f, -1.f })
 			{
-				const FVector Pnt = HullPoint(this, U, R.Z, Side, L, RailMax, HB, RH, KD);
+				const FVector Pnt = HullPoint(this, U, Zr, Side, L, RailMax, HB, RH, KD);
 				const FVector Out(0.f, Side, 0.f);
+				// Muendung fuer das Feuer (auch bei geschlossenen Pforten: im Gefecht sind sie offen)
+				const FVector Muzzle = Pnt + Out * (55.f + R.Bore * 4.f) + FVector(0, 0, -3.f);
+				(Side > 0 ? MuzzlesStarboard : MuzzlesPort).Add(Muzzle);
+				// Speigatt mit Bleischuerze unter jeder zweiten Pforte (Hoehe des Decks)
+				if (g % 2 == 0 && R.PerSide > 2)
+				{
+					const FVector Sc = HullPoint(this, U + 0.03f, Zr - R.H * 0.5f - 30.f, Side, L, RailMax, HB, RH, KD);
+					Det.Box(Sc + Out * 1.5f, FVector(5.f, 1.5f, 3.5f), FQuat::Identity, DarkCol);
+					Det.Box(Sc + Out * 1.f + FVector(0, 0, -8.f), FVector(8.f, 1.f, 9.f), FQuat::Identity, FLinearColor(0.20f, 0.20f, 0.21f, 0.5f));
+				}
+				if (!bPortsOpen)
+				{
+					// Auf See: Deckel bundig zu (Rahmen sichtbar als Fuge), Kanonen eingeholt
+					Det.Box(Pnt + Out * 1.5f, FVector(R.W * 0.5f + 4.f, 1.5f, R.H * 0.5f + 4.f), FQuat::Identity, DarkCol);
+					Det.Box(Pnt + Out * 2.5f, FVector(R.W * 0.5f + 2.f, 2.f, R.H * 0.5f + 2.f), FQuat::Identity, LidCol);
+					// Scharnierbaender oben
+					for (float Hx : { -0.3f, 0.3f })
+						Det.Box(Pnt + Out * 4.5f + FVector(Hx * R.W, 0.f, R.H * 0.5f - 6.f), FVector(2.f, 1.f, 7.f), FQuat::Identity, IronCol);
+					continue;
+				}
 				// dunkle Oeffnung, roter Rahmen innen, Deckel aufgeklappt
 				Det.Box(Pnt + Out * 2.f, FVector(R.W * 0.5f, 3.f, R.H * 0.5f), FQuat::Identity, DarkCol);
 				Det.Box(Pnt + Out * 1.f, FVector(R.W * 0.5f + 5.f, 1.5f, R.H * 0.5f + 5.f), FQuat::Identity, RedCol);
@@ -464,7 +507,6 @@ void UAntilliaShipGenerator::BuildGuns()
 				const FVector Hinge = Pnt + FVector(0, 0, R.H * 0.5f + 4.f);
 				Det.Box(Hinge + LidRot.RotateVector(FVector(0, 0, R.H * 0.5f)) + Out * 4.f, FVector(R.W * 0.5f + 3.f, 3.f, R.H * 0.5f + 3.f), LidRot, LidCol);
 				// Kanonenrohr aus geschwaerztem Gusseisen: konisch, Verstaerkungsring, Muendungswulst, dunkle Seele
-				const FVector Muzzle = Pnt + Out * (55.f + R.Bore * 4.f) + FVector(0, 0, -3.f);
 				const FVector Breech = Pnt - Out * 30.f;
 				const FLinearColor GunIron(0.018f, 0.018f, 0.02f, 0.72f);
 				const float Rb = R.Bore * 2.0f, Rm = R.Bore * 1.45f;
@@ -477,7 +519,6 @@ void UAntilliaShipGenerator::BuildGuns()
 				Det.Tube(Muzzle - Out * 4.f, Muzzle, Rm * 1.28f, Rm * 1.2f, GunIron, 10);
 				Det.Tube(Muzzle, Muzzle + Out * 0.6f, Rm * 1.2f, R.Bore * 0.75f, GunIron, 10); // Stirnflaeche
 				Det.Tube(Muzzle + Out * 0.6f, Muzzle - Out * 8.f, R.Bore * 0.75f, 0.5f, DarkCol, 8); // Seele
-				(Side > 0 ? MuzzlesStarboard : MuzzlesPort).Add(Muzzle);
 			}
 		}
 	}
@@ -572,7 +613,7 @@ void UAntilliaShipGenerator::BuildGuns()
 		if (P.GunDecks >= 1)
 		{
 			const float Uq = -0.9f;
-			const float Z0 = P.GunDecks >= 2 ? 200.f + 210.f * (P.GunDecks - 1) - 40.f : 200.f + 60.f;
+			const float Z0 = P.GunDecks >= 2 ? GunRowZ(P.GunDecks - 1) - 40.f : GunRowZ(0) + 60.f;
 			const float Z1 = RailHeightAt(Uq) - 20.f;
 			for (float Side : { 1.f, -1.f })
 			{
@@ -607,6 +648,190 @@ void UAntilliaShipGenerator::BuildGuns()
 }
 
 // ---------------------------------------------------------------------------------------------
+// Beschlaege der Aussenhaut: Barkhoelzer, Kiel und Steven, Fallreep, Kranbalken mit Ankern
+// ---------------------------------------------------------------------------------------------
+
+void UAntilliaShipGenerator::SetPortsOpen(bool bOpen)
+{
+	if (bOpen == bPortsOpen) return;
+	bPortsOpen = bOpen;
+	MuzzlesPort.Reset();
+	MuzzlesStarboard.Reset();
+	BuildGuns();
+}
+
+void UAntilliaShipGenerator::BuildFittings()
+{
+	FBuf Ft;
+	auto HB = [this](float U, float Z) { return HalfBeamAt(U, Z); };
+	auto RH = [this](float U) { return RailHeightAt(U); };
+	auto KD = [this](float U) { return KeelDepthAt(U); };
+	float RailMax = 0.f;
+	for (int32 i = 0; i <= 20; ++i) RailMax = FMath::Max(RailMax, RailHeightAt(-1.f + i * 0.1f));
+	auto HP = [&](float U, float Z, float Side) { return HullPoint(this, U, Z, Side, L, RailMax, HB, RH, KD); };
+	const FLinearColor HullCol = WithRough(P.Paint.Hull, 0.5f);
+	const FLinearColor Timber(0.11f, 0.075f, 0.045f, 0.8f);
+	const float Sz = FMath::Clamp(B / 1000.f, 0.5f, 1.6f); // Massstab der Beschlaege
+
+	// --- Barkhoelzer: dicke Plankengaenge, die als Leisten aus der Bordwand treten und dem Sprung folgen ---
+	// (Bauvorschrift: unter den Pforten der untersten Batterie die Hauptbarkhoelzer, bei Mehrdeckern weitere
+	// zwischen den Batterien; kleine Schiffe ein Barkholz in Hoehe des Decks)
+	struct FWale { float Z0, Z1, T; };
+	TArray<FWale> Wales;
+	if (P.GunDecks == 0) Wales.Add({ DeckZ - 40.f, DeckZ - 8.f, 7.f * Sz });
+	for (int32 k = 0; k < P.GunDecks; ++k)
+	{
+		const float Zp = GunRowZ(k), Hh = 64.f * (1.f - 0.12f * k) * 0.5f;
+		Wales.Add({ Zp - Hh - 75.f, Zp - Hh - 14.f, (k == 0 ? 11.f : 7.f) * Sz });
+	}
+	// Schandeck-Leiste unter der Reling (alle Schiffe)
+	const int32 NW = 48;
+	for (const FWale& W : Wales)
+	{
+		for (float Side : { 1.f, -1.f })
+		{
+			TArray<int32> I0, I1, O0, O1;
+			for (int32 i = 0; i <= NW; ++i)
+			{
+				const float U = FMath::Lerp(-0.985f, 0.985f, (float)i / NW);
+				const float Sh = SheerAt(U);
+				const FVector A = HP(U, W.Z0 + Sh, Side), Bv = HP(U, W.Z1 + Sh, Side);
+				// Leiste verjuengt sich zu Bug und Heck
+				const float Tk = W.T * FMath::Lerp(1.f, 0.4f, FMath::Pow(FMath::Abs(U), 6.f));
+				const FVector N(0.f, Side, 0.f);
+				I0.Add(Ft.Add(A, HullCol, FVector2D(A.X / 200.f, 0.f)));
+				I1.Add(Ft.Add(Bv, HullCol, FVector2D(A.X / 200.f, 0.2f)));
+				O0.Add(Ft.Add(A + N * Tk, HullCol, FVector2D(A.X / 200.f, 0.05f)));
+				O1.Add(Ft.Add(Bv + N * Tk, HullCol, FVector2D(A.X / 200.f, 0.15f)));
+			}
+			for (int32 i = 0; i < NW; ++i)
+			{
+				if (Side > 0)
+				{
+					Ft.Quad(O0[i], O0[i + 1], O1[i + 1], O1[i]); // aussen
+					Ft.Quad(O1[i], O1[i + 1], I1[i + 1], I1[i]); // oben
+					Ft.Quad(I0[i], I0[i + 1], O0[i + 1], O0[i]); // unten
+				}
+				else
+				{
+					Ft.Quad(O0[i], O1[i], O1[i + 1], O0[i + 1]);
+					Ft.Quad(O1[i], I1[i], I1[i + 1], O1[i + 1]);
+					Ft.Quad(I0[i], O0[i], O0[i + 1], I0[i + 1]);
+				}
+			}
+		}
+	}
+
+	// --- Kiel, Vorsteven und Achtersteven: ein durchgehendes Profil (Kiel, runder Vorfuss, Vorsteven bis zur Back) ---
+	{
+		const float KW = FMath::Clamp(0.028f * B, 12.f, 36.f); // halbe Kielbreite
+		TArray<FVector> Line; // Mittellinie auf der Aussenhaut
+		TArray<float> Depth;  // wie weit das Holz aus dem Rumpf tritt
+		for (int32 i = 0; i <= 30; ++i)
+		{
+			const float U = FMath::Lerp(-0.995f, 0.9f, (float)i / 30);
+			Line.Add(FVector(HP(U, 0.f, 1.f).X, 0.f, -KeelDepthAt(U)));
+			Depth.Add(30.f * Sz);
+		}
+		const float Zs0 = -KeelDepthAt(0.93f), Zs1 = RailHeightAt(1.f) - 25.f;
+		for (int32 i = 1; i <= 24; ++i)
+		{
+			const float Z = FMath::Lerp(Zs0, Zs1, (float)i / 24);
+			const float Uu = Z < 0.f ? FMath::Lerp(1.f, 0.9f, FMath::Pow(FMath::Clamp(-Z / FMath::Max(1.f, -Zs0), 0.f, 1.f), 2.f)) : 1.f;
+			Line.Add(FVector(HP(Uu, Z, 1.f).X, 0.f, Z));
+			Depth.Add(FMath::Lerp(30.f, 20.f, (float)i / 24) * Sz);
+		}
+		// unter Wasser wie das Unterwasserschiff (Kupfer, Teer oder weiss), darueber in Rumpffarbe
+		const FLinearColor BottomCol = P.Paint.Bottom == 1 ? FLinearColor(0.022f, 0.019f, 0.016f, 0.45f) : ((P.Paint.Bottom == 0 || (P.Paint.Bottom < 0 && P.Paint.bCoppered)) ? FLinearColor(0.42f, 0.17f, 0.07f, 0.38f) : FLinearColor(0.72f, 0.69f, 0.60f, 0.85f));
+		TArray<int32> IL, IR, OL, OR;
+		for (int32 i = 0; i < Line.Num(); ++i)
+		{
+			const FLinearColor Kc = Line[i].Z < 30.f ? BottomCol : HullCol;
+			const FVector Tg = (Line[FMath::Min(i + 1, Line.Num() - 1)] - Line[FMath::Max(i - 1, 0)]).GetSafeNormal();
+			const FVector N(Tg.Z, 0.f, -Tg.X); // nach aussen (unter dem Kiel nach unten, am Steven nach vorn)
+			const FVector In = Line[i] - N * 6.f, Out = Line[i] + N * Depth[i];
+			IL.Add(Ft.Add(In + FVector(0, -KW, 0), Kc)); IR.Add(Ft.Add(In + FVector(0, KW, 0), Kc));
+			OL.Add(Ft.Add(Out + FVector(0, -KW * 0.8f, 0), Kc)); OR.Add(Ft.Add(Out + FVector(0, KW * 0.8f, 0), Kc));
+		}
+		for (int32 i = 0; i + 1 < Line.Num(); ++i)
+		{
+			Ft.Quad(OL[i], OL[i + 1], OR[i + 1], OR[i]);   // Aussenkante
+			Ft.Quad(IR[i], OR[i], OR[i + 1], IR[i + 1]);   // Steuerbordflanke
+			Ft.Quad(IL[i], IL[i + 1], OL[i + 1], OL[i]);   // Backbordflanke
+		}
+		// Achtersteven mit Ruder davor liegt im Ruder; hier nur der Hacken unter dem Ruder
+		const FVector Heel(HP(-1.f, 0.f, 1.f).X - 20.f, 0.f, -KeelDepthAt(-1.f) - 15.f * Sz);
+		Ft.Box(Heel, FVector(30.f * Sz, KW * 0.9f, 15.f * Sz), FQuat::Identity, Timber);
+	}
+
+	// --- Fallreep: Trittleisten mittschiffs bis zur Pforte im Schanzkleid, mit Handtauen ---
+	{
+		const float Ue = 0.04f;
+		const float Top = RailHeightAt(Ue) - 25.f;
+		const int32 NStep = FMath::Clamp(FMath::RoundToInt((Top - 40.f) / 34.f), 3, 30);
+		for (float Side : { 1.f, -1.f })
+		{
+			for (int32 s = 0; s < NStep; ++s)
+			{
+				const float Z = 40.f + (Top - 40.f) * s / NStep;
+				const FVector Hp = HP(Ue, Z, Side);
+				Ft.Box(Hp + FVector(0, Side * 6.f, 0), FVector(22.f * Sz, 6.f, 3.f), FQuat::Identity, Timber);
+			}
+			for (float Dx : { -32.f, 32.f })
+			{
+				const FVector A = HP(Ue, Top + 60.f, Side) + FVector(Dx * Sz, Side * 30.f, 0.f);
+				const FVector Bm = HP(Ue, 60.f, Side) + FVector(Dx * Sz, Side * 22.f, 0.f);
+				Ft.Tube(A, Bm, 1.6f, 1.6f, RopeCol, 4);
+				Ft.Tube(A, A - FVector(0, Side * 26.f, 0), 2.5f, 2.5f, IronCol, 4); // Relingsstuetze
+			}
+		}
+	}
+
+	// --- Kranbalken und Anker (vor Anker liegend gekattet, am Kranbalken haengend) ---
+	if (P.Length >= 14.f)
+	{
+		const float Uc = 0.86f;
+		const float Zc = RailHeightAt(Uc) - 20.f;
+		const float Shank = FMath::Clamp(0.36f * B, 170.f, 620.f);
+		const FLinearColor AnchorIron(0.035f, 0.033f, 0.03f, 0.55f);
+		for (float Side : { 1.f, -1.f })
+		{
+			const FVector Root = HP(Uc, Zc, Side);
+			const FVector Dir = FVector(0.45f, Side * 0.86f, 0.18f).GetSafeNormal();
+			const float Len = FMath::Clamp(0.07f * B + 60.f, 80.f, 200.f);
+			const FVector Tip = Root + Dir * Len;
+			Ft.Box((Root + Tip) * 0.5f, FVector(Len * 0.5f, 11.f * Sz, 11.f * Sz), Dir.Rotation().Quaternion(), Timber);
+			Ft.Box(Tip + FVector(0, 0, 2.f), FVector(13.f * Sz, 13.f * Sz, 13.f * Sz), FQuat::Identity, GoldCol); // Katzenkopf (oft geschnitzt)
+			// Anker: Ring unter dem Kranbalken, Schaft haengt an der Bordwand herab, Arme laengsschiffs, Stock quer
+			const FVector Ring = Tip - FVector(0, Side * 10.f, 35.f);
+			const FVector Crown = Ring - FVector(Shank * 0.15f, -Side * 0.f, Shank);
+			const FVector Hd = Ring - FVector(0, 0, Shank * 0.12f);
+			Ft.Tube(Ring + FVector(0, 0, 10.f), Ring - FVector(0, 0, 10.f), 9.f * Sz, 9.f * Sz, AnchorIron, 8);
+			Ft.Tube(Hd, Crown, 6.f * Sz, 8.f * Sz, AnchorIron, 8);
+			// Stock aus Holz (quer zu den Armen: zeigt von der Bordwand weg)
+			Ft.Box(Hd + FVector(0, Side * Shank * 0.3f, 0), FVector(9.f * Sz, Shank * 0.42f, 9.f * Sz), FQuat::Identity, Timber);
+			for (float Arm : { 1.f, -1.f })
+			{
+				FVector Prev = Crown;
+				for (int32 k = 1; k <= 4; ++k)
+				{
+					const float A = (float)k / 4 * 1.05f;
+					const FVector Pt = Crown + FVector(Arm * FMath::Sin(A) * Shank * 0.36f, 0.f, (1.f - FMath::Cos(A)) * Shank * 0.36f);
+					Ft.Tube(Prev, Pt, 7.f * Sz, 6.f * Sz, AnchorIron, 6);
+					Prev = Pt;
+				}
+				// Flunke (Pfluegschar)
+				Ft.Box(Prev + FVector(-Arm * 8.f, 0, -14.f), FVector(16.f * Sz, 3.f, 22.f * Sz), FRotator(Arm * -35.f, 0.f, 0.f).Quaternion(), AnchorIron);
+			}
+			// Kattlaeufer: Tau vom Katzenkopf zum Ring
+			Ft.Tube(Tip, Ring, 2.5f, 2.5f, RopeCol, 4);
+		}
+	}
+
+	Ft.Commit(this, SecFittings, WoodMaterial);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Heckspiegel mit Fensterreihen
 // ---------------------------------------------------------------------------------------------
 
@@ -636,7 +861,7 @@ void UAntilliaShipGenerator::BuildStern()
 	// Fensterreihen (Galerien): pro Deck oberhalb der untersten Batterie
 	TArray<float> Tiers;
 	Tiers.Add(DeckZ + 105.f);
-	for (int32 k = 1; k < P.GunDecks; ++k) Tiers.Add(200.f + 210.f * k + 70.f);
+	for (int32 k = 1; k < P.GunDecks; ++k) Tiers.Add(GunRowZ(k) + 70.f);
 	if (P.GunDecks == 0) { Tiers.Reset(); Tiers.Add(DeckZ - 40.f); }
 
 	const FLinearColor FrameCol = WithRough(P.Paint.Strake, 0.5f);

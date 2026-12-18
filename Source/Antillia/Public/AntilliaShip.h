@@ -184,6 +184,7 @@ public:
 	void WaitForOrder(int32 Index);
 	int32 GetCampaignDay() const;
 	void YardTest(APlayerController* PC);
+	void StudioTest(APlayerController* PC);
 	/** Flotte des Spielers, Flaggschiff zuerst */
 	TArray<AAntilliaShip*> GetPlayerFleet() const;
 	/** Schaetzwert dieses Schiffs (Kaufpreis der Klasse, Holz, Kanonen, Zustand) */
@@ -653,6 +654,7 @@ public:
 	// Werft: gewaehltes Spanten- und Plankenholz (Index in den Hoelzern des Hafens)
 	int32 PortFrameSel = 0, PortPlankSel = 0;
 	int32 YardTestStep = 0;
+	bool bStudioPortsOpen = false;
 	void OnPortButton(FName Id, int32 Arg, class AAntilliaPort* Port);
 	bool IsPortSubmenuOpen() const { return bLogOpen || bHomeOpen || bPaintOpen || bFlagOpen || bYardOpen || bRepairOpen || bTavernOpen; }
 	/** Linksklick auf eine Schaltflaeche des HUD */

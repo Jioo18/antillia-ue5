@@ -793,6 +793,8 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		const float Fill = FMath::Abs(Rel) < 35.f ? -0.3f : FMath::Clamp(GetPointOfSailFactor() * WindFactor, 0.15f, 1.f);
 		const float SetAmount = Sails == ESailSetting::Full ? 1.f : (Sails == ESailSetting::Battle ? 0.65f : 0.f);
 		Generator->UpdateSails(Brace, Fill, SetAmount, Rel);
+		// Stueckpforten: auf See zu, im Gefecht offen mit ausgerannten Kanonen
+		Generator->SetPortsOpen(IsBattleMode() || bStudioPortsOpen);
 	}
 
 	// Brand und Explosion sichtbar machen
@@ -1226,6 +1228,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	TavernTest(PC);
 	EquipTest(PC);
 	YardTest(PC);
+	StudioTest(PC);
 	WorldTest(PC);
 	// Gefecht (geladen): Aufstellung, Lage, Ende und Bericht
 	if (BattleTick(PC, GetWorld()->GetDeltaSeconds())) return true;
