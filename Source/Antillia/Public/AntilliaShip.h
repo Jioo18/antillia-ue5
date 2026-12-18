@@ -8,6 +8,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "AntilliaTypes.h"
+#include "AntilliaUpgrades.h"
 #include "AntilliaShip.generated.h"
 
 class UBoxComponent;
@@ -544,4 +545,26 @@ private:
 	bool HandleTavernInput(APlayerController* PC, class AAntilliaPort* Port);
 	int32 HireFromTavern(AAntilliaShip* S, class AAntilliaPort* Port, int32 Kind, int32 MaxN);
 	void TavernTest(APlayerController* PC);
+
+	// --- Seltenheit und Ausruestung (AntilliaEquip.cpp) ---
+public:
+	/** Stufe dieses Schiffs (0 gewoehnlich .. 3 legendaer) und eingebaute Teile */
+	UPROPERTY() uint8 Rarity = 0;
+	UPROPERTY() TArray<FShipItem> Items;
+	FShipMods Mods;
+	int32 GetSlots() const;
+	/** Wirkung von Stufe und Teilen neu berechnen und an Schaden, Geschuetze, Fahrt weitergeben */
+	void ApplyUpgrades(bool bFresh = false);
+	/** KI-Schiffe: zufaellige Stufe und 0..Plaetze Teile */
+	void RollLoot(float Bonus);
+	bool IsEquipOpen() const { return bPortOpen && bEquipOpen; }
+	int32 GetEquipCol() const { return EquipCol; }
+	int32 GetEquipSel() const { return EquipSel; }
+	int32 GetEquipShip() const { return EquipShip; }
+	int32 GetWeek() const;
+private:
+	bool bEquipOpen = false;
+	int32 EquipCol = 0, EquipSel = 0, EquipShip = 0, EquipTestStep = 0;
+	bool HandleEquipInput(APlayerController* PC, class AAntilliaPort* Port);
+	void EquipTest(APlayerController* PC);
 };

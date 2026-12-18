@@ -96,6 +96,22 @@ public:
 	/** Offene Lecks (noch nicht gestopft) */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Schaden") int32 GetOpenLeaks() const;
 
+	// --- Seltenheit und Verbesserungen (AntilliaUpgrades): Faktoren, 1 = unveraendert ---
+	float LeakMul = 1.f, RepairMul = 1.f, PumpMul = 1.f, MastMul = 1.f, SailMul = 1.f, FireMul = 1.f, MoraleMul = 1.f;
+	float BaseMaxHull = 1000.f, BaseArmor = 60.f;
+	int32 BaseMaxCrew = 100;
+	/** Rumpf, Panzerung und Sollstaerke neu setzen; der Zustand bleibt anteilig erhalten */
+	void ApplyStructure(float HullMul, float ArmorMul, float CrewMul)
+	{
+		const float NewMax = FMath::Max(100.f, BaseMaxHull * HullMul);
+		const float K = NewMax / FMath::Max(MaxHull, 1.f);
+		for (float& H : HullSections) H *= K;
+		MaxHull = NewMax;
+		Armor = BaseArmor * ArmorMul;
+		MaxCrew = FMath::Max(1, FMath::RoundToInt(BaseMaxCrew * CrewMul));
+		Crew = FMath::Min(Crew, MaxCrew);
+	}
+
 	// --- Schaeden zwischen den Gefechten (AntilliaRepair.cpp) ---
 	/** Notmast (1) statt des gebrochenen Mastes: kuerzer, weniger Segelflaeche */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Antillia|Schaden") TArray<uint8> JuryMast;

@@ -1,0 +1,105 @@
+// Seltenheit des Schiffs und eingebaute Teile wirken auf Fahrt, Rumpf, Geschuetze, Mannschaft und Laderaum.
+#include "AntilliaShip.h"
+#include "AntilliaShipDamage.h"
+#include "AntilliaTimeOfDay.h"
+#include "AntilliaPort.h"
+#include "EngineUtils.h"
+
+int32 AAntilliaShip::GetSlots() const
+{
+	return UAntilliaUpgrades::SlotsFor(HullLengthM, Rarity);
+}
+
+int32 AAntilliaShip::GetWeek() const
+{
+	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) return (It->Day - 1) / 7;
+	return 0;
+}
+
+void AAntilliaShip::ApplyUpgrades(bool bFresh)
+{
+	UAntilliaUpgrades* Up = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaUpgrades>() : nullptr;
+	// Stufe des Schiffs: bessere Hoelzer, sorgfaeltigere Arbeit
+	static const float HullR[] = { 1.f, 1.06f, 1.12f, 1.2f };
+	static const float RigR[] = { 1.f, 1.05f, 1.1f, 1.15f };
+	static const float SpdR[] = { 1.f, 1.02f, 1.04f, 1.06f };
+	static const float LeakR[] = { 1.f, 0.95f, 0.9f, 0.85f };
+	const int32 R = FMath::Min<int32>(Rarity, 3);
+	FShipMods M;
+	M.Hull = M.Armor = HullR[R];
+	M.Mast = M.Sail = RigR[R];
+	M.Speed = M.Turn = SpdR[R];
+	M.Leak = LeakR[R];
+
+	// Teile: Prozentwerte addieren
+	float P[(int32)EUpStat::Num] = {};
+	if (Up)
+	{
+		const int32 Slots = GetSlots();
+		if (Items.Num() > Slots) Items.SetNum(Slots);
+		for (const FShipItem& It : Items)
+		{
+			for (int32 s = 0; s < (int32)EUpStat::Num; ++s) P[s] += Up->ItemStat(It, (EUpStat)s);
+			if (It.Key == FName(TEXT("fernrohr"))) M.Sight *= 1.f + 0.15f * UAntilliaUpgrades::PosMult(It.Rarity);
+		}
+	}
+	auto F = [&](EUpStat S) { return FMath::Max(0.1f, 1.f + P[(int32)S] / 100.f); };
+	M.Speed *= F(EUpStat::Speed);
+	M.Turn *= F(EUpStat::Turn);
+	M.UpwindDeg = P[(int32)EUpStat::Upwind] * 0.25f; // 4 % ~ ein Grad hoeher an den Wind
+	M.Hull *= F(EUpStat::Hull);
+	M.Armor *= F(EUpStat::Armor);
+	M.Leak *= F(EUpStat::Leak);
+	M.Repair = F(EUpStat::Repair);
+	M.Pump = F(EUpStat::Pump);
+	M.Mast *= F(EUpStat::Mast);
+	M.Sail *= F(EUpStat::Sail);
+	M.Reload = 1.f / F(EUpStat::Reload);     // kuerzere Ladezeit
+	M.Accuracy = 1.f / F(EUpStat::Accuracy); // engere Streuung
+	M.Range = F(EUpStat::Range);
+	M.GunDamage = F(EUpStat::GunDamage);
+	M.Crew = F(EUpStat::Crew);
+	M.Boarding = F(EUpStat::Boarding);
+	M.BoardDef = F(EUpStat::BoardDef);
+	M.Morale = F(EUpStat::Morale);
+	M.Cargo = F(EUpStat::Cargo);
+	M.Fire = F(EUpStat::Fire);
+	M.Evasion = P[(int32)EUpStat::Evasion];
+	Mods = M;
+
+	if (Damage)
+	{
+		Damage->LeakMul = M.Leak; Damage->RepairMul = M.Repair; Damage->PumpMul = M.Pump;
+		Damage->MastMul = M.Mast; Damage->SailMul = M.Sail; Damage->FireMul = M.Fire; Damage->MoraleMul = M.Morale;
+		Damage->ApplyStructure(M.Hull, M.Armor, M.Crew);
+		if (bFresh) Damage->Crew = Damage->MaxCrew;
+	}
+}
+
+void AAntilliaShip::RollLoot(float Bonus)
+{
+	UAntilliaUpgrades* Up = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaUpgrades>() : nullptr;
+	Rarity = UAntilliaUpgrades::RollRarity(Bonus);
+	Items.Reset();
+	if (Up)
+	{
+		const int32 N = FMath::RandRange(0, GetSlots());
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FShipItem It = Up->RandomItem(UAntilliaUpgrades::RollRarity(Bonus));
+			if (It.Key.IsNone() || Items.ContainsByPredicate([&](const FShipItem& O) { return O.Key == It.Key; })) continue;
+			Items.Add(It);
+		}
+	}
+	ApplyUpgrades(true);
+}
+
+bool AAntilliaShip::HandleEquipInput(APlayerController* PC, AAntilliaPort* Port)
+{
+	bEquipOpen = false; // Bildschirm folgt mit dem Hafenbildschirm (Reiter Flotte & Design)
+	return false;
+}
+
+void AAntilliaShip::EquipTest(APlayerController* PC)
+{
+}

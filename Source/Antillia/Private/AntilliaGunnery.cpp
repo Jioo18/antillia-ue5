@@ -31,6 +31,7 @@ float UAntilliaGunnery::BaseReloadSeconds() const
 	if (Ammo == EAmmoType::Double) T *= 1.3f;
 	if (Ammo == EAmmoType::Grape) T *= 0.9f;
 	if (Ship && Ship->Damage) T *= Ship->Damage->GetReloadFactor();
+	if (Ship) T *= Ship->Mods.Reload;
 	return T;
 }
 
@@ -131,7 +132,7 @@ void UAntilliaGunnery::FireGun(const FPendingShot& Shot)
 	if (Gun.Loaded == EAmmoType::Double) SpeedMul = 0.72f;
 	if (Gun.Loaded == EAmmoType::Grape) SpeedMul = 0.75f;
 	if (Gun.Loaded == EAmmoType::Chain) SpeedMul = 0.8f;
-	const float V = MuzzleVelocity * SpeedMul;
+	const float V = MuzzleVelocity * SpeedMul * FMath::Sqrt(Ship->Mods.Range);
 
 	if (Shot.bHasTarget)
 	{
@@ -160,7 +161,7 @@ void UAntilliaGunnery::FireGun(const FPendingShot& Shot)
 	// Streuung: Ausbildung, Pulverqualitaet, Kugeln nicht ganz rund
 	const float Skill = FMath::Clamp(Drill, 0.3f, 1.5f);
 	const float CrewFrac = Ship->Damage ? (float)Ship->Damage->Crew / Ship->Damage->MaxCrew : 1.f;
-	const float Spread = (0.45f + (1.3f - Skill) * 0.5f) * (1.f + (1.f - CrewFrac));
+	const float Spread = (0.45f + (1.3f - Skill) * 0.5f) * (1.f + (1.f - CrewFrac)) * Ship->Mods.Accuracy;
 	const float Yaw = FMath::FRandRange(-Spread, Spread);
 	Elev += FMath::FRandRange(-Spread, Spread) * 0.6f;
 	Elev = FMath::Clamp(Elev, -6.f, 12.f);

@@ -63,7 +63,7 @@ void UAntilliaShipDamage::SeaRepair(float GameHours)
 {
 	if (bSinking || bExploded || GameHours <= 0.f) return;
 	const float CrewFrac = MaxCrew > 0 ? FMath::Clamp((float)Crew / MaxCrew, 0.f, 1.f) : 1.f;
-	const float Work = GameHours * FMath::Clamp(CrewFrac * 1.4f, 0.2f, 1.f);
+	const float Work = GameHours * RepairMul * FMath::Clamp(CrewFrac * 1.4f, 0.2f, 1.f);
 	// Loecher: auf See endgueltig gestopft
 	for (FHole& H : Holes) H.Plug = 1.f;
 	// Rumpf: Planken ueber die Schusslöcher, Spanten schienen: 2 % je Stunde bis 70 %

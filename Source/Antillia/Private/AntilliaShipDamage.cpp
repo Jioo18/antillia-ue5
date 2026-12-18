@@ -20,6 +20,7 @@ void UAntilliaShipDamage::Setup(float InMaxHull, float InArmor, int32 InCrew, in
 	MaxHull = FMath::Max(InMaxHull, 100.f);
 	Armor = InArmor;
 	MaxCrew = FMath::Max(InCrew, 1);
+	BaseMaxHull = MaxHull; BaseArmor = Armor; BaseMaxCrew = MaxCrew;
 	Crew = MaxCrew;
 	Wounded = 0;
 	Marines = FMath::Min(Marines, Crew);
@@ -76,13 +77,13 @@ void UAntilliaShipDamage::Casualty(int32 Count)
 	Crew -= Count;
 	Casualties += Count;
 	// Verluste druecken die Moral, relativ zur Besatzung
-	Morale -= 100.f * Count / MaxCrew * 0.9f;
+	Morale -= 100.f * Count / MaxCrew * 0.9f / FMath::Max(MoraleMul, 0.2f);
 }
 
 void UAntilliaShipDamage::HitMast(int32 Index, float Height01, float Dmg, const FVector& LocalDir)
 {
 	if (!MastHealth.IsValidIndex(Index) || MastHealth[Index] <= 0.f) return;
-	MastHealth[Index] -= Dmg;
+	MastHealth[Index] -= Dmg / FMath::Max(MastMul, 0.2f);
 	if (MastHealth[Index] > 0.f) return;
 
 	MastHealth[Index] = 0.f;
@@ -113,7 +114,7 @@ void UAntilliaShipDamage::ApplyHit(FVector LocalPoint, FVector LocalDir, float P
 	if (LocalPoint.Z > DeckCm + 150.f)
 	{
 		const float RigDmg = Ammo == EAmmoType::Chain ? 0.010f * Cal / 12.f : (Ammo == EAmmoType::Grape ? 0.002f : 0.0035f * FMath::Sqrt(Cal / 12.f));
-		Sails = FMath::Max(0.f, Sails - RigDmg);
+		Sails = FMath::Max(0.f, Sails - RigDmg / FMath::Max(SailMul, 0.2f));
 
 		// Mast getroffen?
 		if (Generator)
@@ -316,7 +317,7 @@ void UAntilliaShipDamage::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		const float DepthCm = SinkCm + H.Local.Y * SinL + H.Local.X * SinT - H.Local.Z;
 		if (DepthCm <= 0.f) continue;
 		// Ausfluss nach Torricelli: Q = A * sqrt(2 g h), m^3/s -> t/min (Seewasser ~1 t/m^3)
-		const float Q = H.AreaM2 * (1.f - H.Plug) * FMath::Sqrt(2.f * 9.81f * DepthCm / 100.f) * 60.f;
+		const float Q = H.AreaM2 * (1.f - H.Plug) * FMath::Sqrt(2.f * 9.81f * DepthCm / 100.f) * 60.f * LeakMul;
 		Inflow += Q;
 		const float In = Q * Dt / 60.f;
 		(H.Local.Y >= 0.f ? WaterStarboard : WaterPort) += In;
@@ -348,13 +349,13 @@ void UAntilliaShipDamage::TickComponent(float DeltaTime, ELevelTick TickType, FA
 			}
 			if (!Worst) break;
 			Worst->bBeingPlugged = true;
-			Worst->Plug = FMath::Min(1.f, Worst->Plug + Dt / 40.f);
+			Worst->Plug = FMath::Min(1.f, Worst->Plug + Dt / 40.f * RepairMul);
 		}
 		for (FHole& H : Holes) H.bBeingPlugged = false;
 	}
 
 	// Pumpen: abhaengig von der Mannschaft
-	const float Pumped = PumpTonsPerMin * FMath::Clamp(CrewFrac * 1.5f, 0.f, 1.f) * Dt / 60.f;
+	const float Pumped = PumpTonsPerMin * PumpMul * FMath::Clamp(CrewFrac * 1.5f, 0.f, 1.f) * Dt / 60.f;
 	const float WaterNow = WaterStarboard + WaterPort;
 	if (WaterNow > 0.f)
 	{
@@ -381,7 +382,7 @@ void UAntilliaShipDamage::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	// --- Feuer ---
 	if (Fire > 0.f)
 	{
-		Fire += Dt * 0.012f * Fire * (1.f + Fire);         // breitet sich aus
+		Fire += Dt * 0.012f * Fire * (1.f + Fire) * FireMul;         // breitet sich aus
 		Fire -= Dt * 0.02f * FMath::Clamp(CrewFrac * 1.3f, 0.f, 1.f); // Loeschmannschaft
 		Sails = FMath::Max(0.f, Sails - Dt * 0.002f * Fire);
 		for (float& H : HullSections) H -= Dt * Fire * MaxHull * 0.0004f;

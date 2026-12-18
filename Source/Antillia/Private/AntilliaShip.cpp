@@ -100,6 +100,7 @@ void AAntilliaShip::SetupCombat()
 	Damage->Setup(MaxHull, ArmorValue, CrewSize, PerSide, HullLengthM, HullBeamM, HullDraftM, GetDeckHeightCm(), Generator && Generator->IsVisible() ? Generator.Get() : nullptr);
 	Gunnery->Setup(this, GunCaliber, PerSide);
 	Gunnery->bAutoFire = bAutoFire;
+	ApplyUpgrades(true);
 	InitCrewMix();
 }
 
@@ -270,7 +271,7 @@ float AAntilliaShip::GetPointOfSailFactor() const
 {
 	// Zerschossene Segel und Notmasten: das Schiff laeuft schlechter an den Wind (Polare um einige Grad verschoben)
 	const float Rel = RelativeWindDeg();
-	const float Pen = Damage ? Damage->GetPointingPenaltyDeg() : 0.f;
+	const float Pen = (Damage ? Damage->GetPointingPenaltyDeg() : 0.f) - Mods.UpwindDeg; // Verbesserungen (Takelage) laufen hoeher an den Wind
 	const float Abs = FMath::Abs(Rel);
 	return AntilliaRules::Polar(FMath::Sign(Rel) * (Abs < 150.f ? FMath::Max(0.f, Abs - Pen * (150.f - Abs) / 150.f) : Abs), bForeAftRig);
 }
@@ -576,7 +577,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 	const float DamageFactor = Damage ? Damage->GetSpeedFactor() : 1.f;
 	// Gestrichene Flagge: beidrehen; sinkend: keine Fahrt mehr
 	const bool bOutOfAction = Damage && Damage->IsOutOfAction();
-	float TargetKn = (bAnchored || bOutOfAction) ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * DamageFactor;
+	float TargetKn = (bAnchored || bOutOfAction) ? 0.f : MaxSpeedKnots * GetPointOfSailFactor() * SailFactor * WindFactor * DamageFactor * Mods.Speed;
 	UpdateTowing(Dt, TargetKn);
 	bOutOfActionCache = bOutOfAction;
 	UpdateTowBoats(Dt);
@@ -605,7 +606,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		const float RelW = RelativeWindDeg();
 		if (FMath::Abs(RelW) < (bForeAftRig ? 40.f : 55.f)) IronsYaw = -(RelW >= 0.f ? 1.f : -1.f) * TurnRateDeg * 0.5f;
 	}
-	const float Handling = Damage ? Damage->GetHandlingFactor() : 1.f; // Ausbildung und Haende an den Brassen
+	const float Handling = (Damage ? Damage->GetHandlingFactor() : 1.f) * Mods.Turn; // Ausbildung und Haende an den Brassen
 	YawRate = FMath::FInterpTo(YawRate, Rudder * TurnRateDeg * Steerage * Handling + IronsYaw, Dt, 1.5f * Handling);
 
 	FRotator Rot = GetActorRotation();
