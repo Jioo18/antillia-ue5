@@ -49,7 +49,7 @@ void AAntilliaHUD::DrawHUD()
 	const bool bWorldHud = Ship->IsWorldMap() && !Ship->IsPortScreenOpen() && !Ship->IsLogOpen();
 	if (bWorldHud && !Ship->IsEncounterOpen()) DrawWorldHud(Ship);
 	if (Ship->IsEncounterOpen()) { DrawEncounter(Ship); return; }
-	if (Ship->IsBattleMode()) DrawBattleStatus(Ship);
+	if (Ship->IsBattleMode()) { DrawBattleHud(Ship); if (Ship->GetBoardingInfo()) DrawBoarding(Ship); return; }
 	// Laufbahn und Kasse oben rechts
 	{
 		const float Sc0 = Canvas->ClipY / 1080.f;
@@ -1057,6 +1057,7 @@ void AAntilliaHUD::DrawBattleStatus(AAntilliaShip* Ship)
 		DrawParchment((Canvas->ClipX - W) * 0.5f, Canvas->ClipY * 0.25f, W, Hh, Lines.Num() ? Lines[0] : TEXT("Gefecht"), L, R, Y);
 		for (int32 i = 1; i < Lines.Num(); ++i) { DrawText(Lines[i], FLinearColor(0.012f, 0.007f, 0.003f, 1.f), L, Y, Font, 1.2f * Sc); Y += 42.f * Sc; }
 		DrawText(TEXT("Eingabe: zurueck zur Weltkarte"), FLinearColor(0.06f, 0.035f, 0.015f, 1.f), L, Y + 14.f * Sc, Font, 1.2f * Sc);
+		Button((Canvas->ClipX - 340.f * Sc) * 0.5f, Canvas->ClipY * 0.25f + Hh + 16.f * Sc, 340.f * Sc, 48.f * Sc, TEXT("Zurueck zur Weltkarte"), TEXT("BReturn"), 0, true, true, 1.15f);
 		return;
 	}
 	const FString S = Ship->GetBattleStatus();

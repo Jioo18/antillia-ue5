@@ -7,6 +7,7 @@
 //   (L, wenn kein Gegner unter 3 km) oder alle eigenen Schiffe verloren. Bericht, dann zurueck zur Weltkarte.
 
 #include "AntilliaShip.h"
+#include "AntilliaHUD.h"
 #include "AntilliaBattle.h"
 #include "AntilliaShipDamage.h"
 #include "AntilliaCareer.h"
@@ -254,6 +255,10 @@ bool AAntilliaShip::BattleTick(APlayerController* PC, float Dt)
 	if (bBattleResult)
 	{
 		if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)) ReturnToWorld();
+		SetMouseMode(PC, true);
+		float Mx = 0.f, My = 0.f;
+		if (PC->WasInputKeyJustReleased(EKeys::LeftMouseButton) && PC->GetMousePosition(Mx, My))
+			if (AAntilliaHUD* H = Cast<AAntilliaHUD>(PC->GetHUD())) if (const AAntilliaHUD::FHudButton* Bt = H->HitButton(FVector2D(Mx, My))) if (Bt->Id == TEXT("BReturn")) ReturnToWorld();
 		return true;
 	}
 	if (!bBattleSetupDone)
@@ -293,6 +298,7 @@ void AAntilliaShip::EndBattle(uint8 How)
 	UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
 	if (!B || bBattleResult) return;
 	B->End = (EBattleEnd)How;
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
 	int32 Sunk = 0, Struck = 0, Away = 0;
 	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
 	{

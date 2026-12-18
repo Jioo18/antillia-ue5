@@ -355,6 +355,7 @@ void AAntilliaShip::HandleInput(float DeltaSeconds)
 	if (HandlePortInput(PC)) { RudderInput = 0.f; return; }
 	if (HandleChartInput(PC)) return; // Rudergaenger steuert bei offener Karte weiter (Ruder dort gesetzt)
 	if (HandleSoundInput(PC, DeltaSeconds)) { RudderInput = 0.f; return; }
+	if (IsBattleMode()) { HandleBattleCommand(PC, DeltaSeconds); return; } // Flottenkommando statt Direktsteuerung
 
 	// Ruder: A/D (oder Pfeiltasten)
 	RudderInput = 0.f;
@@ -522,7 +523,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		Trail.Add(GetActorLocation());
 		if (Trail.Num() > 300) Trail.RemoveAt(0);
 	}
-	if (!IsPlayerControlled() && bAIControl && (Team != 0 || !ShipRole.IsNone() || bPlayerFleet) && !bAnchored) UpdateAI(DeltaSeconds * TimeScaleCache);
+	if ((!IsPlayerControlled() || IsBattleMode()) && bAIControl && (Team != 0 || !ShipRole.IsNone() || bPlayerFleet || IsBattleMode()) && !bAnchored) UpdateAI(DeltaSeconds * TimeScaleCache);
 
 	// Schadenstest (-AntilliaWreckTest=<Entwurf>): nach 5 s bricht der Grossmast dieses Schiffs,
 	// dazu Treffer an Steuerbord unter der Wasserlinie -> es laeuft voll, kraengt und sinkt.
@@ -754,7 +755,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 
 void AAntilliaShip::DrawDebugHud() const
 {
-	if (!GEngine || !IsPlayerControlled()) return;
+	if (!GEngine || !IsPlayerControlled() || IsBattleMode()) return;
 	const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
 	FString Time;
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Time = It->GetDateText().ToString(); break; }
@@ -823,11 +824,13 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	for (const AAntilliaShip* E : Enemies) { EnemyCenter += E->GetActorLocation(); EnemyHeading += E->GetActorForwardVector(); }
 	const bool bEnemy = Enemies.Num() > 0;
 	if (bEnemy) EnemyCenter /= Enemies.Num();
+	// Flottenkommando im Gefecht: Befehle des Spielers gehen vor (AntilliaCommand.cpp)
+	const bool bCmd = IsBattleMode() && IsPlayerSide() && (CmdOrder != 0 || !bCmdFree);
 
 	// Keine Gegner auf See: Reise fortsetzen
 	// Begleiter der eigenen Flotte folgen dem Flaggschiff in Kiellinie, auch ohne Gegner
-	const bool bEscort = bPlayerFleet && !IsPlayerControlled();
-	if (!bEnemy && Team == 0 && !bEscort)
+	const bool bEscort = bPlayerFleet && !IsPlayerControlled() && !IsBattleMode();
+	if (!bEnemy && Team == 0 && !bEscort && !bCmd)
 	{
 		UpdateVoyage(DeltaSeconds);
 		return;
@@ -883,7 +886,8 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	ESailSetting WantSails = ESailSetting::Battle;
 	AAntilliaShip* Ahead = nullptr;
 
-	if (ShipRole == TEXT("Trader") && bEnemy)
+	if (bCmd) CommandSteer(MyYaw, WindFrom, NoGo, DesiredYaw, WantSails, AIState);
+	else if (ShipRole == TEXT("Trader") && bEnemy)
 	{
 		// Handelsschiff: abdrehen und mit allem Tuch fliehen
 		const AAntilliaShip* Near = Enemies[0];
@@ -1024,7 +1028,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	}
 
 	// Auf See: ein fernes Ziel (ueber 1,5 km) abfangen statt hinterherzufahren; aussichtslose Jagd abbrechen
-	if (bEnemy && Team == 0 && !bEscort && !Ahead && ShipRole != TEXT("Trader"))
+	if (bEnemy && Team == 0 && !bEscort && !Ahead && !bCmd && ShipRole != TEXT("Trader"))
 	{
 		AAntilliaShip* Tgt = nullptr;
 		float Dn = TNumericLimits<float>::Max();
@@ -1039,7 +1043,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 	}
 
 	// Entern: Piraten (und weit ueberlegene Einzelschiffe auf See) gehen laengsseits, wenn es sich lohnt
-	if (bEnemy && !bEscort && Team == 0 && ShipRole != TEXT("Trader"))
+	if (bEnemy && !bEscort && !bCmd && Team == 0 && ShipRole != TEXT("Trader"))
 	{
 		float BY = DesiredYaw; ESailSetting BS = WantSails; FString BState;
 		if (BoardingApproach(Enemies, BY, BS, BState)) { DesiredYaw = BY; WantSails = BS; AIState = BState; }
@@ -1065,7 +1069,7 @@ void AAntilliaShip::UpdateAI(float DeltaSeconds)
 
 	// Ziel im Wind: aufkreuzen (Spitzenschiffe, Einzelfahrer, Piraten; nicht wer im Kielwasser folgt)
 	BeatTurnTime -= DeltaSeconds;
-	if (!bTowing && !Ahead && !bEscort)
+	if (!bTowing && !Ahead && !bEscort && !(bCmd && CmdOrder == 3))
 	{
 		float Dist = 100000.f;
 		for (const AAntilliaShip* E : Enemies) Dist = FMath::Min(Dist, (float)FVector::Dist2D(E->GetActorLocation(), Me));
@@ -1156,6 +1160,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	CrewTest(PC);
 	HomeTest(PC);
 	EncounterTest(PC);
+	BattleCmdTest(PC);
 	RepairTest(PC);
 	TavernTest(PC);
 	EquipTest(PC);

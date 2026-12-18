@@ -193,7 +193,7 @@ AAntilliaShip* UAntilliaGunnery::FindTarget(int32 Side, float MaxRangeCm) const
 	const FVector Out = FVector::CrossProduct(FVector::UpVector, Fwd) * (Side >= 0 ? 1.f : -1.f);
 	const FVector Me = Ship->GetActorLocation();
 	AAntilliaShip* Best = nullptr;
-	float BestD = MaxRangeCm;
+	float BestD = MaxRangeCm, BestScore = MaxRangeCm;
 	struct FFriend { FVector Dir; float Dist; float HalfAngle; };
 	TArray<FFriend> Friends;
 	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
@@ -216,9 +216,12 @@ AAntilliaShip* UAntilliaGunnery::FindTarget(int32 Side, float MaxRangeCm) const
 		// querab: innerhalb des Schwenkbereichs plus halbe Schiffslaenge des Ziels
 		const float Ang = FMath::Acos(FMath::Clamp(FVector::DotProduct(Dir, Out), -1.f, 1.f));
 		const float Allow = FMath::DegreesToRadians(15.f) + FMath::Atan2(Other->GetHullSizeCm().X * 0.4f, FMath::Max(D, 1.f));
-		if (Ang > Allow || D > BestD) continue;
+		// Angriffsbefehl: das befohlene Ziel geht vor, solange es querab in Reichweite liegt
+		const float Score = Other == PreferTarget.Get() ? D * 0.35f : D;
+		if (Ang > Allow || D > MaxRangeCm || Score > BestScore) continue;
 		Best = Other;
 		BestD = D;
+		BestScore = Score;
 	}
 	// Nicht durch eigene Schiffe hindurch feuern
 	if (Best)
