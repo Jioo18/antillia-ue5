@@ -49,6 +49,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Antillia|Handel") int32 Gold = 2500;
 	UPROPERTY(BlueprintReadWrite, Category = "Antillia|Handel") int32 CargoCapacity = 90;
 	UPROPERTY(BlueprintReadOnly, Category = "Antillia|Handel") TMap<FName, int32> Cargo;
+	/** Laderaum je Schiff: Stand der Ladung beim letzten Abgleich mit den Schiffen (AAntilliaShip::SyncHolds) */
+	TMap<FName, int32> CargoSnap;
+	bool bCargoSynced = false;
+	/** Schiff fuer Kauf und Verkauf (Platz in der Flotte) */
+	int32 TradeShip = 0;
 	/** Gewinn des letzten Verkaufs (fuer die Anzeige) */
 	UPROPERTY(BlueprintReadOnly, Category = "Antillia|Handel") FString LastTradeText;
 

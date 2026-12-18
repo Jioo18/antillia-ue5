@@ -596,11 +596,64 @@ void AAntilliaHUD::DrawSoundPanel(AAntilliaShip* Ship)
 	DrawText(TEXT("O oder Eingabe: schliessen"), InkSoft, L, Y + 26.f * Sc, GEngine->GetMediumFont(), 0.95f * Sc);
 }
 
+void AAntilliaHUD::DrawPanel(float X, float Y, float W, float H, float Frame)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	const float F = FMath::Max(2.f, Frame * Sc);
+	// Holzrahmen mit Maserung: feine helle und dunkle Faeden laengs der Leisten
+	DrawRect(AntTheme::Wood, X - F, Y - F, W + 2.f * F, H + 2.f * F);
+	const int32 Threads = FMath::Clamp(FMath::RoundToInt(F / 1.5f), 2, 8);
+	for (int32 i = 0; i < Threads; ++i)
+	{
+		const float T = (i + 0.5f) / Threads * F;
+		const FLinearColor C = (i % 2) ? FLinearColor(AntTheme::WoodLight.R, AntTheme::WoodLight.G, AntTheme::WoodLight.B, 0.55f) : FLinearColor(AntTheme::WoodDark.R, AntTheme::WoodDark.G, AntTheme::WoodDark.B, 0.6f);
+		const float Ph = 0.37f * i;
+		// Fasern laufen nicht durch: kurze Stuecke mit Luecken
+		for (float S = 0.f; S < W + 2.f * F; S += 90.f * Sc)
+		{
+			const float Len = (40.f + 40.f * FMath::Frac(FMath::Sin(S * 0.013f + Ph) * 43758.5f)) * Sc;
+			DrawRect(C, X - F + S, Y - F + T, FMath::Min(Len, W + 2.f * F - S), 1.f);
+			DrawRect(C, X - F + S, Y + H + T, FMath::Min(Len, W + 2.f * F - S), 1.f);
+		}
+		for (float S = 0.f; S < H; S += 90.f * Sc)
+		{
+			const float Len = (40.f + 40.f * FMath::Frac(FMath::Sin(S * 0.017f + Ph) * 24634.6f)) * Sc;
+			DrawRect(C, X - F + T, Y + S, 1.f, FMath::Min(Len, H - S));
+			DrawRect(C, X + W + T, Y + S, 1.f, FMath::Min(Len, H - S));
+		}
+	}
+	// Pergament mit etwas dunkleren Raendern
+	DrawRect(AntTheme::Parch, X, Y, W, H);
+	const float E = FMath::Min(18.f * Sc, FMath::Min(W, H) * 0.25f);
+	for (int32 k = 0; k < 6; ++k)
+	{
+		const float D = E * k / 6.f, A = 0.05f * (6 - k) / 6.f;
+		const FLinearColor V(0.18f, 0.09f, 0.02f, A);
+		DrawRect(V, X + D, Y + D, W - 2.f * D, E / 6.f);
+		DrawRect(V, X + D, Y + H - D - E / 6.f, W - 2.f * D, E / 6.f);
+		DrawRect(V, X + D, Y + D, E / 6.f, H - 2.f * D);
+		DrawRect(V, X + W - D - E / 6.f, Y + D, E / 6.f, H - 2.f * D);
+	}
+	// Messing: feine Innenkante und Eckbeschlaege
+	DrawRect(AntTheme::Brass * FLinearColor(1, 1, 1, 0.8f), X, Y, W, 1.f); DrawRect(AntTheme::Brass * FLinearColor(1, 1, 1, 0.8f), X, Y + H - 1.f, W, 1.f);
+	DrawRect(AntTheme::Brass * FLinearColor(1, 1, 1, 0.8f), X, Y, 1.f, H); DrawRect(AntTheme::Brass * FLinearColor(1, 1, 1, 0.8f), X + W - 1.f, Y, 1.f, H);
+	if (F >= 4.f)
+	{
+		const float C = F * 2.2f;
+		const FVector2D Cs[4] = { FVector2D(X - F, Y - F), FVector2D(X + W + F - C, Y - F), FVector2D(X - F, Y + H + F - C), FVector2D(X + W + F - C, Y + H + F - C) };
+		for (const FVector2D& P : Cs)
+		{
+			DrawRect(AntTheme::Brass, P.X, P.Y, C, C);
+			DrawRect(AntTheme::BrassLight, P.X + 1.f, P.Y + 1.f, C - 2.f, 1.f);
+			DrawRect(AntTheme::WoodDark, P.X + C * 0.5f - 1.f, P.Y + C * 0.5f - 1.f, 2.f, 2.f);
+		}
+	}
+}
+
 void AAntilliaHUD::DrawParchment(float X0, float Y0, float W, float H, const FString& Title, float& L, float& R, float& Y)
 {
 	const float Sc = Canvas->ClipY / 1080.f;
-	DrawRect(FLinearColor(0.36f, 0.25f, 0.11f, 1.f), X0 - 6.f * Sc, Y0 - 6.f * Sc, W + 12.f * Sc, H + 12.f * Sc);
-	DrawRect(FLinearColor(0.60f, 0.47f, 0.25f, 0.95f), X0, Y0, W, H);
+	DrawPanel(X0, Y0, W, H, 8.f);
 	L = X0 + 24.f * Sc; R = X0 + W - 24.f * Sc; Y = Y0 + 14.f * Sc;
 	DrawText(Title, FLinearColor(0.012f, 0.007f, 0.003f, 1.f), L, Y, GEngine->GetLargeFont(), 1.6f * Sc);
 	Y += 50.f * Sc;
@@ -788,14 +841,14 @@ void AAntilliaHUD::DrawShipLog(AAntilliaShip* Ship)
 			(1.f / Reload - 1.f) * 100.f, (D->GetHandlingFactor() - 1.f) * 100.f, (D->GetDrillCombatFactor() - 1.f) * 100.f), D->Drill < 35.f ? Bad : (D->Drill > 65.f ? Good : InkD));
 		LineL(FString::Printf(TEXT("Heuer an Bord: Matrose 0,25, Marinesoldat 0,35, Offizier 1,5 Taler am Tag")), InkSoft);
 		// Ladung der Flotte
-		LineR(FString::Printf(TEXT("Ladung der Flotte: %d / %d t"), Eco->GetCargoUsed(), Eco->CargoCapacity));
-		TArray<FName> Keys; Eco->Cargo.GetKeys(Keys);
+		LineR(FString::Printf(TEXT("Laderaum: %d / %d t   (Flotte %d / %d t)"), S->GetHoldUsed(), S->GetHoldCapacity(), Eco->GetCargoUsed(), Eco->CargoCapacity));
+		TArray<FName> Keys; S->Hold.GetKeys(Keys);
 		Keys.Sort(FNameLexicalLess());
 		FString Row;
 		int32 InRow = 0;
 		for (const FName& K : Keys)
 		{
-			Row += FString::Printf(TEXT("%s %d    "), *GoodName(K), Eco->Cargo[K]);
+			Row += FString::Printf(TEXT("%s %d    "), *GoodName(K), S->Hold[K]);
 			if (++InRow == 3) { LineR(Row.TrimEnd(), InkSoft); Row.Reset(); InRow = 0; }
 		}
 		if (!Row.IsEmpty()) LineR(Row.TrimEnd(), InkSoft);
@@ -812,9 +865,9 @@ void AAntilliaHUD::DrawShipLog(AAntilliaShip* Ship)
 	{
 		DrawText(FString::Printf(TEXT("Im Hafen zu haben: %d Seeleute (Handgeld %d Taler), %d Marinesoldaten (%d Taler), Offiziere je %d Taler"),
 			Ship->GetHireSailors(Port), AAntilliaShip::SailorBounty(Port), Ship->GetHireMarines(Port), AAntilliaShip::MarineBounty, AAntilliaShip::OfficerBounty), InkD, L, Yf, Font, 1.05f * Sc);
-		DrawText(TEXT("W/S Schiff    B Proviant und Wasser fuer 30 Tage    I schliessen    (Anheuern in der Taverne: T)"), InkSoft, L, Yf + 44.f * Sc, Small, 1.05f * Sc);
+		DrawText(TEXT("W/S Schiff    U Ladung ins Flaggschiff    J vom Flaggschiff hierher    B Proviant und Wasser 30 Tage    I schliessen"), InkSoft, L, Yf + 44.f * Sc, Small, 1.05f * Sc);
 	}
-	else DrawText(TEXT("W/S Schiff    I schliessen    (Anheuern und Vorraete im Hafen)"), InkSoft, L, Yf + 44.f * Sc, Small, 1.05f * Sc);
+	else DrawText(TEXT("W/S Schiff    U Ladung ins Flaggschiff    J vom Flaggschiff hierher (bei ruhiger See)    I schliessen"), InkSoft, L, Yf + 44.f * Sc, Small, 1.05f * Sc);
 }
 
 void AAntilliaHUD::DrawHome(AAntilliaShip* Ship, AAntilliaPort* Port)
@@ -1168,16 +1221,16 @@ void AAntilliaHUD::DrawTavern(AAntilliaShip* Ship, AAntilliaPort* Port)
 namespace
 {
 	const FLinearColor HudPanel(0.047f, 0.086f, 0.10f, 0.86f);
-	const FLinearColor HudLine(0.945f, 0.917f, 0.847f, 0.16f);
-	const FLinearColor HudInk(0.945f, 0.917f, 0.847f, 1.f);
-	const FLinearColor HudDim(0.725f, 0.698f, 0.627f, 1.f);
-	const FLinearColor HudAcc(0.247f, 0.816f, 0.722f, 1.f);
-	const FLinearColor HudGold(0.91f, 0.77f, 0.416f, 1.f);
+	const FLinearColor HudLine(0.10f, 0.055f, 0.02f, 0.45f);
+	const FLinearColor HudInk(0.012f, 0.007f, 0.003f, 1.f);
+	const FLinearColor HudDim(0.07f, 0.042f, 0.018f, 1.f);
+	const FLinearColor HudAcc(0.0f, 0.16f, 0.13f, 1.f);
+	const FLinearColor HudGold(0.30f, 0.15f, 0.01f, 1.f);
 }
 
 void AAntilliaHUD::Bar(float X, float Y, float W, float H, float Frac, const FLinearColor& C)
 {
-	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.12f), X, Y, W, H);
+	DrawRect(FLinearColor(0.10f, 0.05f, 0.02f, 0.30f), X, Y, W, H);
 	DrawRect(C, X, Y, W * FMath::Clamp(Frac, 0.f, 1.f), H);
 }
 
@@ -1187,13 +1240,18 @@ void AAntilliaHUD::Button(float X, float Y, float W, float H, const FString& Lab
 	float Mx = -1.f, My = -1.f;
 	if (PlayerOwner) PlayerOwner->GetMousePosition(Mx, My);
 	const bool bHover = bEnabled && Mx >= X && Mx <= X + W && My >= Y && My <= Y + H;
-	FLinearColor Bg = bOn ? FLinearColor(0.247f, 0.816f, 0.722f, 0.30f) : (bHover ? FLinearColor(0.247f, 0.816f, 0.722f, 0.18f) : HudPanel);
+	// Pergamentknopf mit Messingkante; gedrueckt: dunkles Holz mit heller Schrift
+	// Ohne eigene Beschriftung (Karten, Zeilen mit Text darueber): gewaehlt = dunkleres Pergament, damit die Tinte lesbar bleibt
+	const bool bWood = bOn && !Label.IsEmpty();
+	const FLinearColor Bg = bWood ? AntTheme::Wood : bOn ? FLinearColor(0.45f, 0.31f, 0.13f, 1.f) : (bHover ? AntTheme::ParchHover : (bEnabled ? AntTheme::ParchLight : AntTheme::ParchLight * FLinearColor(1, 1, 1, 0.55f)));
 	DrawRect(Bg, X, Y, W, H);
-	const FLinearColor Edge = bOn || bHover ? FLinearColor(0.247f, 0.816f, 0.722f, 0.7f) : HudLine;
+	if (bWood) DrawRect(AntTheme::WoodLight * FLinearColor(1, 1, 1, 0.5f), X + 2.f, Y + 2.f, W - 4.f, 1.f);
+	else DrawRect(FLinearColor(1.f, 0.95f, 0.8f, 0.25f), X + 1.f, Y + 1.f, W - 2.f, 1.f);
+	const FLinearColor Edge = bOn || bHover ? AntTheme::Brass : AntTheme::WoodLight;
 	DrawRect(Edge, X, Y, W, 1.f); DrawRect(Edge, X, Y + H - 1.f, W, 1.f); DrawRect(Edge, X, Y, 1.f, H); DrawRect(Edge, X + W - 1.f, Y, 1.f, H);
 	UFont* Font = GEngine->GetMediumFont();
 	float Tw, Th; GetTextSize(Label, Tw, Th, Font, TextScale * Sc);
-	DrawText(Label, bEnabled ? HudInk : HudDim * FLinearColor(1, 1, 1, 0.5f), X + (W - Tw) * 0.5f, Y + (H - Th) * 0.5f, Font, TextScale * Sc);
+	DrawText(Label, bWood ? AntTheme::OnWood : (bEnabled ? AntTheme::Ink : AntTheme::InkSoft * FLinearColor(1, 1, 1, 0.45f)), X + (W - Tw) * 0.5f, Y + (H - Th) * 0.5f, Font, TextScale * Sc);
 	if (bEnabled) { FHudButton& B = Buttons.AddDefaulted_GetRef(); B.Rect = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)); B.Id = Id; B.Arg = Arg; }
 }
 
@@ -1239,7 +1297,7 @@ void AAntilliaHUD::DrawWorldHud(AAntilliaShip* Ship)
 		W += BtnW * 4 + 9.f * Sc + Pad;
 		float X = (Canvas->ClipX - W) * 0.5f;
 		const float Y = 10.f * Sc;
-		DrawRect(HudPanel, X, Y, W, Hh);
+		DrawPanel(X, Y, W, Hh, 4.f);
 		DrawRect(HudLine, X, Y + Hh - 1.f, W, 1.f);
 		X += Pad;
 		if (UTexture2D* F = WorldFlag(Ship->Nation)) DrawTexture(F, X, Y + (Hh - 22.f * Sc) * 0.5f, 34.f * Sc, 22.f * Sc, 0, 0, 1, 1);
@@ -1290,10 +1348,11 @@ void AAntilliaHUD::DrawWorldHud(AAntilliaShip* Ship)
 		for (const AAntilliaShip* S : Fleet)
 		{
 			const float X = 10.f * Sc;
-			DrawRect(HudPanel, X, Y, Cw, Chh);
+			DrawPanel(X, Y, Cw, Chh, 3.f);
 			if (S->Rarity > 0) DrawRect(UAntilliaUpgrades::RarityColor(S->Rarity), X, Y, 4.f * Sc, Chh);
 			DrawText(S->ShipName.ToString(), HudInk, X + 10.f * Sc, Y + 4.f * Sc, Font, 1.0f * Sc);
 			FString Cls = S->ShipClass.ToString();
+			if (S->ShipTable) if (const FShipClassRow* Cr = S->ShipTable->FindRow<FShipClassRow>(S->ShipClass, TEXT("HUD"), false)) Cls = Cr->DisplayName.ToString();
 			if (S->Rarity > 0) Cls += TEXT("  ") + UAntilliaUpgrades::RarityName(S->Rarity);
 			DrawText(Cls, HudDim, X + 10.f * Sc, Y + 24.f * Sc, Small, 1.05f * Sc);
 			const float Hull = S->Damage ? S->Damage->GetHullFraction() : 1.f;
@@ -1324,8 +1383,9 @@ void AAntilliaHUD::DrawWorldHud(AAntilliaShip* Ship)
 		float Tw, Th; GetTextSize(L, Tw, Th, Font, 1.3f * Sc);
 		const float W = Tw + 60.f * Sc, H = 52.f * Sc;
 		const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY - 24.f * Sc - H;
-		DrawRect(HudAcc, X, Y, W, H);
-		DrawText(L, FLinearColor(0.024f, 0.125f, 0.11f, 1.f), X + 30.f * Sc, Y + (H - Th) * 0.5f, Font, 1.3f * Sc);
+		DrawRect(AntTheme::Brass, X - 2.f * Sc, Y - 2.f * Sc, W + 4.f * Sc, H + 4.f * Sc);
+		DrawRect(AntTheme::Wood, X, Y, W, H);
+		DrawText(L, AntTheme::OnWood, X + 30.f * Sc, Y + (H - Th) * 0.5f, Font, 1.3f * Sc);
 		FHudButton& B = Buttons.AddDefaulted_GetRef(); B.Rect = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)); B.Id = TEXT("Enter");
 	}
 
@@ -1336,7 +1396,7 @@ void AAntilliaHUD::DrawWorldHud(AAntilliaShip* Ship)
 			TEXT("Linke Maustaste ziehen: Karte schieben"), TEXT("Rechte Maustaste ziehen: neigen"), TEXT("Mausrad: Zoom  -  F: zur Flotte"), TEXT("Leertaste: Pause  -  E: Hafen anlaufen") };
 		const float W = 300.f * Sc, Lh = 21.f * Sc, H = 14.f * Sc + Lh * UE_ARRAY_COUNT(Lines);
 		const float X = Canvas->ClipX - 10.f * Sc - W, Y = 120.f * Sc;
-		DrawRect(HudPanel, X, Y, W, H);
+		DrawPanel(X, Y, W, H, 4.f);
 		for (int32 i = 0; i < UE_ARRAY_COUNT(Lines); ++i) DrawText(Lines[i], HudDim, X + 10.f * Sc, Y + 7.f * Sc + i * Lh, Small, 1.05f * Sc);
 		FHudButton& B = Buttons.AddDefaulted_GetRef(); B.Rect = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)); B.Id = TEXT("Help");
 	}

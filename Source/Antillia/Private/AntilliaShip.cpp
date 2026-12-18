@@ -1158,6 +1158,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
 	if (!Eco) return false;
 	UpdateFleetCargo();
+	SyncHolds();
 	FleetTestTick(PC);
 	LiveryTest(PC);
 	CrewTest(PC);

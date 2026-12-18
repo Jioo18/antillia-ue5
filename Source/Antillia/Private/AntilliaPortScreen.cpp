@@ -22,12 +22,12 @@
 
 namespace
 {
-	const FLinearColor PInk(0.945f, 0.917f, 0.847f, 1.f);
-	const FLinearColor PDim(0.725f, 0.698f, 0.627f, 1.f);
-	const FLinearColor PGold(0.91f, 0.77f, 0.416f, 1.f);
-	const FLinearColor PLine(0.945f, 0.917f, 0.847f, 0.16f);
-	const FLinearColor PGood(0.55f, 0.88f, 0.6f, 1.f);
-	const FLinearColor PBad(1.f, 0.55f, 0.48f, 1.f);
+	const FLinearColor PInk(0.012f, 0.007f, 0.003f, 1.f);
+	const FLinearColor PDim(0.07f, 0.042f, 0.018f, 1.f);
+	const FLinearColor PGold(0.30f, 0.15f, 0.01f, 1.f);
+	const FLinearColor PLine(0.10f, 0.055f, 0.02f, 0.45f);
+	const FLinearColor PGood(0.01f, 0.14f, 0.02f, 1.f);
+	const FLinearColor PBad(0.32f, 0.03f, 0.01f, 1.f);
 
 	UTexture2D* PortFlag(FName Nation)
 	{
@@ -55,13 +55,13 @@ void AAntilliaHUD::DrawItemCard(float X, float Y, float W, float H, const FShipI
 	float Mx = -1.f, My = -1.f;
 	if (PlayerOwner) PlayerOwner->GetMousePosition(Mx, My);
 	const bool bHover = Mx >= X && Mx <= X + W && My >= Y && My <= Y + H;
-	DrawRect(bHover ? FLinearColor(0.1f, 0.16f, 0.18f, 0.95f) : FLinearColor(0.06f, 0.1f, 0.12f, 0.9f), X, Y, W, H);
+	DrawRect(bHover ? AntTheme::ParchHover : AntTheme::ParchLight, X, Y, W, H);
 	const float B = 2.f * Sc;
 	DrawRect(RC, X, Y, W, B); DrawRect(RC, X, Y + H - B, W, B); DrawRect(RC, X, Y, B, H); DrawRect(RC, X + W - B, Y, B, H);
 	UFont* Font = GEngine->GetMediumFont();
 	UFont* Small = GEngine->GetSmallFont();
-	DrawText(Up->ItemName(It), RC * 0.4f + PInk * 0.6f, X + 8.f * Sc, Y + 4.f * Sc, Font, 0.95f * Sc);
-	DrawText(UAntilliaUpgrades::RarityName(It.Rarity), RC, X + 8.f * Sc, Y + 24.f * Sc, Small, 1.f * Sc);
+	DrawText(Up->ItemName(It), PInk, X + 8.f * Sc, Y + 4.f * Sc, Font, 0.95f * Sc);
+	DrawText(UAntilliaUpgrades::RarityName(It.Rarity), UAntilliaUpgrades::RarityInk(It.Rarity), X + 8.f * Sc, Y + 24.f * Sc, Small, 1.f * Sc);
 	TArray<FString> Good, Bad;
 	Up->ItemEffects(It, Good, Bad);
 	float Ly = Y + 42.f * Sc;
@@ -101,9 +101,10 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 	AAntilliaTimeOfDay* Tod = nullptr;
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Tod = *It; break; }
 
-	DrawRect(FLinearColor(0.024f, 0.063f, 0.078f, 0.93f), 0, 0, Canvas->ClipX, Canvas->ClipY);
-	const float PW = FMath::Min(1600.f * Sc, Canvas->ClipX - 40.f * Sc);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), 0, 0, Canvas->ClipX, Canvas->ClipY);
+	const float PW = FMath::Min(1600.f * Sc, Canvas->ClipX - 80.f * Sc);
 	const float X0 = (Canvas->ClipX - PW) * 0.5f;
+	DrawPanel(X0 - 26.f * Sc, 12.f * Sc, PW + 52.f * Sc, Canvas->ClipY - 24.f * Sc, 10.f);
 
 	// --- Kopfzeile ---
 	float Y = 26.f * Sc;
@@ -148,8 +149,30 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 	case 0: // ---------------- Markt ----------------
 	{
 		const TArray<FPortMarketEntry> M = Eco->GetMarket(Port->PortId);
+		Eco->TradeShip = FMath::Clamp(Eco->TradeShip, 0, Fleet.Num() - 1);
+		const AAntilliaShip* TS = Fleet[Eco->TradeShip];
+		{
+			// Rechts: Schiff fuer Kauf und Verkauf waehlen, mit seinem Laderaum
+			const float Sx = X0 + PW - 310.f * Sc, Sw = 310.f * Sc;
+			float Sy = Y;
+			DrawText(TEXT("Laden in / verkaufen aus"), PDim, Sx, Sy, Font, 1.0f * Sc); Sy += 34.f * Sc;
+			for (int32 i = 0; i < Fleet.Num(); ++i)
+			{
+				const AAntilliaShip* S = Fleet[i];
+				Button(Sx, Sy, Sw, 62.f * Sc, TEXT(""), TEXT("TradeShip"), i, i == Eco->TradeShip);
+				DrawText(S->ShipName.ToString() + (i == 0 ? TEXT("  (Flaggschiff)") : TEXT("")), PInk, Sx + 10.f * Sc, Sy + 5.f * Sc, Font, 1.0f * Sc);
+				FString Lst;
+				for (const TPair<FName, int32>& P : S->Hold) { if (Lst.Len() > 34) { Lst += TEXT(" ..."); break; } Lst += FString::Printf(TEXT("%s%d %s"), Lst.IsEmpty() ? TEXT("") : TEXT(", "), P.Value, *P.Key.ToString()); }
+				DrawText(FString::Printf(TEXT("%d / %d t   %s"), S->GetHoldUsed(), S->GetHoldCapacity(), Lst.IsEmpty() ? TEXT("leer") : *Lst), PDim, Sx + 10.f * Sc, Sy + 34.f * Sc, Small, 1.0f * Sc);
+				const float Fr = S->GetHoldCapacity() > 0 ? (float)S->GetHoldUsed() / S->GetHoldCapacity() : 0.f;
+				DrawRect(PLine, Sx + 10.f * Sc, Sy + 54.f * Sc, Sw - 20.f * Sc, 3.f * Sc);
+				DrawRect(Fr > 0.95f ? PBad : PGold, Sx + 10.f * Sc, Sy + 54.f * Sc, (Sw - 20.f * Sc) * FMath::Clamp(Fr, 0.f, 1.f), 3.f * Sc);
+				Sy += 68.f * Sc;
+			}
+			if (Fleet.Num() > 1) Button(Sx, Sy + 4.f * Sc, Sw, 38.f * Sc, TEXT("Alles in dieses Schiff umladen"), TEXT("Gather"), 0, false, true, 0.95f);
+		}
 		const float Cx[6] = { X0, X0 + 360.f * Sc, X0 + 480.f * Sc, X0 + 620.f * Sc, X0 + 740.f * Sc, X0 + 860.f * Sc };
-		const TCHAR* Hd[6] = { TEXT("Ware"), TEXT("Kaufen"), TEXT("Verkaufen"), TEXT("Hafen"), TEXT("An Bord"), TEXT("") };
+		const TCHAR* Hd[6] = { TEXT("Ware"), TEXT("Kaufen"), TEXT("Verkaufen"), TEXT("Hafen"), TEXT("im Schiff"), TEXT("") };
 		for (int32 c = 0; c < 6; ++c) DrawText(Hd[c], PDim, Cx[c], Y, Font, 1.0f * Sc);
 		Y += 34.f * Sc;
 		const float Rh = FMath::Min(40.f * Sc, (Bottom - Y - 50.f * Sc) / FMath::Max(M.Num(), 1));
@@ -167,18 +190,19 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 			DrawText(FString::FromInt(E.BuyPrice), PInk, Cx[1], Y + 6.f * Sc, Font, 1.05f * Sc);
 			DrawText(FString::FromInt(E.SellPrice), PInk, Cx[2], Y + 6.f * Sc, Font, 1.05f * Sc);
 			DrawText(FString::FromInt(E.Stock), PDim, Cx[3], Y + 6.f * Sc, Font, 1.05f * Sc);
-			DrawText(FString::FromInt(E.OnBoard), PInk, Cx[4], Y + 6.f * Sc, Font, 1.05f * Sc);
+			const int32 OnShip = TS->Hold.FindRef(E.Good);
+			DrawText(FString::FromInt(OnShip), PInk, Cx[4], Y + 6.f * Sc, Font, 1.05f * Sc);
 			const TCHAR* BL[6] = { TEXT("+1"), TEXT("+10"), TEXT("Max"), TEXT("-1"), TEXT("-10"), TEXT("Alles") };
 			float Bx = Cx[5];
 			for (int32 b = 0; b < 6; ++b)
 			{
 				const float Bw = (b == 2 || b == 5 ? 70.f : 54.f) * Sc;
-				Button(Bx, Y + 3.f * Sc, Bw, Rh - 8.f * Sc, BL[b], TEXT("Trade"), i * 10 + b, false, b < 3 ? E.Stock > 0 : E.OnBoard > 0, 0.95f);
+				Button(Bx, Y + 3.f * Sc, Bw, Rh - 8.f * Sc, BL[b], TEXT("Trade"), i * 10 + b, false, b < 3 ? E.Stock > 0 && TS->GetHoldFree() > 0 : OnShip > 0, 0.95f);
 				Bx += Bw + (b == 2 ? 18.f : 4.f) * Sc;
 			}
 			Y += Rh;
 		}
-		DrawText(FString::Printf(TEXT("Laderaum %d / %d t. Erzeugnisse sind hier billig, gefragte Waren bringen viel. Jeder Handel verschiebt den Preis."), Eco->GetCargoUsed(), Eco->CargoCapacity), PDim, X0, Y + 12.f * Sc, Font, 0.95f * Sc);
+		DrawText(FString::Printf(TEXT("%s: %d / %d t, Flotte %d / %d t. Erzeugnisse sind hier billig, gefragte Waren bringen viel."), *TS->ShipName.ToString(), TS->GetHoldUsed(), TS->GetHoldCapacity(), Eco->GetCargoUsed(), Eco->CargoCapacity), PDim, X0, Y + 12.f * Sc, Font, 0.95f * Sc);
 		break;
 	}
 	case 1: // ---------------- Werft ----------------
@@ -241,7 +265,7 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 			Button(X0, Ly, ColW, 62.f * Sc, TEXT(""), TEXT("FleetSel"), i, Ship->PortFleetSel == i);
 			if (S->Rarity > 0) DrawRect(UAntilliaUpgrades::RarityColor(S->Rarity), X0, Ly, 4.f * Sc, 62.f * Sc);
 			DrawText(FString::Printf(TEXT("%s%s"), S == Ship ? TEXT("Flaggschiff: ") : TEXT(""), *S->ShipName.ToString()), PInk, X0 + 12.f * Sc, Ly + 5.f * Sc, Font, 1.0f * Sc);
-			DrawText(FString::Printf(TEXT("%s  -  %s"), *S->ShipClass.ToString(), *UAntilliaUpgrades::RarityName(S->Rarity)), UAntilliaUpgrades::RarityColor(S->Rarity) * 0.5f + PDim * 0.5f, X0 + 12.f * Sc, Ly + 30.f * Sc, Small, 1.0f * Sc);
+			DrawText(FString::Printf(TEXT("%s  -  %s"), *S->ShipClass.ToString(), *UAntilliaUpgrades::RarityName(S->Rarity)), UAntilliaUpgrades::RarityInk(S->Rarity) * 0.5f + PDim * 0.5f, X0 + 12.f * Sc, Ly + 30.f * Sc, Small, 1.0f * Sc);
 			Bar(X0 + ColW - 110.f * Sc, Ly + 36.f * Sc, 96.f * Sc, 5.f * Sc, S->Damage ? S->Damage->GetHullFraction() : 1.f, FLinearColor(0.416f, 0.827f, 0.478f, 1.f));
 			Ly += 68.f * Sc;
 		}
@@ -285,7 +309,7 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 		{
 			const float Cx = Rx + (k % 2) * (Cw + 8.f * Sc), Cy = Ry + (k / 2) * (Ch + 8.f * Sc);
 			if (Sel->Items.IsValidIndex(i)) DrawItemCard(Cx, Cy, Cw, Ch, Sel->Items[i], TEXT("Unfit"), i, TEXT("ausbauen"));
-			else { DrawRect(FLinearColor(1, 1, 1, 0.04f), Cx, Cy, Cw, Ch); DrawText(TEXT("freier Platz"), PDim, Cx + 10.f * Sc, Cy + Ch * 0.4f, Small, 1.0f * Sc); }
+			else { DrawRect(AntTheme::Sel * FLinearColor(1, 1, 1, 0.4f), Cx, Cy, Cw, Ch); DrawText(TEXT("freier Platz"), PDim, Cx + 10.f * Sc, Cy + Ch * 0.4f, Small, 1.0f * Sc); }
 		}
 		Ry += ((k + 1) / 2) * (Ch + 8.f * Sc) + 10.f * Sc;
 		if (Up)
@@ -338,7 +362,7 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 		if (Rum.Num() == 0) DrawText(TEXT("Heute weiss niemand etwas."), PDim, Rx, Ry, Font, 1.0f * Sc);
 		for (const FString& R : Rum)
 		{
-			DrawRect(FLinearColor(1, 1, 1, 0.04f), Rx, Ry, ColW, 44.f * Sc);
+			DrawRect(AntTheme::Sel * FLinearColor(1, 1, 1, 0.4f), Rx, Ry, ColW, 44.f * Sc);
 			DrawText(FString::Printf(TEXT("\"%s\""), *R), PInk, Rx + 10.f * Sc, Ry + 11.f * Sc, Small, 1.05f * Sc);
 			Ry += 52.f * Sc;
 		}
@@ -369,7 +393,7 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 			DrawRect(FLinearColor(0.88f, 0.33f, 0.25f, 0.8f), Bx, Ly + 12.f * Sc, 60.f * Sc, 6.f * Sc);
 			DrawRect(FLinearColor(0.4f, 0.4f, 0.4f, 0.8f), Bx + 60.f * Sc, Ly + 12.f * Sc, 60.f * Sc, 6.f * Sc);
 			DrawRect(FLinearColor(0.247f, 0.816f, 0.722f, 0.8f), Bx + 120.f * Sc, Ly + 12.f * Sc, 60.f * Sc, 6.f * Sc);
-			DrawRect(FLinearColor::White, Bx + Pos * 180.f * Sc - 2.f * Sc, Ly + 7.f * Sc, 4.f * Sc, 16.f * Sc);
+			DrawRect(AntTheme::Ink, Bx + Pos * 180.f * Sc - 2.f * Sc, Ly + 7.f * Sc, 4.f * Sc, 16.f * Sc);
 			DrawText(Car->Wanted.Contains(N) ? TEXT("jagt dich") : (bHostile ? TEXT("feindlich") : (bFriend ? TEXT("Kaperbrief") : TEXT("neutral"))), PDim, Bx + 200.f * Sc, Ly + 4.f * Sc, Font, 0.95f * Sc);
 			Ly += 38.f * Sc;
 		}
@@ -423,7 +447,33 @@ void AAntilliaShip::OnPortButton(FName Id, int32 Arg, AAntilliaPort* Port)
 		const int32 G = Arg / 10, B = Arg % 10;
 		if (!M.IsValidIndex(G)) return;
 		static const int32 N[6] = { 1, 10, 9999, 1, 10, 9999 };
-		if (B < 3) Eco->Buy(Port->PortId, M[G].Good, N[B]); else Eco->Sell(Port->PortId, M[G].Good, N[B]);
+		// Kauf und Verkauf ueber das gewaehlte Schiff: nur so viel, wie dort Platz ist oder liegt
+		SyncHolds();
+		AAntilliaShip* T = GetTradeShip();
+		if (B < 3)
+		{
+			const int32 Room = T->GetHoldFree();
+			if (Room <= 0) { Eco->LastTradeText = FString::Printf(TEXT("Der Laderaum der %s ist voll."), *T->ShipName.ToString()); return; }
+			Eco->Buy(Port->PortId, M[G].Good, FMath::Min(N[B], Room));
+		}
+		else
+		{
+			const int32 Have = T->Hold.FindRef(M[G].Good);
+			if (Have <= 0) { Eco->LastTradeText = FString::Printf(TEXT("Die %s hat davon nichts an Bord."), *T->ShipName.ToString()); return; }
+			Eco->Sell(Port->PortId, M[G].Good, FMath::Min(N[B], Have));
+		}
+		SyncHolds();
+		return;
+	}
+	if (Id == TEXT("TradeShip")) { Eco->TradeShip = Arg; return; }
+	if (Id == TEXT("Gather"))
+	{
+		// Alles hierher: Ladung der anderen Schiffe in das gewaehlte umladen, soweit Platz ist
+		SyncHolds();
+		AAntilliaShip* T = GetTradeShip();
+		int32 Moved = 0;
+		for (AAntilliaShip* S : GetPlayerFleet()) if (S != T) { TArray<FName> Ks; S->Hold.GetKeys(Ks); for (const FName& K : Ks) Moved += S->MoveHold(T, K, S->Hold.FindRef(K)); }
+		Eco->LastTradeText = FString::Printf(TEXT("%d t in die %s umgeladen."), Moved, *T->ShipName.ToString());
 		return;
 	}
 	if (Id == TEXT("YardSel")) { PortYardSel = Arg; return; }

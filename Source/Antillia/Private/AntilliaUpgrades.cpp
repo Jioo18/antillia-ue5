@@ -172,3 +172,14 @@ void UAntilliaUpgrades::RemoveShopOffer(FName PortId, int32 Week, const FShipIte
 {
 	if (TArray<FShipItem>* S = Shops.Find(PortId)) S->RemoveSingle(It);
 }
+
+FLinearColor UAntilliaUpgrades::RarityInk(uint8 R)
+{
+	switch (R)
+	{
+	case 1: return FLinearColor(0.008f, 0.05f, 0.36f, 1.f);  // blau
+	case 2: return FLinearColor(0.17f, 0.01f, 0.30f, 1.f);   // lila
+	case 3: return FLinearColor(0.42f, 0.13f, 0.0f, 1.f);    // orange-gold
+	default: return FLinearColor(0.05f, 0.04f, 0.03f, 1.f);  // grau
+	}
+}

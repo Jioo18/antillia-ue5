@@ -340,8 +340,10 @@ void AAntilliaShip::EndBattle(uint8 How)
 	static const TCHAR* Titles[] = { TEXT("Gefecht"), TEXT("Sieg"), TEXT("Entkommen"), TEXT("Der Gegner ist entkommen"), TEXT("Niederlage") };
 	B->Report = FString::Printf(TEXT("%s\nGegner: %s\nversenkt %d, als Prise genommen %d, gestrichen und zurueckgelassen %d, entkommen %d\nEigene Verluste: %d Mann (gefallen, verwundet oder gefangen), %d von %d Schiffen verloren%s\nBeute: %d Taler"),
 		Titles[FMath::Clamp<int32>(How, 0, 4)], *B->EnemyText, Sunk, PrizesTaken, Struck, Away, MenLost, B->Ships0 - Ships, B->Ships0, PrizeCrew > 0 ? *FString::Printf(TEXT(", %d Mann als Prisenbesatzung"), PrizeCrew) : TEXT(""), Eco ? FMath::Max(0, Eco->Gold - B->Gold0) : 0);
+	RepSunk = Sunk; RepPrize = PrizesTaken; RepStruck = Struck;
 	bBattleResult = true;
 	if (How != (uint8)EBattleEnd::Defeat) OpenLoot();
+	if (bLootOpen) B->Report.ReplaceInline(*FString::Printf(TEXT("\nBeute: %d Taler"), Eco ? FMath::Max(0, Eco->Gold - B->Gold0) : 0), TEXT(""));
 	UE_LOG(LogTemp, Display, TEXT("[Gefecht] Ende nach %.0f s: %s"), BattleTime, *B->Report.Replace(TEXT("\n"), TEXT(" | ")));
 }
 

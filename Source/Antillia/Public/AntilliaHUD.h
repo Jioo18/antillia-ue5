@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
+#include "AntilliaTheme.h"
 #include "AntilliaHUD.generated.h"
 
 UCLASS()
@@ -50,4 +51,6 @@ private:
 	void Bar(float X, float Y, float W, float H, float Frac, const FLinearColor& C);
 	/** Pergament mit Titel, gibt die Innenraender zurueck */
 	void DrawParchment(float X0, float Y0, float W, float H, const FString& Title, float& L, float& R, float& Y);
+	/** Pergament im Holzrahmen mit Messingecken (Grundflaeche aller Tafeln und Leisten); Frame = Rahmenstaerke in Pixeln bei 1080p */
+	void DrawPanel(float X, float Y, float W, float H, float Frame = 6.f);
 };

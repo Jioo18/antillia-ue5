@@ -200,16 +200,10 @@ void AAntilliaHUD::DrawTitle(AAntilliaShip* Ship)
 	UFont* Font = GEngine->GetMediumFont();
 	UFont* Large = GEngine->GetLargeFont();
 	UFont* Small = GEngine->GetSmallFont();
-	const FLinearColor TInk(0.945f, 0.917f, 0.847f, 1.f), TDim(0.725f, 0.698f, 0.627f, 1.f), TGold(0.91f, 0.79f, 0.48f, 1.f);
-	// Verlauf von links: dunkel hinter dem Formular, rechts frei auf die Karibik
-	const int32 Steps = 120;
-	for (int32 i = 0; i < Steps; ++i)
-	{
-		const float A = FMath::Lerp(0.82f, 0.0f, (float)i / (Steps - 1));
-		const float Xa = FMath::RoundToFloat(Canvas->ClipX * 0.7f * i / Steps), Xb = FMath::RoundToFloat(Canvas->ClipX * 0.7f * (i + 1) / Steps);
-		DrawRect(FLinearColor(0.016f, 0.047f, 0.063f, A), Xa, 0, Xb - Xa, Canvas->ClipY);
-	}
+	const FLinearColor TInk = AntTheme::Ink, TDim = AntTheme::InkSoft, TGold = AntTheme::InkGold;
 	const float X = 80.f * Sc, W = 560.f * Sc;
+	// Pergament im Holzrahmen links, rechts frei auf die Karibik
+	DrawPanel(X - 40.f * Sc, 24.f * Sc, W + 80.f * Sc, Canvas->ClipY - 48.f * Sc, 10.f);
 	float Y = 50.f * Sc;
 	DrawText(TEXT("Antillia"), TInk, X, Y, Large, 4.2f * Sc); Y += 120.f * Sc;
 	DrawText(TEXT("W A R   I N   T H E   C A R I B B E A N"), TGold, X + 4.f * Sc, Y, Font, 1.2f * Sc); Y += 36.f * Sc;
@@ -264,11 +258,12 @@ void AAntilliaHUD::DrawTitle(AAntilliaShip* Ship)
 	}
 	// In See stechen (gross, Akzentfarbe)
 	{
-		const FLinearColor Acc(0.247f, 0.816f, 0.722f, 1.f);
-		DrawRect(Acc, X, Y, W, 56.f * Sc);
+		DrawRect(AntTheme::Brass, X - 2.f * Sc, Y - 2.f * Sc, W + 4.f * Sc, 60.f * Sc);
+		DrawRect(AntTheme::Wood, X, Y, W, 56.f * Sc);
+		DrawRect(AntTheme::WoodLight, X + 2.f * Sc, Y + 2.f * Sc, W - 4.f * Sc, 1.f);
 		const FString L = TEXT("In See stechen");
 		float Tw, Th; GetTextSize(L, Tw, Th, Font, 1.4f * Sc);
-		DrawText(L, FLinearColor(0.024f, 0.125f, 0.11f, 1.f), X + (W - Tw) * 0.5f, Y + (56.f * Sc - Th) * 0.5f, Font, 1.4f * Sc);
+		DrawText(L, AntTheme::OnWood, X + (W - Tw) * 0.5f, Y + (56.f * Sc - Th) * 0.5f, Font, 1.4f * Sc);
 		FHudButton& B = Buttons.AddDefaulted_GetRef(); B.Rect = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + 56.f * Sc)); B.Id = TEXT("Start");
 	}
 }

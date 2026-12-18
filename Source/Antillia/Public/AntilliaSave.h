@@ -40,6 +40,7 @@ struct FAntilliaSavedShip
 	UPROPERTY() TArray<uint8> JuryMast;
 	UPROPERTY() uint8 Rarity = 0;
 	UPROPERTY() TArray<FShipItem> Items;
+	UPROPERTY() TMap<FName, int32> Hold;
 	UPROPERTY() int32 GunsPort = -1;
 	UPROPERTY() int32 GunsStarboard = -1;
 	UPROPERTY() int32 Crew = 0;

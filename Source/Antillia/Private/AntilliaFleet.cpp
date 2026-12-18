@@ -121,8 +121,8 @@ void AAntilliaShip::UpdateFleetCargo()
 	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
 	if (!Eco) return;
 	int32 Sum = 0;
-	for (const AAntilliaShip* S : GetPlayerFleet()) Sum += S->CargoTons;
-	Eco->CargoCapacity = FMath::Max(Sum, CargoTons);
+	for (const AAntilliaShip* S : GetPlayerFleet()) Sum += S->GetHoldCapacity();
+	Eco->CargoCapacity = FMath::Max(Sum, GetHoldCapacity());
 }
 
 bool AAntilliaShip::BuyShip(const FYardOffer& Offer, bool bAsFlagship, AAntilliaPort* Port)
@@ -233,13 +233,15 @@ bool AAntilliaShip::SellEscort(AAntilliaShip* Escort)
 {
 	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
 	if (!Eco || !Escort || Escort == this || !Escort->bPlayerFleet) return false;
-	int32 CapAfter = 0;
-	for (const AAntilliaShip* S : GetPlayerFleet()) if (S != Escort) CapAfter += S->CargoTons;
-	if (Eco->GetCargoUsed() > CapAfter)
+	// Ladung vorher auf die uebrigen Schiffe umladen
+	int32 FreeOthers = 0;
+	for (const AAntilliaShip* S : GetPlayerFleet()) if (S != Escort) FreeOthers += S->GetHoldFree();
+	if (Escort->GetHoldUsed() > FreeOthers)
 	{
-		Eco->LastTradeText = FString::Printf(TEXT("Die %s hat noch Ladung an Bord: erst %d t verkaufen."), *Escort->ShipName.ToString(), Eco->GetCargoUsed() - CapAfter);
+		Eco->LastTradeText = FString::Printf(TEXT("Die %s hat noch Ladung an Bord: erst %d t verkaufen."), *Escort->ShipName.ToString(), Escort->GetHoldUsed() - FreeOthers);
 		return false;
 	}
+	for (AAntilliaShip* S : GetPlayerFleet()) if (S != Escort) { TArray<FName> Ks; Escort->Hold.GetKeys(Ks); for (const FName& K : Ks) Escort->MoveHold(S, K, Escort->Hold.FindRef(K)); }
 	const int32 Price = FMath::RoundToInt(Escort->GetShipValue() * 0.6f);
 	Eco->Gold += Price;
 	Eco->LastTradeText = FString::Printf(TEXT("%s an die Werft verkauft: %d Taler (60 %% des Wertes)."), *Escort->ShipName.ToString(), Price);

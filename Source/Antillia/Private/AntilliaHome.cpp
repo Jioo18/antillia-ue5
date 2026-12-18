@@ -167,6 +167,7 @@ bool AAntilliaShip::HandleHomeInput(APlayerController* PC, AAntilliaPort* Port)
 		FAntilliaSavedShip& O = Car->Docked.AddDefaulted_GetRef();
 		AntilliaSaveShip(S, O);
 		const int32 Cap = Eco->CargoCapacity - S->CargoTons;
+		S->UnregisterHold(); // die Ladung bleibt an Bord des aufgelegten Schiffs
 		S->bPlayerFleet = false;
 		S->Destroy();
 		int32 Idx = 1;
@@ -204,6 +205,7 @@ bool AAntilliaShip::HandleHomeInput(APlayerController* PC, AAntilliaPort* Port)
 		{
 			AntilliaApplyShipDamage(N, O);
 			N->FleetIndex = GetPlayerFleet().Num();
+			N->RegisterHold();
 			N->bAnchored = true;
 			bPlayerFleet = true;
 			Car->Docked.RemoveAt(Row.Index);
@@ -305,6 +307,8 @@ void AAntilliaShip::RestartAtHome(APlayerController* PC)
 	const int32 Lost = Eco->Gold / 2;
 	Eco->Gold -= Lost;
 	Eco->Cargo.Reset();
+	Eco->CargoSnap.Reset();
+	if (bFromDock) N->RegisterHold(); else N->Hold.Reset();
 	Car->PrizeCrewAway = 0;
 	Car->WageAcc = 0.f;
 	Car->UnpaidDays = 0;
@@ -386,6 +390,7 @@ void AAntilliaShip::HomeTest(APlayerController* PC)
 		{
 			FAntilliaSavedShip& O = Car->Docked.AddDefaulted_GetRef();
 			AntilliaSaveShip(Fleet[1], O);
+			Fleet[1]->UnregisterHold();
 			Fleet[1]->bPlayerFleet = false;
 			Fleet[1]->Destroy();
 			bPlayerFleet = false;

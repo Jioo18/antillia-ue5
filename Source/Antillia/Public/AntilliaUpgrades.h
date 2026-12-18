@@ -50,6 +50,8 @@ public:
 
 	static FString RarityName(uint8 R);
 	static FLinearColor RarityColor(uint8 R);
+	/** Dunkle Schriftfarbe der Seltenheit (lesbar auf Pergament) */
+	static FLinearColor RarityInk(uint8 R);
 	static float PosMult(uint8 R);
 	static float NegMult(uint8 R);
 	/** Stufe auswuerfeln: meist gewoehnlich, selten ~25 %, episch ~6 %, legendaer ~1 % (Bonus: groessere Werft/Hafen) */

@@ -15,6 +15,7 @@
 #include "AntilliaEconomy.h"
 #include "AntilliaCareer.h"
 #include "AntilliaTimeOfDay.h"
+#include "AntilliaWindSubsystem.h"
 #include "AntilliaTypes.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
@@ -368,6 +369,25 @@ bool AAntilliaShip::HandleLogInput(APlayerController* PC, AAntilliaPort* Port)
 	if (PC->WasInputKeyJustPressed(EKeys::W) || PC->WasInputKeyJustPressed(EKeys::Up)) LogSel = (LogSel + Fleet.Num() - 1) % Fleet.Num();
 	if (PC->WasInputKeyJustPressed(EKeys::S) || PC->WasInputKeyJustPressed(EKeys::Down)) LogSel = (LogSel + 1) % Fleet.Num();
 	LogSel = FMath::Clamp(LogSel, 0, Fleet.Num() - 1);
+	// Umladen zwischen dem gewaehlten Schiff und dem Flaggschiff: im Hafen oder bei ruhiger See
+	const bool bU = PC->WasInputKeyJustPressed(EKeys::U), bJ = PC->WasInputKeyJustPressed(EKeys::J);
+	if ((bU || bJ) && Fleet.IsValidIndex(LogSel) && Fleet[LogSel] != Fleet[0])
+	{
+		UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
+		const UAntilliaWindSubsystem* W = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+		const bool bCalm = (Port && bPortOpen) || ((!W || W->GetWindKnots() < 16.f) && !IsBattleMode());
+		if (!bCalm) { if (Eco) Eco->LastTradeText = TEXT("Zu viel Seegang zum Umladen."); }
+		else
+		{
+			SyncHolds();
+			AAntilliaShip* From = bU ? Fleet[LogSel] : Fleet[0];
+			AAntilliaShip* To = bU ? Fleet[0] : Fleet[LogSel];
+			int32 Moved = 0;
+			TArray<FName> Ks; From->Hold.GetKeys(Ks);
+			for (const FName& K : Ks) Moved += From->MoveHold(To, K, From->Hold.FindRef(K));
+			if (UAntilliaCareer* Cr = GetGameInstance()->GetSubsystem<UAntilliaCareer>()) Cr->CrewNews = FString::Printf(TEXT("%d t von der %s in die %s umgeladen."), Moved, *From->ShipName.ToString(), *To->ShipName.ToString());
+		}
+	}
 	// Im Hafen: H anheuern (Offiziere und Matrosen bis Soll), M Marinesoldaten, B Proviant und Wasser fuer 30 Tage
 	if (Port && bPortOpen)
 	{

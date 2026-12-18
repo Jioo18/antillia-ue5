@@ -565,6 +565,13 @@ public:
 	TWeakObjectPtr<AAntilliaShip> CmdTarget;
 	int32 CmdFollowK = 1;
 	bool bCmdFree = true, bHoldFire = false, bCmdInit = false;
+	// Schlachtlinie: die Begleiter folgen dem Flaggschiff, bis man sie loest; Formation am Flaggschiff
+	bool bInLine = true, bCmdTogether = false;
+	uint8 CmdForm = 0; float CmdGap = 15000.f;
+	uint8 LineForm = 0, LineGap = 1; bool bLineTogether = false;
+	TWeakObjectPtr<AAntilliaShip> CmdFireTarget;
+	TArray<FVector> CmdWake;
+	void ReformLine();
 	ESailSetting CmdSails = ESailSetting::Battle;
 	TArray<TWeakObjectPtr<AAntilliaShip>> CmdSel;
 	TWeakObjectPtr<AAntilliaShip> CmdInspect, CmdCamFollow;
@@ -589,6 +596,24 @@ public:
 	TArray<uint8> LootPick;
 	TArray<TWeakObjectPtr<AAntilliaShip>> LootPrizes;
 	TArray<uint8> LootPrizeMode; // 0 behalten, 1 verkaufen, 2 versenken
+	int32 RepSunk = 0, RepPrize = 0, RepStruck = 0; // Zahlen im Gefechtsbericht, nach der Beuteauswahl berichtigt
+	// Laderaum je Schiff (AntilliaHold.cpp): Waren und Proviant liegen in einem bestimmten Schiff; die Kasse der Ladung
+	// (UAntilliaEconomy::Cargo) ist die Summe der Flotte. Aenderungen dort werden auf die Schiffe verteilt.
+	UPROPERTY() TMap<FName, int32> Hold;
+	int32 GetHoldCapacity() const;
+	int32 GetHoldUsed() const;
+	int32 GetHoldFree() const { return FMath::Max(0, GetHoldCapacity() - GetHoldUsed()); }
+	/** In dieses Schiff laden (zaehlt auch in der Flottenladung); gibt die geladene Menge zurueck */
+	int32 LoadHold(FName Good, int32 N);
+	/** Zwischen eigenen Schiffen umladen */
+	int32 MoveHold(AAntilliaShip* To, FName Good, int32 N);
+	/** Schiff verlaesst die Flotte (Liegeplatz) oder kommt hinzu: Ladung aus der / in die Flottenladung */
+	void UnregisterHold();
+	void RegisterHold();
+	void SyncHolds();
+	AAntilliaShip* GetTradeShip() const;
+	int32 LootTarget = 0;
+	TMap<FName, int32> LootLoaded;
 	int32 LootGold = 0;
 	TMap<FName, int32> LootCargo;
 	void OpenLoot();

@@ -50,6 +50,7 @@ namespace
 		O.Paint = S->PaintChoice;
 		O.Rarity = S->Rarity;
 		O.Items = S->Items;
+		O.Hold = S->Hold;
 		if (const UAntilliaShipDamage* D = S->Damage)
 		{
 			O.HullSections = D->HullSections;
@@ -76,6 +77,7 @@ namespace
 	{
 		S->Rarity = O.Rarity;
 		S->Items = O.Items;
+		S->Hold = O.Hold;
 		S->ApplyUpgrades(false);
 		UAntilliaShipDamage* D = S->Damage;
 		if (!D) return;
@@ -133,6 +135,7 @@ void UAntilliaEconomy::ImportState(const UAntilliaSaveGame* S)
 {
 	Gold = S->Gold;
 	Cargo = S->Cargo;
+	bCargoSynced = false;
 	AvgCost = S->AvgCost;
 	LastDay = S->MarketDay;
 	for (const FAntilliaSavedStock& E : S->Markets)
@@ -203,6 +206,11 @@ bool AAntilliaShip::SaveGameState(const TCHAR* Reason)
 		S->WindFromDeg = W->GetWindFromDeg();
 		S->WindKnots = W->GetWindKnots();
 	}
+	// Flottenladung = was in den gespeicherten Schiffen liegt
+	SyncHolds();
+	Eco->Cargo.Reset();
+	for (const AAntilliaShip* F : GetPlayerFleet()) for (const TPair<FName, int32>& P : F->Hold) Eco->Cargo.FindOrAdd(P.Key) += P.Value;
+	Eco->CargoSnap = Eco->Cargo;
 	Eco->ExportState(S);
 	S->Career = (uint8)Car->Career;
 	S->PlayerNation = Car->PlayerNation;
