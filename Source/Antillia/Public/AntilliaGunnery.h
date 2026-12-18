@@ -36,6 +36,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Antillia|Gefecht") FString GetStatusText() const;
 	/** Naechstes feindliches Schiff querab der Seite, das in Reichweite ist */
 	AAntilliaShip* FindTarget(int32 Side, float MaxRangeCm) const;
+	/** Bevorzugtes Ziel (Angriffsbefehl im Flottenkommando) */
+	TWeakObjectPtr<AAntilliaShip> PreferTarget;
 
 	/** Kaliber der Hauptbatterie (Pfund) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Gefecht") float Pounds = 12.f;

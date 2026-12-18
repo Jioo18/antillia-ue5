@@ -558,6 +558,42 @@ public:
 	/** KI-Schiffe: zufaellige Stufe und 0..Plaetze Teile */
 	void RollLoot(float Bonus);
 	float GetTimeScale() const { return TimeScaleCache; }
+	// Flottenkommando im Gefecht wie in der ersten Spielversion (AntilliaCommand.cpp):
+	// Schiffe waehlen (Klick, Rahmen, 1-6), Rechtsklick = Ziel / Wegpunkt / Kiellinie, Befehlsleiste, freie Kamera
+	uint8 CmdOrder = 0; // 0 kein Befehl, 1 Wegpunkt, 2 Angriff, 3 Kiellinie hinter
+	FVector CmdPoint = FVector::ZeroVector;
+	TWeakObjectPtr<AAntilliaShip> CmdTarget;
+	int32 CmdFollowK = 1;
+	bool bCmdFree = true, bHoldFire = false, bCmdInit = false;
+	ESailSetting CmdSails = ESailSetting::Battle;
+	TArray<TWeakObjectPtr<AAntilliaShip>> CmdSel;
+	TWeakObjectPtr<AAntilliaShip> CmdInspect, CmdCamFollow;
+	FVector CmdCamFocus = FVector::ZeroVector;
+	float CmdCamYaw = 0.f, CmdCamPitch = -32.f, CmdCamArm = 16000.f, BattleSpeed = 1.f, BattlePausedSpeed = 1.f;
+	FVector2D CmdDownPos = FVector2D::ZeroVector, CmdRDownPos = FVector2D::ZeroVector, CmdLastMouse = FVector2D::ZeroVector;
+	bool bCmdLeftDown = false, bCmdBox = false, bCmdRightDown = false, bCmdRightDrag = false;
+	int32 CmdTestStep = 0;
+	bool IsCmdSelected(const AAntilliaShip* S) const;
+	TArray<AAntilliaShip*> GetCmdSelection() const;
+	bool CommandSteer(float MyYaw, float WindFrom, float NoGo, float& DesiredYaw, ESailSetting& WantSails, FString& State);
+	void HandleBattleCommand(APlayerController* PC, float Dt);
+	void OnBattleButton(FName Id, int32 Arg, APlayerController* PC);
+	AAntilliaShip* PickBattleShip(APlayerController* PC, const FVector2D& Screen) const;
+	AAntilliaShip* FindBoardTarget(const AAntilliaShip* S) const;
+	AAntilliaShip* FindPrizeNear() const;
+	FString GetOrderText() const;
+	void BattleCmdTest(APlayerController* PC);
+	// Beute nach dem Sieg zur Auswahl (Waren, Gold, Ausruestungsteile, Prisen behalten/verkaufen/versenken)
+	bool bLootOpen = false;
+	TArray<FShipItem> LootItems;
+	TArray<uint8> LootPick;
+	TArray<TWeakObjectPtr<AAntilliaShip>> LootPrizes;
+	TArray<uint8> LootPrizeMode; // 0 behalten, 1 verkaufen, 2 versenken
+	int32 LootGold = 0;
+	TMap<FName, int32> LootCargo;
+	void OpenLoot();
+	void OnLootButton(FName Id, int32 Arg);
+	void ApplyLoot();
 	// Titelbildschirm wie in der ersten Spielversion (AntilliaTitle.cpp)
 	bool bTitleOpen = false;
 	int32 TitleCareer = 0, TitleField = 0, TitleTestStep = 0;

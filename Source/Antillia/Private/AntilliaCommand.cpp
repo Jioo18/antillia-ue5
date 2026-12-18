@@ -1,0 +1,1010 @@
+// Flottenkommando im Gefecht wie in der ersten Spielversion (battle.js):
+// - Schiffe waehlen: Linksklick, Rahmen ziehen, Ziffern 1-6, Karten unten; Umschalt fuegt hinzu
+// - Rechtsklick: auf einen Gegner = Angriff, auf ein eigenes Schiff = Kiellinie dahinter, aufs Meer = Wegpunkt
+// - Befehlsleiste: Munition, Segel, Alle waehlen, Kiellinie, Frei angreifen (KI), Feuer halten, Entern
+// - Detailtafel fuer das gewaehlte oder angeklickte Schiff (auch Gegner, mit Seltenheit), Wind und Zeit oben, Rueckzug
+// - freie Kamera: WASD/Pfeile verschieben, Q/E drehen, rechte oder mittlere Maustaste ziehen, Rad zoomt, F folgt
+// Darunter bleiben Linienlogik, Geschuetzwesen und Schadensmodell wie bisher.
+
+#include "AntilliaShip.h"
+#include "AntilliaHUD.h"
+#include "AntilliaBattle.h"
+#include "AntilliaShipDamage.h"
+#include "AntilliaGunnery.h"
+#include "AntilliaCareer.h"
+#include "AntilliaEconomy.h"
+#include "AntilliaUpgrades.h"
+#include "AntilliaWindSubsystem.h"
+#include "AntilliaTimeOfDay.h"
+#include "AntilliaWorldTerrain.h"
+#include "AntilliaTypes.h"
+#include "AntilliaSave.h"
+#include "CanvasItem.h"
+#include "RenderUtils.h"
+#include "Engine/Canvas.h"
+#include "Engine/DataTable.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/Texture2D.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "UnrealClient.h"
+
+namespace
+{
+	const FLinearColor BcPanel(0.047f, 0.086f, 0.10f, 0.86f);
+	const FLinearColor BcLine(0.945f, 0.917f, 0.847f, 0.16f);
+	const FLinearColor BcInk(0.945f, 0.917f, 0.847f, 1.f);
+	const FLinearColor BcDim(0.725f, 0.698f, 0.627f, 1.f);
+	const FLinearColor BcGold(0.91f, 0.77f, 0.416f, 1.f);
+	const FLinearColor BcAcc(0.247f, 0.816f, 0.722f, 1.f);
+	const FLinearColor BcFoe(0.95f, 0.42f, 0.36f, 1.f);
+	const FLinearColor BcHull(0.86f, 0.40f, 0.33f, 1.f), BcSail(0.88f, 0.85f, 0.74f, 1.f), BcCrew(0.42f, 0.70f, 0.92f, 1.f),
+		BcMorale(0.93f, 0.76f, 0.36f, 1.f), BcWater(0.32f, 0.52f, 0.95f, 1.f), BcReload(0.40f, 0.86f, 0.70f, 1.f);
+
+	bool BcAlive(const AAntilliaShip* S) { return S && S->Damage && !S->Damage->bSinking && !S->Damage->bExploded; }
+	bool BcActive(const AAntilliaShip* S) { return BcAlive(S) && !S->Damage->bStruck; }
+
+	FString BcClassName(const AAntilliaShip* S)
+	{
+		const FShipClassRow* C = S->ShipTable ? S->ShipTable->FindRow<FShipClassRow>(S->ShipClass, TEXT("Kommando"), false) : nullptr;
+		return C ? C->DisplayName.ToString() : S->ShipClass.ToString();
+	}
+
+	UTexture2D* BcFlag(FName Nation)
+	{
+		const FString N = Nation.ToString();
+		return LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *N, *N));
+	}
+
+	FString BcGoodName(FName Id)
+	{
+		static TWeakObjectPtr<UDataTable> Tab;
+		if (!Tab.IsValid()) Tab = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Goods.DT_Goods"));
+		const FGoodRow* R = Tab.IsValid() ? Tab->FindRow<FGoodRow>(Id, TEXT("Beute"), false) : nullptr;
+		return R ? R->DisplayName.ToString() : Id.ToString();
+	}
+
+	void BcToast(const FString& S, const FColor& C = FColor(240, 210, 120))
+	{
+		if (GEngine) GEngine->AddOnScreenDebugMessage(26, 4.f, C, S);
+		UE_LOG(LogTemp, Display, TEXT("[Kommando] %s"), *S);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Auswahl und Befehle
+// ---------------------------------------------------------------------------------------------
+bool AAntilliaShip::IsCmdSelected(const AAntilliaShip* S) const
+{
+	for (const TWeakObjectPtr<AAntilliaShip>& W : CmdSel) if (W.Get() == S) return true;
+	return false;
+}
+
+TArray<AAntilliaShip*> AAntilliaShip::GetCmdSelection() const
+{
+	TArray<AAntilliaShip*> Out;
+	for (const TWeakObjectPtr<AAntilliaShip>& W : CmdSel) if (AAntilliaShip* S = W.Get()) if (BcActive(S) && S->IsPlayerSide()) Out.Add(S);
+	return Out;
+}
+
+FString AAntilliaShip::GetOrderText() const
+{
+	const AAntilliaShip* T = CmdTarget.Get();
+	if (CmdOrder == 1) return TEXT("Kurs auf Wegpunkt");
+	if (CmdOrder == 2 && T) return FString::Printf(TEXT("Angriff auf %s"), *T->ShipName.ToString());
+	if (CmdOrder == 3 && T) return FString::Printf(TEXT("Kiellinie hinter %s"), *T->ShipName.ToString());
+	return bCmdFree ? TEXT("Frei angreifen (KI)") : TEXT("Kurs halten");
+}
+
+bool AAntilliaShip::CommandSteer(float MyYaw, float WindFrom, float NoGo, float& DesiredYaw, ESailSetting& WantSails, FString& State)
+{
+	const FVector Me = GetActorLocation();
+	AAntilliaShip* T = CmdTarget.Get();
+	if ((CmdOrder == 2 && !BcActive(T)) || (CmdOrder == 3 && !BcActive(T))) { CmdOrder = 0; CmdTarget = nullptr; T = nullptr; }
+	if (Gunnery) Gunnery->PreferTarget = CmdOrder == 2 ? T : nullptr;
+	WantSails = CmdSails;
+
+	if (CmdOrder == 1)
+	{
+		const FVector To = CmdPoint - Me;
+		const float D = (float)To.Size2D();
+		if (D < FMath::Max(4000.f, HullLengthM * 120.f)) { CmdOrder = 0; DesiredYaw = MyYaw; State = TEXT("Wegpunkt erreicht, haelt Kurs"); return true; }
+		DesiredYaw = (float)To.Rotation().Yaw;
+		State = FString::Printf(TEXT("Kurs auf Wegpunkt, %.0f m"), D / 100.f);
+		return true;
+	}
+	if (CmdOrder == 2 && T)
+	{
+		// Wie in der ersten Version: heran, dann die geladene Breitseite querab bringen (nicht in den Wind)
+		const EAmmoType A = Gunnery ? Gunnery->Ammo : EAmmoType::Round;
+		const float Rng = A == EAmmoType::Grape ? 15000.f : (A == EAmmoType::Chain ? 26000.f : 36000.f);
+		const FVector To = T->GetActorLocation() - Me;
+		const float Dist = (float)To.Size2D();
+		const float Br = (float)To.Rotation().Yaw;
+		if (Dist > Rng * 1.8f)
+		{
+			DesiredYaw = Br + (FMath::FindDeltaAngleDegrees(Br, MyYaw) >= 0.f ? 20.f : -20.f);
+		}
+		else
+		{
+			float BestC = TNumericLimits<float>::Max();
+			for (int32 Sg = -1; Sg <= 1; Sg += 2)
+			{
+				// Sg +1: Ziel an Steuerbord (Kurs = Peilung - 90), -1: an Backbord
+				float H = Br - Sg * 90.f;
+				if (Dist < Rng * 0.6f) H -= Sg * 20.f; else if (Dist > Rng * 1.05f) H += Sg * 17.f;
+				float C = FMath::Abs(FMath::FindDeltaAngleDegrees(MyYaw, H)) / 57.f;
+				if (FMath::Abs(FMath::FindDeltaAngleDegrees(H, WindFrom)) < NoGo + 5.f) C += 2.f;
+				if (Gunnery && Gunnery->GetLoadedFraction(Sg) < 0.3f) C += 0.6f;
+				if (C < BestC) { BestC = C; DesiredYaw = H; }
+			}
+		}
+		State = FString::Printf(TEXT("Angriff auf %s, %.0f m"), *T->ShipName.ToString(), Dist / 100.f);
+		return true;
+	}
+	if (CmdOrder == 3 && T)
+	{
+		// Station im Kielwasser des Vordermanns, je Platz eine Kabellaenge (150 m) zurueck
+		const FVector Fwd = T->GetActorForwardVector().GetSafeNormal2D();
+		const FVector Station = T->GetActorLocation() - Fwd * 15000.f * FMath::Max(1, CmdFollowK);
+		const FVector To = Station - Me;
+		const float D = (float)To.Size2D();
+		DesiredYaw = D > 2500.f ? (float)To.Rotation().Yaw : (float)T->GetActorRotation().Yaw;
+		const float Ahead = (float)FVector::DotProduct(To, Fwd);
+		WantSails = Ahead < -1500.f ? ESailSetting::Furled : (Ahead < 3000.f ? T->Sails : ESailSetting::Full);
+		State = FString::Printf(TEXT("Kiellinie Platz %d hinter %s"), CmdFollowK + 1, *T->ShipName.ToString());
+		return true;
+	}
+	DesiredYaw = MyYaw;
+	State = TEXT("haelt Kurs");
+	return true;
+}
+
+AAntilliaShip* AAntilliaShip::PickBattleShip(APlayerController* PC, const FVector2D& Screen) const
+{
+	AAntilliaShip* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+	{
+		AAntilliaShip* S = *It;
+		if (!BcAlive(S)) continue;
+		FVector2D P, Bow, Stern;
+		const FVector L = S->GetActorLocation() + FVector(0, 0, 600.f);
+		const FVector F = S->GetActorForwardVector() * S->GetHullSizeCm().X * 0.5f;
+		if (!PC->ProjectWorldLocationToScreen(L, P) || !PC->ProjectWorldLocationToScreen(L + F, Bow) || !PC->ProjectWorldLocationToScreen(L - F, Stern)) continue;
+		const float R = FMath::Max(28.f, FVector2D::Distance(Bow, Stern) * 0.6f);
+		const float D = FVector2D::Distance(P, Screen);
+		if (D < R && D < BestD) { BestD = D; Best = S; }
+	}
+	return Best;
+}
+
+AAntilliaShip* AAntilliaShip::FindBoardTarget(const AAntilliaShip* S) const
+{
+	if (!BcActive(S) || S->IsBoarding()) return nullptr;
+	AAntilliaShip* Best = nullptr;
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+	{
+		AAntilliaShip* O = *It;
+		if (!BcAlive(O) || O->IsPlayerSide() || O->IsBoarding()) continue;
+		const float D = (float)FVector::Dist2D(O->GetActorLocation(), S->GetActorLocation());
+		if (D < (S->GetHullSizeCm().X + O->GetHullSizeCm().X) * 0.5f + 1800.f && (O->Damage->bStruck || O->SpeedKnots < 3.f || S->SpeedKnots < 3.f)) Best = O;
+	}
+	return Best;
+}
+
+AAntilliaShip* AAntilliaShip::FindPrizeNear() const
+{
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+	{
+		AAntilliaShip* O = *It;
+		if (!BcAlive(O) || O->IsPlayerSide() || !O->Damage->bStruck) continue;
+		for (const AAntilliaShip* F : GetPlayerFleet()) if (FVector::Dist2D(F->GetActorLocation(), O->GetActorLocation()) < 60000.f) return O;
+	}
+	return nullptr;
+}
+
+void AAntilliaShip::OnBattleButton(FName Id, int32 Arg, APlayerController* PC)
+{
+	const TArray<AAntilliaShip*> Sel = GetCmdSelection();
+	if (Id == TEXT("BSpeed"))
+	{
+		static const float Sp[4] = { 0.f, 1.f, 2.f, 4.f };
+		const float V = Arg < 0 ? (BattleSpeed > 0.f ? 0.f : FMath::Max(BattlePausedSpeed, 1.f)) : Sp[FMath::Clamp(Arg, 0, 3)];
+		if (V == 0.f && BattleSpeed > 0.f) BattlePausedSpeed = BattleSpeed;
+		BattleSpeed = V;
+		UGameplayStatics::SetGlobalTimeDilation(GetWorld(), FMath::Max(V, 0.0001f));
+	}
+	else if (Id == TEXT("BAmmo"))
+	{
+		static const EAmmoType Am[3] = { EAmmoType::Round, EAmmoType::Chain, EAmmoType::Grape };
+		for (AAntilliaShip* S : Sel) if (S->Gunnery) S->Gunnery->SetAmmo(Am[FMath::Clamp(Arg, 0, 2)]);
+	}
+	else if (Id == TEXT("BSail"))
+	{
+		static const ESailSetting Ss[3] = { ESailSetting::Full, ESailSetting::Battle, ESailSetting::Furled };
+		for (AAntilliaShip* S : Sel) { S->CmdSails = Ss[FMath::Clamp(Arg, 0, 2)]; S->Sails = S->CmdSails; }
+	}
+	else if (Id == TEXT("BAll"))
+	{
+		CmdSel.Reset(); CmdInspect = nullptr;
+		for (AAntilliaShip* S : GetPlayerFleet()) if (BcActive(S)) CmdSel.Add(S);
+	}
+	else if (Id == TEXT("BLine") && Sel.Num() > 0)
+	{
+		// Mehrere gewaehlt: hinter dem ersten; eines gewaehlt: die ganze Flotte dahinter
+		AAntilliaShip* L = Sel[0];
+		TArray<AAntilliaShip*> Followers;
+		if (Sel.Num() > 1) { for (int32 i = 1; i < Sel.Num(); ++i) Followers.Add(Sel[i]); }
+		else for (AAntilliaShip* S : GetPlayerFleet()) if (S != L && BcActive(S)) Followers.Add(S);
+		AAntilliaShip* Prev = L;
+		for (int32 i = 0; i < Followers.Num(); ++i) { Followers[i]->CmdOrder = 3; Followers[i]->CmdTarget = Prev; Followers[i]->CmdFollowK = 1; Followers[i]->bCmdFree = false; Prev = Followers[i]; }
+		BcToast(FString::Printf(TEXT("Kiellinie hinter der %s"), *L->ShipName.ToString()));
+	}
+	else if (Id == TEXT("BFree") && Sel.Num() > 0)
+	{
+		const bool bOn = !Sel[0]->bCmdFree;
+		for (AAntilliaShip* S : Sel) { S->bCmdFree = bOn; if (bOn) { S->CmdOrder = 0; S->CmdTarget = nullptr; } }
+	}
+	else if (Id == TEXT("BHold") && Sel.Num() > 0)
+	{
+		const bool bOn = !Sel[0]->bHoldFire;
+		for (AAntilliaShip* S : Sel) S->bHoldFire = bOn;
+	}
+	else if (Id == TEXT("BBoard"))
+	{
+		for (AAntilliaShip* S : Sel) if (AAntilliaShip* T = FindBoardTarget(S)) { S->StartBoarding(T); BcToast(FString::Printf(TEXT("%s entert die %s!"), *S->ShipName.ToString(), *T->ShipName.ToString())); }
+	}
+	else if (Id == TEXT("BCard"))
+	{
+		const TArray<AAntilliaShip*> Fleet = GetPlayerFleet();
+		if (!Fleet.IsValidIndex(Arg) || !BcActive(Fleet[Arg])) return;
+		const bool bShift = PC && (PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift));
+		// Zweiter Klick auf das allein gewaehlte Schiff: Kamera folgt ihm
+		if (!bShift && Sel.Num() == 1 && Sel[0] == Fleet[Arg]) CmdCamFollow = Fleet[Arg];
+		if (!bShift) CmdSel.Reset();
+		if (!IsCmdSelected(Fleet[Arg])) CmdSel.Add(Fleet[Arg]);
+		CmdInspect = nullptr;
+	}
+	else if (Id == TEXT("BFollow")) { if (Sel.Num() > 0) CmdCamFollow = Sel[0]; }
+	else if (Id == TEXT("BPrize")) { if (AAntilliaShip* P = FindPrizeNear()) TakePrize(P); }
+	else if (Id == TEXT("BRetreat") || Id == TEXT("BEnd"))
+	{
+		int32 Fight = 0, Struck = 0; float Nearest = TNumericLimits<float>::Max();
+		const TArray<AAntilliaShip*> Fleet = GetPlayerFleet();
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+		{
+			if (It->IsPlayerSide() || !BcAlive(*It)) continue;
+			if (It->Damage->bStruck) { ++Struck; continue; }
+			float D = TNumericLimits<float>::Max();
+			for (const AAntilliaShip* F : Fleet) D = FMath::Min(D, (float)FVector::Dist2D(F->GetActorLocation(), It->GetActorLocation()));
+			if (D > 500000.f) continue;
+			++Fight; Nearest = FMath::Min(Nearest, D);
+		}
+		UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
+		if (Fight == 0) EndBattle((uint8)(Struck > 0 ? EBattleEnd::Victory : EBattleEnd::EnemyFled));
+		else if (Nearest > 300000.f) EndBattle((uint8)EBattleEnd::Escaped);
+		else BcToast(FString::Printf(TEXT("Rueckzug erst, wenn kein Gegner naeher als 3 km ist (naechster %.1f km)."), Nearest / 100000.f), FColor(240, 150, 110));
+	}
+	else if (Id == TEXT("Help")) { if (AAntilliaHUD* H = PC ? Cast<AAntilliaHUD>(PC->GetHUD()) : nullptr) H->bHelpHidden = true; }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Eingabe und freie Kamera im Gefecht
+// ---------------------------------------------------------------------------------------------
+void AAntilliaShip::HandleBattleCommand(APlayerController* PC, float Dt)
+{
+	const float Rdt = FMath::Min((float)FApp::GetDeltaTime(), 0.1f); // Kamera in Echtzeit (auch bei Pause und Zeitraffer)
+	SetMouseMode(PC, true);
+	if (!bCmdInit)
+	{
+		bCmdInit = true;
+		CmdCamFocus = GetActorLocation();
+		CmdCamYaw = (float)GetActorRotation().Yaw;
+		CmdCamFollow = this;
+		CmdSel.Reset(); CmdSel.Add(this);
+		// Wie in der ersten Version: das Flaggschiff haelt Kurs, die Begleiter folgen ihm in Kiellinie
+		const TArray<AAntilliaShip*> Fleet = GetPlayerFleet();
+		AAntilliaShip* Prev = this;
+		for (AAntilliaShip* S : Fleet)
+		{
+			S->bCmdFree = false; S->bHoldFire = false; S->CmdSails = ESailSetting::Battle;
+			if (S == this) { S->CmdOrder = 0; continue; }
+			S->CmdOrder = 3; S->CmdTarget = Prev; S->CmdFollowK = 1; Prev = S;
+		}
+		BattleSpeed = 1.f;
+	}
+	// Feuer frei oder gehalten: alle eigenen Schiffe feuern selbst, sobald ein Gegner querab liegt
+	for (AAntilliaShip* S : GetPlayerFleet()) if (S->Gunnery) S->Gunnery->bAutoFire = !S->bHoldFire;
+
+	float Mx = 0.f, My = 0.f;
+	PC->GetMousePosition(Mx, My);
+	const FVector2D M(Mx, My);
+	AAntilliaHUD* H = Cast<AAntilliaHUD>(PC->GetHUD());
+	const bool bShift = PC->IsInputKeyDown(EKeys::LeftShift) || PC->IsInputKeyDown(EKeys::RightShift);
+
+	// --- Kamera ---
+	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp)) CmdCamArm *= 0.85f;
+	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown)) CmdCamArm *= 1.18f;
+	CmdCamArm = FMath::Clamp(CmdCamArm, 2500.f, 300000.f);
+	const FVector Fwd = FRotator(0.f, CmdCamYaw, 0.f).Vector(), Right(-Fwd.Y, Fwd.X, 0.f);
+	const float Pan = CmdCamArm * 0.9f * Rdt;
+	FVector Move = FVector::ZeroVector;
+	if (PC->IsInputKeyDown(EKeys::W) || PC->IsInputKeyDown(EKeys::Up)) Move += Fwd;
+	if (PC->IsInputKeyDown(EKeys::S) || PC->IsInputKeyDown(EKeys::Down)) Move -= Fwd;
+	if (PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right)) Move += Right;
+	if (PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left)) Move -= Right;
+	if (!Move.IsNearlyZero()) { CmdCamFocus += Move * Pan; CmdCamFollow = nullptr; }
+	if (PC->IsInputKeyDown(EKeys::Q)) CmdCamYaw -= 70.f * Rdt;
+	if (PC->IsInputKeyDown(EKeys::E)) CmdCamYaw += 70.f * Rdt;
+	if (PC->WasInputKeyJustPressed(EKeys::F)) OnBattleButton(TEXT("BFollow"), 0, PC);
+	if (PC->WasInputKeyJustPressed(EKeys::SpaceBar)) OnBattleButton(TEXT("BSpeed"), -1, PC);
+	if (PC->WasInputKeyJustPressed(EKeys::T)) OnBattleButton(TEXT("BPrize"), 0, PC);
+	if (PC->WasInputKeyJustPressed(EKeys::Escape)) { CmdSel.Reset(); CmdInspect = nullptr; }
+	{
+		static const FKey Nums[6] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six };
+		for (int32 i = 0; i < 6; ++i) if (PC->WasInputKeyJustPressed(Nums[i])) OnBattleButton(TEXT("BCard"), i, PC);
+	}
+
+	// Rechte/mittlere Maustaste ziehen: Kamera drehen und neigen
+	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton)) { bCmdRightDown = true; bCmdRightDrag = false; CmdRDownPos = M; }
+	if (bCmdRightDown && FVector2D::Distance(M, CmdRDownPos) > 6.f) bCmdRightDrag = true;
+	if ((bCmdRightDown && bCmdRightDrag) || PC->IsInputKeyDown(EKeys::MiddleMouseButton))
+	{
+		const FVector2D D = M - CmdLastMouse;
+		CmdCamYaw += D.X * 0.3f;
+		CmdCamPitch = FMath::Clamp(CmdCamPitch - D.Y * 0.2f, -35.f, 30.f);
+	}
+	CmdLastMouse = M;
+	if (AAntilliaShip* F = CmdCamFollow.Get())
+	{
+		if (!BcAlive(F)) CmdCamFollow = nullptr;
+		else CmdCamFocus = FMath::Lerp(CmdCamFocus, F->GetActorLocation(), 1.f - FMath::Pow(0.05f, Rdt));
+	}
+	if (CameraBoom)
+	{
+		if (!CameraBoom->IsUsingAbsoluteLocation()) CameraBoom->SetUsingAbsoluteLocation(true);
+		if (!CameraBoom->IsUsingAbsoluteRotation()) CameraBoom->SetUsingAbsoluteRotation(true);
+		CameraBoom->bEnableCameraLag = false;
+		const float Tz = FMath::SmoothStep(0.f, 1.f, FMath::Clamp(FMath::Loge(CmdCamArm / 4000.f) / FMath::Loge(60.f), 0.f, 1.f));
+		const float Pitch = FMath::Clamp(-(14.f + 52.f * Tz) + CmdCamPitch, -86.f, -4.f);
+		CameraBoom->TargetArmLength = CmdCamArm;
+		CameraBoom->SetWorldLocation(FVector(CmdCamFocus.X, CmdCamFocus.Y, GetActorLocation().Z + 600.f));
+		CameraBoom->SetWorldRotation(FRotator(Pitch, CmdCamYaw, 0.f));
+	}
+	if (!WorldTerrain.IsValid()) for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It) { WorldTerrain = *It; break; }
+	if (AAntilliaWorldTerrain* Tr = WorldTerrain.Get()) Tr->ViewRadius = FMath::Clamp(CmdCamArm * 3.f, 2500000.f, 8000000.f);
+
+	// --- Linke Maustaste: Schaltflaechen, Auswahl, Rahmen ---
+	if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { bCmdLeftDown = true; bCmdBox = false; CmdDownPos = M; }
+	if (bCmdLeftDown && !bCmdBox && FVector2D::Distance(M, CmdDownPos) > 8.f && !(H && H->HitButton(CmdDownPos))) bCmdBox = true;
+	if (PC->WasInputKeyJustReleased(EKeys::LeftMouseButton) && bCmdLeftDown)
+	{
+		bCmdLeftDown = false;
+		if (bCmdBox)
+		{
+			bCmdBox = false;
+			if (!bShift) CmdSel.Reset();
+			const FBox2D Box(FVector2D(FMath::Min(M.X, CmdDownPos.X), FMath::Min(M.Y, CmdDownPos.Y)), FVector2D(FMath::Max(M.X, CmdDownPos.X), FMath::Max(M.Y, CmdDownPos.Y)));
+			for (AAntilliaShip* S : GetPlayerFleet())
+			{
+				FVector2D P;
+				if (BcActive(S) && PC->ProjectWorldLocationToScreen(S->GetActorLocation() + FVector(0, 0, 400.f), P) && Box.IsInsideOrOn(P) && !IsCmdSelected(S)) CmdSel.Add(S);
+			}
+		}
+		else if (const AAntilliaHUD::FHudButton* B = H ? H->HitButton(M) : nullptr) OnBattleButton(B->Id, B->Arg, PC);
+		else
+		{
+			AAntilliaShip* S = PickBattleShip(PC, M);
+			if (S && S->IsPlayerSide() && BcActive(S)) { if (!bShift) CmdSel.Reset(); if (!IsCmdSelected(S)) CmdSel.Add(S); CmdInspect = nullptr; }
+			else if (S && !S->IsPlayerSide()) CmdInspect = S;
+			else if (!bShift && !S) { CmdSel.Reset(); CmdInspect = nullptr; }
+		}
+	}
+
+	// --- Rechtsklick (kurz): Befehl ---
+	if (PC->WasInputKeyJustReleased(EKeys::RightMouseButton))
+	{
+		const bool bClick = bCmdRightDown && !bCmdRightDrag;
+		bCmdRightDown = false; bCmdRightDrag = false;
+		const TArray<AAntilliaShip*> Sel = GetCmdSelection();
+		if (bClick && Sel.Num() > 0)
+		{
+			AAntilliaShip* S = PickBattleShip(PC, M);
+			if (S && !S->IsPlayerSide() && BcActive(S))
+			{
+				for (AAntilliaShip* O : Sel) { O->CmdOrder = 2; O->CmdTarget = S; O->bCmdFree = false; }
+				CmdInspect = S;
+				BcToast(FString::Printf(TEXT("Angriff auf die %s"), *S->ShipName.ToString()));
+			}
+			else if (S && S->IsPlayerSide() && BcActive(S) && !IsCmdSelected(S))
+			{
+				AAntilliaShip* Prev = S;
+				for (AAntilliaShip* O : Sel) { O->CmdOrder = 3; O->CmdTarget = Prev; O->CmdFollowK = 1; O->bCmdFree = false; Prev = O; }
+				BcToast(FString::Printf(TEXT("Kiellinie hinter der %s"), *S->ShipName.ToString()));
+			}
+			else
+			{
+				FVector O, Dir;
+				if (PC->DeprojectScreenPositionToWorld(Mx, My, O, Dir) && Dir.Z < -0.001f)
+				{
+					const float Z0 = GetActorLocation().Z;
+					const FVector Hit = O + Dir * ((Z0 - O.Z) / Dir.Z);
+					AAntilliaWorldTerrain* Tr = WorldTerrain.Get();
+					if (Tr && Tr->GetHeightAt(FVector2D(Hit)) > Tr->SeaLevel - 300.f) BcToast(TEXT("Dort ist Land oder zu flaches Wasser."), FColor(240, 150, 110));
+					else
+					{
+						FVector C = FVector::ZeroVector;
+						for (AAntilliaShip* S2 : Sel) C += S2->GetActorLocation();
+						C /= Sel.Num();
+						const FVector Dv = (Hit - C).GetSafeNormal2D();
+						const FVector Perp(-Dv.Y, Dv.X, 0.f);
+						for (int32 i = 0; i < Sel.Num(); ++i)
+						{
+							const float K = (i - (Sel.Num() - 1) * 0.5f) * 9000.f;
+							Sel[i]->CmdOrder = 1; Sel[i]->CmdPoint = Hit + Perp * K; Sel[i]->bCmdFree = false;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Test: -AntilliaFleetCmdTest (auf der Weltkarte zwei Begleiter und zwei Piraten setzen, Gefecht laden,
+// Angriffsbefehl, Bilder, Lage ins Log)
+// ---------------------------------------------------------------------------------------------
+void AAntilliaShip::BattleCmdTest(APlayerController* PC)
+{
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AntilliaFleetCmdTest"));
+	if (!bTest || !IsPlayerControlled()) return;
+	const double T = FPlatformTime::Seconds();
+	static double T0 = 0.0;
+	static int32 TStep = 0; // ueber Schiffswechsel hinweg (wird das Flaggschiff genommen, fuehrt das naechste)
+	if (!IsBattleMode())
+	{
+		UAntilliaBattle* B = GetGameInstance()->GetSubsystem<UAntilliaBattle>();
+		if (TStep == 0 && GetWorld()->GetTimeSeconds() > 5.f && B && B->Report.IsEmpty() && !B->bReturning)
+		{
+			TStep = 1;
+			const FVector Me = GetActorLocation(), F = GetActorForwardVector(), R = GetActorRightVector();
+			const FName Esc[2] = { TEXT("brig"), TEXT("schooner") };
+			const TCHAR* EscN[2] = { TEXT("Mercure"), TEXT("Alouette") };
+			bPlayerFleet = true; FleetIndex = 0;
+			for (int32 i = 0; i < 2; ++i)
+			{
+				FAntilliaSavedShip O; O.ShipClass = Esc[i]; O.Name = EscN[i]; O.Location = Me - F * 15000.f * (i + 1); O.Yaw = (float)GetActorRotation().Yaw; O.Officers = -1;
+				if (AAntilliaShip* N = SpawnSavedShip(O, false)) { N->FleetIndex = i + 1; N->Rarity = (uint8)(i + 1); N->ApplyUpgrades(true); }
+			}
+			const FName Pir[2] = { TEXT("brig"), TEXT("sloop") };
+			const TCHAR* PirN[2] = { TEXT("Queen Anne's Revenge"), TEXT("Ranger") };
+			AAntilliaShip* First = nullptr;
+			for (int32 i = 0; i < 2; ++i)
+			{
+				FAntilliaSavedShip O; O.ShipClass = Pir[i]; O.Name = PirN[i]; O.Location = Me + R * 110000.f + F * 15000.f * i; O.Yaw = (float)GetActorRotation().Yaw + 180.f; O.Officers = -1; O.Rarity = (uint8)(i == 0 ? 2 : 0);
+				if (AAntilliaShip* N = SpawnSavedShip(O, false, TEXT("PIR"), TEXT("Pirate"))) { N->RollLoot(0.5f); if (N->Items.Num() == 0) if (UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>()) N->Items.Add(Up->RandomItem((uint8)(i + 1))); N->Rarity = O.Rarity; N->ApplyUpgrades(true); if (!First) First = N; }
+			}
+			EncounterShip = First;
+			UE_LOG(LogTemp, Display, TEXT("[Kommando-Test] Flotte %d Schiffe, Pirat %s -> Gefecht"), GetPlayerFleet().Num(), First ? *First->ShipName.ToString() : TEXT("-"));
+			StartBattle();
+		}
+		return;
+	}
+	if (!bBattleSetupDone || GetWorld()->GetRealTimeSeconds() < 5.f) return;
+	if (TStep < 10) { TStep = 10; T0 = T; }
+	const double E = T - T0;
+	auto Log = [this](const TCHAR* Tag)
+	{
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+		{
+			if (!It->Damage) continue;
+			UE_LOG(LogTemp, Display, TEXT("[Kommando-Test] %s: %s %s (%s, Seltenheit %d) %s, %.1f kn, Rumpf %.0f %%, Besatzung %d, %s"), Tag, It->IsPlayerSide() ? TEXT("eigen") : TEXT("Gegner"),
+				*It->ShipName.ToString(), *It->ShipClass.ToString(), It->Rarity, It->IsPlayerSide() ? *It->GetOrderText() : TEXT(""), It->SpeedKnots, It->Damage->GetHullFraction() * 100.f, It->Damage->Crew, *It->AIState);
+		}
+	};
+	if (TStep == 10 && E > 1.0) { ++TStep; CmdCamArm = 26000.f; FScreenshotRequest::RequestScreenshot(TEXT("kmd_start"), true, false); Log(TEXT("Start")); }
+	else if (TStep == 11 && E > 3.0)
+	{
+		++TStep;
+		// Alle waehlen, Angriff auf den naechsten Gegner, Zeitraffer 4x
+		OnBattleButton(TEXT("BAll"), 0, PC);
+		AAntilliaShip* Foe = nullptr; float Bd = TNumericLimits<float>::Max();
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) if (!It->IsPlayerSide() && BcActive(*It)) { const float D = (float)FVector::Dist2D(It->GetActorLocation(), GetActorLocation()); if (D < Bd) { Bd = D; Foe = *It; } }
+		for (AAntilliaShip* O : GetCmdSelection()) { O->CmdOrder = 2; O->CmdTarget = Foe; O->bCmdFree = false; }
+		CmdInspect = Foe;
+		OnBattleButton(TEXT("BSpeed"), 3, PC);
+		BcToast(FString::Printf(TEXT("Test: Angriff auf die %s"), Foe ? *Foe->ShipName.ToString() : TEXT("-")));
+	}
+	else if (TStep == 12 && E > 40.0) { ++TStep; CmdCamArm = 30000.f; CmdCamFollow = this; FScreenshotRequest::RequestScreenshot(TEXT("kmd_gefecht"), true, false); Log(TEXT("40 s")); }
+	else if (TStep == 13 && E > 60.0) { ++TStep; OnBattleButton(TEXT("BSpeed"), 0, PC); CmdCamArm = 18000.f; FScreenshotRequest::RequestScreenshot(TEXT("kmd_nah"), true, false); Log(TEXT("60 s")); }
+	else if (TStep == 14 && E > 62.0)
+	{
+		++TStep;
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) if (!It->IsPlayerSide() && BcActive(*It)) { It->Damage->Morale = 0.f; It->Damage->bStruck = true; }
+		OnBattleButton(TEXT("BEnd"), 0, PC);
+	}
+	else if (TStep == 15 && E > 64.0) { ++TStep; FScreenshotRequest::RequestScreenshot(TEXT("kmd_beute"), true, false); }
+	else if (TStep == 16 && E > 66.0) { ++TStep; if (LootPrizes.Num() > 0) OnLootButton(TEXT("LootPrize"), 0); OnLootButton(TEXT("LootDone"), 0); }
+	else if (TStep == 17 && E > 67.0) { ++TStep; FScreenshotRequest::RequestScreenshot(TEXT("kmd_bericht"), true, false); Log(TEXT("Ende")); }
+	else if (TStep == 18 && E > 70.0) { ++TStep; PC->ConsoleCommand(TEXT("quit")); }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Anzeige im Gefecht
+// ---------------------------------------------------------------------------------------------
+void AAntilliaHUD::DrawBattleHud(AAntilliaShip* Ship)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Small = GEngine->GetSmallFont();
+	APlayerController* PC = PlayerOwner;
+	if (!PC) return;
+	const TArray<AAntilliaShip*> Fleet = Ship->GetPlayerFleet();
+	float Mx = 0.f, My = 0.f; PC->GetMousePosition(Mx, My);
+
+	// --- Ringe, Befehlslinien und Schilder ueber den Schiffen ---
+	auto WorldCircle = [&](const AAntilliaShip* S, float R, const FLinearColor& C, float Th)
+	{
+		const FVector Cn = S->GetActorLocation();
+		FVector2D Prev; bool bPrev = false;
+		for (int32 k = 0; k <= 32; ++k)
+		{
+			const float A = 2.f * PI * k / 32.f;
+			FVector2D P;
+			const bool bOk = PC->ProjectWorldLocationToScreen(Cn + FVector(FMath::Cos(A) * R, FMath::Sin(A) * R, 150.f), P);
+			if (bOk && bPrev) DrawLine(Prev.X, Prev.Y, P.X, P.Y, C, Th);
+			Prev = P; bPrev = bOk;
+		}
+	};
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+	{
+		AAntilliaShip* S = *It;
+		if (!BcAlive(S)) continue;
+		const float Len = S->GetHullSizeCm().X;
+		const bool bSel = Ship->IsCmdSelected(S), bIns = Ship->CmdInspect.Get() == S;
+		if (bSel) WorldCircle(S, Len * 0.75f, BcAcc, 2.f);
+		if (bIns) WorldCircle(S, Len * 0.75f, BcFoe, 2.f);
+		// Befehlslinie der gewaehlten Schiffe
+		if (bSel && S->CmdOrder != 0)
+		{
+			const AAntilliaShip* T = S->CmdTarget.Get();
+			const FVector To = S->CmdOrder == 1 ? S->CmdPoint : (T ? T->GetActorLocation() : S->GetActorLocation());
+			FVector2D A, B;
+			if (PC->ProjectWorldLocationToScreen(S->GetActorLocation() + FVector(0, 0, 150.f), A) && PC->ProjectWorldLocationToScreen(To + FVector(0, 0, 150.f), B))
+			{
+				const FLinearColor C = S->CmdOrder == 2 ? BcFoe : BcGold;
+				const float L = FVector2D::Distance(A, B);
+				for (float d = 0.f; d < L; d += 14.f) { const FVector2D P0 = A + (B - A) * (d / L), P1 = A + (B - A) * (FMath::Min(d + 8.f, L) / L); DrawLine(P0.X, P0.Y, P1.X, P1.Y, C, 1.5f); }
+				if (S->CmdOrder == 1) DrawRect(BcGold, B.X - 4.f, B.Y - 4.f, 8.f, 8.f);
+			}
+		}
+		// Schild: Name und drei Balken (Rumpf, Segel, Besatzung)
+		FVector2D P;
+		if (!PC->ProjectWorldLocationToScreen(S->GetActorLocation() + FVector(0, 0, Len * 0.95f + 400.f), P)) continue;
+		const bool bOwn = S->IsPlayerSide();
+		FString N = S->ShipName.ToString();
+		if (S->Damage->bStruck) N += TEXT("  (gestrichen)");
+		else if (S->IsBoarding()) N += TEXT("  (Enterkampf)");
+		else if (S->Damage->Fire > 0.f) N += TEXT("  (brennt!)");
+		float Tw, Th; GetTextSize(N, Tw, Th, Small, 1.0f * Sc);
+		const float Bw = FMath::Max(Tw, 70.f * Sc) + 12.f * Sc;
+		const float X = P.X - Bw * 0.5f, Y = P.Y - (Th + 22.f * Sc);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, bSel || bIns ? 0.6f : 0.4f), X, Y, Bw, Th + 20.f * Sc);
+		DrawRect(bOwn ? BcAcc : BcFoe, X, Y, 2.f * Sc, Th + 20.f * Sc);
+		DrawText(N, bOwn ? BcInk : FLinearColor(1.f, 0.8f, 0.75f, 1.f), X + 6.f * Sc, Y + 2.f * Sc, Small, 1.0f * Sc);
+		const float Bx = X + 6.f * Sc, By = Y + Th + 5.f * Sc, Bl = Bw - 12.f * Sc;
+		Bar(Bx, By, Bl, 3.f * Sc, S->Damage->GetHullFraction(), BcHull);
+		Bar(Bx, By + 5.f * Sc, Bl, 3.f * Sc, S->Damage->Sails, BcSail);
+		Bar(Bx, By + 10.f * Sc, Bl, 3.f * Sc, S->Damage->MaxCrew > 0 ? (float)S->Damage->Crew / S->Damage->MaxCrew : 0.f, BcCrew);
+	}
+	// Auswahlrahmen
+	if (Ship->bCmdBox)
+	{
+		const float X0 = FMath::Min(Mx, (float)Ship->CmdDownPos.X), Y0 = FMath::Min(My, (float)Ship->CmdDownPos.Y);
+		const float W = FMath::Abs(Mx - (float)Ship->CmdDownPos.X), Hh = FMath::Abs(My - (float)Ship->CmdDownPos.Y);
+		DrawRect(FLinearColor(BcAcc.R, BcAcc.G, BcAcc.B, 0.08f), X0, Y0, W, Hh);
+		DrawLine(X0, Y0, X0 + W, Y0, BcAcc, 1.f); DrawLine(X0, Y0 + Hh, X0 + W, Y0 + Hh, BcAcc, 1.f);
+		DrawLine(X0, Y0, X0, Y0 + Hh, BcAcc, 1.f); DrawLine(X0 + W, Y0, X0 + W, Y0 + Hh, BcAcc, 1.f);
+	}
+
+	// --- Leiste oben: Lage, Wind, Uhrzeit, Tempo, Rueckzug ---
+	{
+		const UAntilliaBattle* B = GetGameInstance()->GetSubsystem<UAntilliaBattle>();
+		int32 Fight = 0, Struck = 0, Fled = 0; float Nearest = TNumericLimits<float>::Max();
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+		{
+			if (It->IsPlayerSide() || !BcAlive(*It)) continue;
+			if (It->Damage->bStruck) { ++Struck; continue; }
+			float D = TNumericLimits<float>::Max();
+			for (const AAntilliaShip* F : Fleet) D = FMath::Min(D, (float)FVector::Dist2D(F->GetActorLocation(), It->GetActorLocation()));
+			if (D > 500000.f) { ++Fled; continue; }
+			++Fight; Nearest = FMath::Min(Nearest, D);
+		}
+		AAntilliaTimeOfDay* Tod = nullptr;
+		for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Tod = *It; break; }
+		const UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+		const FString Title = FString::Printf(TEXT("Gefecht gegen %s"), B ? *B->EnemyText : TEXT("-"));
+		const FString Lage = FString::Printf(TEXT("kampffaehig %d  -  gestrichen %d  -  entkommen %d%s"), Fight, Struck, Fled, Fight > 0 ? *FString::Printf(TEXT("  -  naechster %.1f km"), Nearest / 100000.f) : TEXT(""));
+		const float Hh = 58.f * Sc, W = FMath::Min(1280.f * Sc, Canvas->ClipX - 40.f * Sc);
+		float X = (Canvas->ClipX - W) * 0.5f;
+		const float Y = 10.f * Sc;
+		DrawRect(BcPanel, X, Y, W, Hh);
+		DrawRect(BcLine, X, Y + Hh - 1.f, W, 1.f);
+		if (UTexture2D* Fl = BcFlag(Ship->Nation)) DrawTexture(Fl, X + 14.f * Sc, Y + (Hh - 22.f * Sc) * 0.5f, 34.f * Sc, 22.f * Sc, 0, 0, 1, 1);
+		DrawText(Title, BcInk, X + 58.f * Sc, Y + 7.f * Sc, Font, 1.05f * Sc);
+		DrawText(Lage, BcDim, X + 58.f * Sc, Y + 32.f * Sc, Small, 1.05f * Sc);
+		// Wind relativ zur Kamera
+		float Xr = X + W * 0.47f;
+		{
+			const FVector2D C(Xr + 20.f * Sc, Y + Hh * 0.5f);
+			const float R = 19.f * Sc;
+			for (int32 k = 0; k < 24; ++k)
+			{
+				const float a0 = 2.f * PI * k / 24.f, a1 = 2.f * PI * (k + 1) / 24.f;
+				DrawLine(C.X + FMath::Cos(a0) * R, C.Y + FMath::Sin(a0) * R, C.X + FMath::Cos(a1) * R, C.Y + FMath::Sin(a1) * R, FLinearColor(1, 1, 1, 0.35f), 1.f);
+			}
+			const float From = Wind ? Wind->GetWindFromDeg() : 0.f;
+			const float A = FMath::DegreesToRadians(From + 180.f - Ship->CmdCamYaw);
+			const FVector2D D(FMath::Sin(A), -FMath::Cos(A)), Nn(-D.Y, D.X);
+			const FVector2D Tip = C + D * R * 0.8f, Back = C - D * R * 0.7f, Mid = C - D * R * 0.35f;
+			FCanvasTriangleItem T1(Tip, Back + Nn * R * 0.45f, Mid, GWhiteTexture); T1.SetColor(BcGold); Canvas->DrawItem(T1);
+			FCanvasTriangleItem T2(Tip, Mid, Back - Nn * R * 0.45f, GWhiteTexture); T2.SetColor(BcGold); Canvas->DrawItem(T2);
+			const float Kn = Wind ? Wind->GetWindKnots() : 0.f;
+			DrawText(TEXT("Wind"), BcDim, Xr + 48.f * Sc, Y + 6.f * Sc, Small, 1.05f * Sc);
+			DrawText(FString::Printf(TEXT("%.0f kn"), Kn), BcInk, Xr + 48.f * Sc, Y + 26.f * Sc, Font, 1.0f * Sc);
+			Xr += 120.f * Sc;
+			const int32 Hr = Tod ? FMath::FloorToInt(Tod->Hour) : 12;
+			DrawText(TEXT("Uhrzeit"), BcDim, Xr, Y + 6.f * Sc, Small, 1.05f * Sc);
+			DrawText(Tod ? FString::Printf(TEXT("%02d:%02d"), Hr, FMath::FloorToInt((Tod->Hour - Hr) * 60.f)) : TEXT("-"), BcInk, Xr, Y + 26.f * Sc, Font, 1.0f * Sc);
+			Xr += 90.f * Sc;
+		}
+		static const TCHAR* SpL[4] = { TEXT("Pause"), TEXT("1x"), TEXT("2x"), TEXT("4x") };
+		static const float SpV[4] = { 0.f, 1.f, 2.f, 4.f };
+		for (int32 i = 0; i < 4; ++i) Button(Xr + i * 66.f * Sc, Y + 11.f * Sc, 62.f * Sc, 36.f * Sc, SpL[i], TEXT("BSpeed"), i, FMath::IsNearlyEqual(Ship->BattleSpeed, SpV[i]));
+		Xr += 4 * 66.f * Sc + 12.f * Sc;
+		const float Rw = X + W - 14.f * Sc - Xr;
+		if (Fight == 0) Button(Xr, Y + 11.f * Sc, Rw, 36.f * Sc, TEXT("Gefecht beenden"), TEXT("BEnd"), 0, true);
+		else Button(Xr, Y + 11.f * Sc, Rw, 36.f * Sc, Nearest > 300000.f ? TEXT("Rueckzug") : TEXT("Rueckzug (Gegner < 3 km)"), TEXT("BRetreat"), 0, false, Nearest > 300000.f);
+		if (Ship->FindPrizeNear()) Button((Canvas->ClipX - 300.f * Sc) * 0.5f, Y + Hh + 10.f * Sc, 300.f * Sc, 40.f * Sc, TEXT("Prise nehmen (T)"), TEXT("BPrize"), 0, true);
+	}
+
+	// --- Schiffskarten unten ---
+	const float CardW = 236.f * Sc, CardH = 112.f * Sc, CardY = Canvas->ClipY - CardH - 14.f * Sc;
+	for (int32 i = 0; i < Fleet.Num() && i < 6; ++i)
+	{
+		const AAntilliaShip* S = Fleet[i];
+		const float X = 14.f * Sc + i * (CardW + 8.f * Sc);
+		const bool bSel = Ship->IsCmdSelected(S);
+		DrawRect(BcPanel, X, CardY, CardW, CardH);
+		Button(X, CardY, CardW, CardH, TEXT(""), TEXT("BCard"), i, bSel);
+		DrawRect(UAntilliaUpgrades::RarityColor(S->Rarity), X, CardY, 3.f * Sc, CardH);
+		DrawText(FString::Printf(TEXT("%d  %s"), i + 1, *S->ShipName.ToString()), BcInk, X + 10.f * Sc, CardY + 5.f * Sc, Font, 0.95f * Sc);
+		DrawText(BcClassName(S), BcDim, X + 10.f * Sc, CardY + 27.f * Sc, Small, 0.95f * Sc);
+		if (!S->Damage) continue;
+		const float Bx = X + 70.f * Sc, Bl = CardW - 80.f * Sc;
+		float Yb = CardY + 46.f * Sc;
+		auto Row = [&](const TCHAR* L, float F, const FLinearColor& C)
+		{
+			DrawText(L, BcDim, X + 10.f * Sc, Yb - 4.f * Sc, Small, 0.85f * Sc);
+			Bar(Bx, Yb, Bl, 6.f * Sc, F, C);
+			Yb += 12.f * Sc;
+		};
+		Row(TEXT("Rumpf"), S->Damage->GetHullFraction(), BcHull);
+		Row(TEXT("Segel"), S->Damage->Sails, BcSail);
+		Row(TEXT("Crew"), S->Damage->MaxCrew > 0 ? (float)S->Damage->Crew / S->Damage->MaxCrew : 0.f, BcCrew);
+		Row(TEXT("Moral"), S->Damage->Morale / 100.f, BcMorale);
+		if (S->Gunnery)
+		{
+			DrawText(TEXT("Bb / Stb"), BcDim, X + 10.f * Sc, Yb - 4.f * Sc, Small, 0.85f * Sc);
+			Bar(Bx, Yb, Bl * 0.48f, 6.f * Sc, S->Gunnery->GetLoadedFraction(-1), BcReload);
+			Bar(Bx + Bl * 0.52f, Yb, Bl * 0.48f, 6.f * Sc, S->Gunnery->GetLoadedFraction(1), BcReload);
+		}
+	}
+
+	// --- Befehlsleiste ueber den Karten ---
+	{
+		const TArray<AAntilliaShip*> Sel = Ship->GetCmdSelection();
+		const AAntilliaShip* S0 = Sel.Num() > 0 ? Sel[0] : nullptr;
+		const bool bAny = S0 != nullptr;
+		struct FB { FString L; FName Id; int32 Arg; bool bOn; bool bEn; };
+		const EAmmoType Am = S0 && S0->Gunnery ? S0->Gunnery->Ammo : EAmmoType::Round;
+		TArray<TArray<FB>> Groups = {
+			{ {TEXT("Rundkugel"), TEXT("BAmmo"), 0, bAny && Am == EAmmoType::Round, bAny}, {TEXT("Kettenkugel"), TEXT("BAmmo"), 1, bAny && Am == EAmmoType::Chain, bAny}, {TEXT("Kartaetsche"), TEXT("BAmmo"), 2, bAny && Am == EAmmoType::Grape, bAny} },
+			{ {TEXT("Voll"), TEXT("BSail"), 0, bAny && S0->CmdSails == ESailSetting::Full, bAny}, {TEXT("Gefecht"), TEXT("BSail"), 1, bAny && S0->CmdSails == ESailSetting::Battle, bAny}, {TEXT("Beidrehen"), TEXT("BSail"), 2, bAny && S0->CmdSails == ESailSetting::Furled, bAny} },
+			{ {TEXT("Alle waehlen"), TEXT("BAll"), 0, false, true}, {TEXT("Kiellinie"), TEXT("BLine"), 0, false, bAny}, {TEXT("Frei angreifen"), TEXT("BFree"), 0, bAny && S0->bCmdFree, bAny},
+			  {TEXT("Feuer halten"), TEXT("BHold"), 0, bAny && S0->bHoldFire, bAny}, {TEXT("Entern"), TEXT("BBoard"), 0, false, bAny && Ship->FindBoardTarget(S0) != nullptr} } };
+		static const TCHAR* GroupL[3] = { TEXT("Munition"), TEXT("Segel"), TEXT("Befehle") };
+		const float Bh = 36.f * Sc, Pad = 8.f * Sc;
+		float W = Pad;
+		TArray<TArray<float>> Ws;
+		for (int32 g = 0; g < Groups.Num(); ++g)
+		{
+			float Lw, Lh; GetTextSize(GroupL[g], Lw, Lh, Small, 1.0f * Sc);
+			W += Lw + 8.f * Sc;
+			TArray<float>& Row = Ws.AddDefaulted_GetRef();
+			for (const FB& Bb : Groups[g]) { float Tw, Th; GetTextSize(Bb.L, Tw, Th, Font, 0.95f * Sc); Row.Add(Tw + 22.f * Sc); W += Tw + 22.f * Sc + 3.f * Sc; }
+			W += 14.f * Sc;
+		}
+		float X = (Canvas->ClipX - W) * 0.5f;
+		const float Y = CardY - Bh - 2.f * Pad - 10.f * Sc;
+		DrawRect(BcPanel, X, Y, W, Bh + 2.f * Pad);
+		X += Pad;
+		for (int32 g = 0; g < Groups.Num(); ++g)
+		{
+			float Lw, Lh; GetTextSize(GroupL[g], Lw, Lh, Small, 1.0f * Sc);
+			DrawText(GroupL[g], BcDim, X, Y + Pad + (Bh - Lh) * 0.5f, Small, 1.0f * Sc);
+			X += Lw + 8.f * Sc;
+			for (int32 i = 0; i < Groups[g].Num(); ++i)
+			{
+				const FB& Bb = Groups[g][i];
+				Button(X, Y + Pad, Ws[g][i], Bh, Bb.L, Bb.Id, Bb.Arg, Bb.bOn, Bb.bEn, 0.95f);
+				X += Ws[g][i] + 3.f * Sc;
+			}
+			X += 14.f * Sc;
+		}
+	}
+
+	// --- Detailtafel rechts: gewaehltes Schiff oder angeklickter Gegner ---
+	{
+		AAntilliaShip* D = Ship->CmdInspect.Get();
+		if (D && !BcAlive(D)) D = nullptr;
+		if (!D) { const TArray<AAntilliaShip*> Sel = Ship->GetCmdSelection(); D = Sel.Num() > 0 ? Sel[0] : nullptr; }
+		if (D && D->Damage)
+		{
+			const bool bFoe = !D->IsPlayerSide();
+			const UAntilliaShipDamage* Dm = D->Damage;
+			const float W = 380.f * Sc, X = Canvas->ClipX - W - 14.f * Sc;
+			float Y = 84.f * Sc;
+			const float H0 = (bFoe ? 400.f : 470.f) * Sc;
+			DrawRect(BcPanel, X, Y, W, H0);
+			DrawRect(bFoe ? BcFoe : BcAcc, X, Y, W, 2.f * Sc);
+			if (UTexture2D* Fl = BcFlag(D->Nation)) DrawTexture(Fl, X + 12.f * Sc, Y + 14.f * Sc, 42.f * Sc, 28.f * Sc, 0, 0, 1, 1);
+			DrawText(D->ShipName.ToString(), BcInk, X + 64.f * Sc, Y + 8.f * Sc, Font, 1.15f * Sc);
+			DrawText(D->FrameWood.IsNone() ? BcClassName(D) : FString::Printf(TEXT("%s  -  %s / %s"), *BcClassName(D), *D->FrameWood.ToString(), *D->PlankWood.ToString()), BcDim, X + 64.f * Sc, Y + 34.f * Sc, Small, 0.95f * Sc);
+			Y += 58.f * Sc;
+			// Seltenheit (bei Gegnern nur hier zu sehen)
+			{
+				const FLinearColor Rc = UAntilliaUpgrades::RarityColor(D->Rarity);
+				const FString Rn = UAntilliaUpgrades::RarityName(D->Rarity);
+				float Tw, Th; GetTextSize(Rn, Tw, Th, Small, 1.0f * Sc);
+				DrawRect(FLinearColor(Rc.R, Rc.G, Rc.B, 0.25f), X + 12.f * Sc, Y, Tw + 20.f * Sc, Th + 8.f * Sc);
+				DrawRect(Rc, X + 12.f * Sc, Y, 3.f * Sc, Th + 8.f * Sc);
+				DrawText(Rn, Rc, X + 22.f * Sc, Y + 4.f * Sc, Small, 1.0f * Sc);
+				if (D->Items.Num() > 0) DrawText(FString::Printf(TEXT("%d Verbesserung%s"), D->Items.Num(), D->Items.Num() > 1 ? TEXT("en") : TEXT("")), BcDim, X + Tw + 44.f * Sc, Y + 4.f * Sc, Small, 1.0f * Sc);
+				Y += Th + 18.f * Sc;
+			}
+			int32 Masts = 0;
+			for (float Mh : Dm->MastHealth) if (Mh > 0.f) ++Masts;
+			auto Row = [&](const FString& L, float F, const FLinearColor& C, const FString& V)
+			{
+				DrawText(L, BcDim, X + 12.f * Sc, Y, Small, 1.0f * Sc);
+				Bar(X + 120.f * Sc, Y + 5.f * Sc, 170.f * Sc, 7.f * Sc, F, C);
+				DrawText(V, BcInk, X + 300.f * Sc, Y, Small, 1.0f * Sc);
+				Y += 24.f * Sc;
+			};
+			Row(TEXT("Rumpf"), Dm->GetHullFraction(), BcHull, FString::Printf(TEXT("%.0f %%"), Dm->GetHullFraction() * 100.f));
+			Row(TEXT("Segel"), Dm->Sails, BcSail, FString::Printf(TEXT("%.0f %%"), Dm->Sails * 100.f));
+			Row(TEXT("Masten"), Dm->MastHealth.Num() ? (float)Masts / Dm->MastHealth.Num() : 1.f, BcSail, FString::Printf(TEXT("%d/%d"), Masts, Dm->MastHealth.Num()));
+			Row(TEXT("Besatzung"), Dm->MaxCrew > 0 ? (float)Dm->Crew / Dm->MaxCrew : 0.f, BcCrew, FString::Printf(TEXT("%d/%d"), Dm->Crew, Dm->MaxCrew));
+			Row(TEXT("Moral"), Dm->Morale / 100.f, BcMorale, FString::Printf(TEXT("%.0f %%"), Dm->Morale));
+			Row(TEXT("Wasser"), Dm->GetWaterFraction(), BcWater, FString::Printf(TEXT("%.0f %%"), Dm->GetWaterFraction() * 100.f));
+			Row(TEXT("Ruder"), Dm->Rudder, BcHull, FString::Printf(TEXT("%.0f %%"), Dm->Rudder * 100.f));
+			if (D->Gunnery)
+			{
+				for (int32 Sd = -1; Sd <= 1; Sd += 2)
+				{
+					const float Rm = D->Gunnery->GetReloadRemaining(Sd);
+					Row(Sd < 0 ? TEXT("Laden Bb") : TEXT("Laden Stb"), D->Gunnery->GetLoadedFraction(Sd), BcReload, Rm > 0.05f ? FString::Printf(TEXT("%.1f s"), Rm) : FString(TEXT("bereit")));
+				}
+			}
+			Y += 4.f * Sc;
+			DrawText(FString::Printf(TEXT("%.1f kn  -  %s  -  %d Kanonen, %.0f-Pfuender"), D->SpeedKnots, *D->GetPointOfSailName().ToString(), D->GunCount, D->Gunnery ? D->Gunnery->Pounds : 0.f), BcInk, X + 12.f * Sc, Y, Small, 1.0f * Sc);
+			Y += 22.f * Sc;
+			if (!bFoe)
+			{
+				static const TCHAR* AmN[4] = { TEXT("Rundkugel"), TEXT("Kettenkugel"), TEXT("Kartaetsche"), TEXT("Doppelkugel") };
+				static const TCHAR* SaN[3] = { TEXT("Beigedreht"), TEXT("Gefechtssegel"), TEXT("Volle Segel") };
+				DrawText(FString::Printf(TEXT("%s  -  %s%s"), D->Gunnery ? AmN[(int32)D->Gunnery->Ammo] : TEXT("-"), SaN[(int32)D->CmdSails], D->bHoldFire ? TEXT("  -  Feuer gehalten") : TEXT("")), BcDim, X + 12.f * Sc, Y, Small, 1.0f * Sc);
+				Y += 20.f * Sc;
+				DrawText(D->GetOrderText(), BcGold, X + 12.f * Sc, Y, Small, 1.0f * Sc);
+				Y += 22.f * Sc;
+			}
+			// Zustand
+			FString Chips;
+			if (Dm->bStruck) Chips += TEXT("Flagge gestrichen   ");
+			if (D->IsBoarding()) Chips += TEXT("Enterkampf   ");
+			if (Dm->Fire > 0.f) Chips += TEXT("Feuer an Bord   ");
+			if (Dm->GetOpenLeaks() > 0) Chips += FString::Printf(TEXT("%d Lecks   "), Dm->GetOpenLeaks());
+			if (Dm->Morale < 30.f) Chips += TEXT("Moral bricht");
+			if (!Chips.IsEmpty()) DrawText(Chips, BcFoe, X + 12.f * Sc, Y, Small, 1.0f * Sc);
+		}
+	}
+
+	// --- Hilfe ---
+	if (!bHelpHidden)
+	{
+		const FString L1 = TEXT("Linksklick / 1-6: Schiff waehlen  -  Ziehen: Rahmen  -  Rechtsklick Meer: Kurs, Gegner: Angriff, eigenes Schiff: Kiellinie");
+		const FString L2 = TEXT("Rechte Maustaste ziehen / WASD / Q,E / Rad: Kamera  -  F: folgen  -  Leertaste: Pause  -  Breitseiten feuern selbst");
+		float W1, H1, W2, H2; GetTextSize(L1, W1, H1, Small, 0.95f * Sc); GetTextSize(L2, W2, H2, Small, 0.95f * Sc);
+		const float W = FMath::Max(W1, W2) + 20.f * Sc, Hh = H1 + H2 + 16.f * Sc;
+		const float X = Canvas->ClipX - W - 14.f * Sc, Y = Canvas->ClipY - Hh - 14.f * Sc - (Fleet.Num() * (236.f + 8.f) * Sc + 14.f * Sc > Canvas->ClipX - W - 20.f * Sc ? 130.f * Sc : 0.f);
+		Button(X, Y, W, Hh, TEXT(""), TEXT("Help"), 0);
+		DrawText(L1, BcDim, X + 10.f * Sc, Y + 6.f * Sc, Small, 0.95f * Sc);
+		DrawText(L2, BcDim, X + 10.f * Sc, Y + 8.f * Sc + H1, Small, 0.95f * Sc);
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Beute nach dem Sieg: Gold und Waren, Ausruestungsteile in Seltenheitsfarbe, Prisen behalten/verkaufen/versenken
+// ---------------------------------------------------------------------------------------------
+void AAntilliaShip::OpenLoot()
+{
+	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
+	LootItems.Reset(); LootPick.Reset(); LootPrizes.Reset(); LootPrizeMode.Reset(); LootCargo.Reset(); LootGold = 0;
+	int32 FleetN = GetPlayerFleet().Num();
+	static const FName Goods[] = { TEXT("sugar"), TEXT("rum"), TEXT("tobacco"), TEXT("coffee"), TEXT("cocoa"), TEXT("cotton"), TEXT("cloth"), TEXT("silver") };
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+	{
+		AAntilliaShip* S = *It;
+		if (S->IsPlayerSide() || !S->Damage) continue;
+		const bool bSunk = S->Damage->bSinking || S->Damage->bExploded;
+		if (!bSunk && !S->Damage->bStruck) continue;
+		// Ausruestung: von Prisen alles, aus Wracks treibt ein Teil an
+		for (const FShipItem& I : S->Items) if (!bSunk || FMath::FRand() < 0.3f) LootItems.Add(I);
+		if (!bSunk) S->Items.Reset();
+		if (Up && FMath::FRand() < 0.5f) { const FShipItem R = Up->RandomItem(UAntilliaUpgrades::RollRarity(0.2f)); if (!R.Key.IsNone()) LootItems.Add(R); }
+		if (bSunk) { LootGold += FMath::RoundToInt(S->GunCount * FMath::FRandRange(5.f, 15.f)); continue; }
+		LootGold += FMath::RoundToInt(S->GunCount * FMath::FRandRange(25.f, 60.f) + (S->ShipRole == TEXT("Trader") ? FMath::FRandRange(400.f, 1500.f) : 0.f));
+		const FName G = Goods[FMath::RandRange(0, UE_ARRAY_COUNT(Goods) - 1)];
+		LootCargo.FindOrAdd(G) += FMath::RandRange(5, G == TEXT("silver") ? 8 : 40);
+		LootPrizes.Add(S);
+		LootPrizeMode.Add(FleetN < 6 ? 0 : 1);
+		if (FleetN < 6) ++FleetN;
+	}
+	LootPick.Init(1, LootItems.Num());
+	bLootOpen = LootGold > 0 || LootItems.Num() > 0 || LootPrizes.Num() > 0;
+	UE_LOG(LogTemp, Display, TEXT("[Beute] %d Taler, %d Warenposten, %d Ausruestungsteile, %d Prisen"), LootGold, LootCargo.Num(), LootItems.Num(), LootPrizes.Num());
+}
+
+void AAntilliaShip::OnLootButton(FName Id, int32 Arg)
+{
+	if (Id == TEXT("LootItem") && LootPick.IsValidIndex(Arg)) LootPick[Arg] = LootPick[Arg] ? 0 : 1;
+	else if (Id == TEXT("LootAll")) { const bool bAll = !LootPick.Contains(0); for (uint8& P : LootPick) P = bAll ? 0 : 1; }
+	else if (Id == TEXT("LootPrize") && LootPrizeMode.IsValidIndex(Arg / 3))
+	{
+		const int32 Mode = Arg % 3;
+		if (Mode == 0)
+		{
+			int32 Kept = GetPlayerFleet().Num();
+			for (int32 i = 0; i < LootPrizeMode.Num(); ++i) if (i != Arg / 3 && LootPrizeMode[i] == 0) ++Kept;
+			if (Kept >= 6) { BcToast(TEXT("Hoechstens 6 Schiffe in der Flotte."), FColor(240, 150, 110)); return; }
+		}
+		LootPrizeMode[Arg / 3] = (uint8)Mode;
+	}
+	else if (Id == TEXT("LootDone")) ApplyLoot();
+}
+
+void AAntilliaShip::ApplyLoot()
+{
+	UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
+	UAntilliaCareer* Car = GetGameInstance()->GetSubsystem<UAntilliaCareer>();
+	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
+	UAntilliaBattle* B = GetGameInstance()->GetSubsystem<UAntilliaBattle>();
+	if (!Eco) return;
+	TArray<FString> Lines;
+	int32 Gold = LootGold;
+	// Waren, soweit Laderaum frei ist
+	for (const TPair<FName, int32>& G : LootCargo)
+	{
+		const int32 Take = FMath::Min(G.Value, FMath::Max(0, Eco->CargoCapacity - Eco->GetCargoUsed()));
+		if (Take > 0) { Eco->Cargo.FindOrAdd(G.Key) += Take; Lines.Add(FString::Printf(TEXT("%d %s"), Take, *BcGoodName(G.Key))); }
+	}
+	int32 NItems = 0;
+	for (int32 i = 0; i < LootItems.Num(); ++i) if (LootPick.IsValidIndex(i) && LootPick[i] && Up) { Up->Inventory.Add(LootItems[i]); ++NItems; }
+	int32 Kept = 0, Sold = 0, Sunk = 0;
+	for (int32 i = 0; i < LootPrizes.Num(); ++i)
+	{
+		AAntilliaShip* P = LootPrizes[i].Get();
+		if (!P) continue;
+		if (LootPrizeMode[i] == 0)
+		{
+			// Mit einer kleinen Prisenbesatzung in die eigene Flotte
+			FAntilliaSavedShip O;
+			AntilliaSaveShip(P, O);
+			O.Location = P->GetActorLocation();
+			O.Yaw = (float)P->GetActorRotation().Yaw;
+			const int32 MaxC = P->Damage ? P->Damage->MaxCrew : 20;
+			if (AAntilliaShip* N = SpawnSavedShip(O, false))
+			{
+				AntilliaApplyShipDamage(N, O);
+				if (N->Damage) { N->Damage->bStruck = false; N->Damage->Crew = FMath::Max(8, FMath::RoundToInt(MaxC * 0.25f)); N->Damage->Morale = 60.f; }
+				N->FleetIndex = GetPlayerFleet().Num();
+				N->Items.Reset();
+				N->ApplyUpgrades(false);
+				++Kept;
+				if (Car) Car->Prizes++;
+			}
+		}
+		else if (LootPrizeMode[i] == 1) { Gold += FMath::RoundToInt(P->GetShipValue() * 0.6f); ++Sold; }
+		else ++Sunk;
+		P->Destroy();
+	}
+	Eco->Gold += Gold;
+	FString Txt = FString::Printf(TEXT("Beute: %d Taler"), Gold);
+	if (Lines.Num()) Txt += TEXT(", ") + FString::Join(Lines, TEXT(", "));
+	if (NItems) Txt += FString::Printf(TEXT(", %d Ausruestungsteil%s ins Lager"), NItems, NItems > 1 ? TEXT("e") : TEXT(""));
+	if (Kept + Sold + Sunk) Txt += FString::Printf(TEXT("\nPrisen: %d in die Flotte, %d verkauft, %d versenkt"), Kept, Sold, Sunk);
+	if (B) { B->Report.ReplaceInline(TEXT("\nBeute: 0 Taler"), TEXT("")); B->Report += TEXT("\n") + Txt; }
+	bLootOpen = false;
+	UE_LOG(LogTemp, Display, TEXT("[Beute] %s"), *Txt.Replace(TEXT("\n"), TEXT(" | ")));
+}
+
+void AAntilliaHUD::DrawLoot(AAntilliaShip* Ship)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Large = GEngine->GetLargeFont();
+	UFont* Small = GEngine->GetSmallFont();
+	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0, 0, Canvas->ClipX, Canvas->ClipY);
+	const float W = FMath::Min(1200.f * Sc, Canvas->ClipX - 80.f * Sc);
+	const float X = (Canvas->ClipX - W) * 0.5f;
+	float Y = 70.f * Sc;
+	DrawRect(BcPanel, X, Y, W, Canvas->ClipY - 140.f * Sc);
+	DrawRect(BcGold, X, Y, W, 2.f * Sc);
+	Y += 16.f * Sc;
+	DrawText(TEXT("Sieg! Die Beute"), BcInk, X + 24.f * Sc, Y, Large, 1.8f * Sc);
+	Y += 56.f * Sc;
+	FString G = FString::Printf(TEXT("%d Taler"), Ship->LootGold);
+	for (const TPair<FName, int32>& P : Ship->LootCargo) G += FString::Printf(TEXT("   -   %d %s"), P.Value, *BcGoodName(P.Key));
+	DrawText(G, BcGold, X + 24.f * Sc, Y, Font, 1.15f * Sc);
+	Y += 40.f * Sc;
+
+	// Ausruestungsteile
+	if (Ship->LootItems.Num() > 0 && Up)
+	{
+		DrawText(TEXT("Ausruestung (anklicken: mitnehmen oder liegen lassen)"), BcDim, X + 24.f * Sc, Y, Small, 1.05f * Sc);
+		Button(X + W - 200.f * Sc, Y - 6.f * Sc, 176.f * Sc, 30.f * Sc, TEXT("Alle / keine"), TEXT("LootAll"), 0);
+		Y += 30.f * Sc;
+		const float Cw = (W - 48.f * Sc - 3 * 10.f * Sc) / 4.f, Ch = 128.f * Sc;
+		for (int32 i = 0; i < Ship->LootItems.Num() && i < 8; ++i)
+		{
+			const float Cx = X + 24.f * Sc + (i % 4) * (Cw + 10.f * Sc), Cy = Y + (i / 4) * (Ch + 10.f * Sc);
+			const bool bOn = Ship->LootPick.IsValidIndex(i) && Ship->LootPick[i];
+			DrawItemCard(Cx, Cy, Cw, Ch, Ship->LootItems[i], TEXT("LootItem"), i, bOn ? TEXT("wird mitgenommen") : TEXT("bleibt liegen"));
+			if (!bOn) DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), Cx, Cy, Cw, Ch);
+		}
+		Y += ((FMath::Min(Ship->LootItems.Num(), 8) + 3) / 4) * (Ch + 10.f * Sc) + 10.f * Sc;
+	}
+
+	// Prisen
+	if (Ship->LootPrizes.Num() > 0)
+	{
+		DrawText(TEXT("Prisen"), BcDim, X + 24.f * Sc, Y, Small, 1.05f * Sc);
+		Y += 26.f * Sc;
+		for (int32 i = 0; i < Ship->LootPrizes.Num(); ++i)
+		{
+			const AAntilliaShip* P = Ship->LootPrizes[i].Get();
+			if (!P) continue;
+			DrawRect(UAntilliaUpgrades::RarityColor(P->Rarity), X + 24.f * Sc, Y, 3.f * Sc, 40.f * Sc);
+			DrawText(FString::Printf(TEXT("%s  -  %s"), *P->ShipName.ToString(), *BcClassName(P)), BcInk, X + 36.f * Sc, Y + 2.f * Sc, Font, 1.0f * Sc);
+			DrawText(FString::Printf(TEXT("%s  -  Rumpf %.0f %%  -  %d Kanonen"), *UAntilliaUpgrades::RarityName(P->Rarity), P->Damage ? P->Damage->GetHullFraction() * 100.f : 0.f, P->GunCount),
+				UAntilliaUpgrades::RarityColor(P->Rarity), X + 36.f * Sc, Y + 22.f * Sc, Small, 0.95f * Sc);
+			const uint8 M = Ship->LootPrizeMode.IsValidIndex(i) ? Ship->LootPrizeMode[i] : 1;
+			const float Bx = X + W - 24.f * Sc - 3 * 170.f * Sc;
+			Button(Bx, Y + 2.f * Sc, 164.f * Sc, 36.f * Sc, TEXT("In die Flotte"), TEXT("LootPrize"), i * 3 + 0, M == 0);
+			Button(Bx + 170.f * Sc, Y + 2.f * Sc, 164.f * Sc, 36.f * Sc, FString::Printf(TEXT("Verkaufen (%d)"), FMath::RoundToInt(P->GetShipValue() * 0.6f)), TEXT("LootPrize"), i * 3 + 1, M == 1);
+			Button(Bx + 340.f * Sc, Y + 2.f * Sc, 164.f * Sc, 36.f * Sc, TEXT("Versenken"), TEXT("LootPrize"), i * 3 + 2, M == 2);
+			Y += 48.f * Sc;
+		}
+		DrawText(TEXT("Hoechstens 6 Schiffe in der Flotte. Uebernommene Prisen segeln mit einer kleinen Prisenbesatzung."), BcDim, X + 24.f * Sc, Y, Small, 0.95f * Sc);
+	}
+	Button(X + W - 284.f * Sc, Canvas->ClipY - 70.f * Sc - 64.f * Sc, 260.f * Sc, 50.f * Sc, TEXT("Beute nehmen"), TEXT("LootDone"), 0, true, true, 1.2f);
+}

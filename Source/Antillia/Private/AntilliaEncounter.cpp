@@ -7,6 +7,7 @@
 //   (L, wenn kein Gegner unter 3 km) oder alle eigenen Schiffe verloren. Bericht, dann zurueck zur Weltkarte.
 
 #include "AntilliaShip.h"
+#include "AntilliaHUD.h"
 #include "AntilliaBattle.h"
 #include "AntilliaShipDamage.h"
 #include "AntilliaCareer.h"
@@ -194,6 +195,34 @@ void AAntilliaShip::SetupBattle()
 	UAntilliaBattle* B = GetGameInstance()->GetSubsystem<UAntilliaBattle>();
 	// Kein anderer Seeverkehr im Gefecht
 	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) if (!It->IsPlayerSide() && *It != this) It->Destroy();
+	// Nur in tiefem Wasser aufstellen (mindestens 15 m): vorher lag ein Begleiter vom ersten Augenblick an auf Grund
+	AAntilliaWorldTerrain* TrD = WorldTerrain.Get();
+	if (!TrD) for (TActorIterator<AAntilliaWorldTerrain> It(GetWorld()); It; ++It) { TrD = *It; WorldTerrain = *It; break; }
+	auto IsDeep = [TrD](const FVector2D& P) { return !TrD || TrD->GetHeightAt(P) < TrD->SeaLevel - 1500.f; };
+	auto FindDeep = [&IsDeep](const FVector2D& P, const FVector2D& Around, float MinR) -> FVector2D
+	{
+		if (IsDeep(P) && FVector2D::Distance(P, Around) >= MinR) return P;
+		const FVector2D Rel0 = (P - Around).IsNearlyZero() ? FVector2D(1.f, 0.f) : (P - Around).GetSafeNormal();
+		const float R0 = FMath::Max(MinR, (float)FVector2D::Distance(P, Around));
+		for (int32 Ring = 0; Ring < 6; ++Ring)
+			for (int32 k = 0; k < 24; ++k)
+			{
+				const FVector2D Q = Around + Rel0.GetRotated(15.f * ((k + 1) / 2) * ((k & 1) ? -1.f : 1.f)) * (R0 + Ring * 20000.f);
+				if (IsDeep(Q)) return Q;
+			}
+		return P;
+	};
+	{
+		// Flaggschiff selbst, dann die Begleiter hinter ihm
+		const FVector2D P0 = FindDeep(FVector2D(GetActorLocation()), FVector2D(GetActorLocation()), 0.f);
+		SetActorLocation(FVector(P0.X, P0.Y, GetActorLocation().Z));
+		for (AAntilliaShip* F : GetPlayerFleet())
+		{
+			if (F == this) continue;
+			const FVector2D Pf = FindDeep(FVector2D(F->GetActorLocation()), P0, 8000.f);
+			F->SetActorLocation(FVector(Pf.X, Pf.Y, F->GetActorLocation().Z));
+		}
+	}
 	const FVector2D Me(GetActorLocation());
 	for (int32 i = 0; i < B->Enemies.Num(); ++i)
 	{
@@ -203,11 +232,7 @@ void AAntilliaShip::SetupBattle()
 		const FVector2D Off = P - Me;
 		if (Off.Size() < 120000.f) P = Me + (Off.IsNearlyZero() ? FVector2D(FRotator(0.f, B->EnemyBearing, 0.f).Vector()) : Off.GetSafeNormal()) * (130000.f + i * 20000.f);
 		// Nicht auf Land oder Untiefen: im Kreis um den Spieler weiterdrehen, bis Wasser
-		if (AAntilliaWorldTerrain* Tr = WorldTerrain.Get())
-		{
-			const FVector2D Rel = P - Me;
-			for (int32 k = 0; k < 24 && Tr->GetHeightAt(P) > Tr->SeaLevel - 600.f; ++k) P = Me + Rel.GetRotated(15.f * (k + 1) * ((k & 1) ? -1.f : 1.f));
-		}
+		P = FindDeep(P, Me, 120000.f);
 		O.Location = FVector(P.X, P.Y, O.Location.Z);
 		if (AAntilliaShip* N = SpawnSavedShip(O, false, B->EnemyNations.IsValidIndex(i) ? B->EnemyNations[i] : FName(TEXT("PIR")), B->EnemyRoles.IsValidIndex(i) ? B->EnemyRoles[i] : FName(TEXT("Pirate"))))
 		{
@@ -253,7 +278,11 @@ bool AAntilliaShip::BattleTick(APlayerController* PC, float Dt)
 	if (!B || !B->bActive) return false;
 	if (bBattleResult)
 	{
-		if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)) ReturnToWorld();
+		if (PC->WasInputKeyJustPressed(EKeys::Enter) || PC->WasInputKeyJustPressed(EKeys::SpaceBar)) { if (bLootOpen) OnLootButton(TEXT("LootDone"), 0); else ReturnToWorld(); }
+		SetMouseMode(PC, true);
+		float Mx = 0.f, My = 0.f;
+		if (PC->WasInputKeyJustReleased(EKeys::LeftMouseButton) && PC->GetMousePosition(Mx, My))
+			if (AAntilliaHUD* H = Cast<AAntilliaHUD>(PC->GetHUD())) if (const AAntilliaHUD::FHudButton* Bt = H->HitButton(FVector2D(Mx, My))) { if (Bt->Id == TEXT("BReturn")) ReturnToWorld(); else if (Bt->Id.ToString().StartsWith(TEXT("Loot"))) OnLootButton(Bt->Id, Bt->Arg); }
 		return true;
 	}
 	if (!bBattleSetupDone)
@@ -293,6 +322,7 @@ void AAntilliaShip::EndBattle(uint8 How)
 	UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
 	if (!B || bBattleResult) return;
 	B->End = (EBattleEnd)How;
+	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), 1.f);
 	int32 Sunk = 0, Struck = 0, Away = 0;
 	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
 	{
@@ -311,6 +341,7 @@ void AAntilliaShip::EndBattle(uint8 How)
 	B->Report = FString::Printf(TEXT("%s\nGegner: %s\nversenkt %d, als Prise genommen %d, gestrichen und zurueckgelassen %d, entkommen %d\nEigene Verluste: %d Mann (gefallen, verwundet oder gefangen), %d von %d Schiffen verloren%s\nBeute: %d Taler"),
 		Titles[FMath::Clamp<int32>(How, 0, 4)], *B->EnemyText, Sunk, PrizesTaken, Struck, Away, MenLost, B->Ships0 - Ships, B->Ships0, PrizeCrew > 0 ? *FString::Printf(TEXT(", %d Mann als Prisenbesatzung"), PrizeCrew) : TEXT(""), Eco ? FMath::Max(0, Eco->Gold - B->Gold0) : 0);
 	bBattleResult = true;
+	if (How != (uint8)EBattleEnd::Defeat) OpenLoot();
 	UE_LOG(LogTemp, Display, TEXT("[Gefecht] Ende nach %.0f s: %s"), BattleTime, *B->Report.Replace(TEXT("\n"), TEXT(" | ")));
 }
 
