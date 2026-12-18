@@ -1350,7 +1350,10 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 		}
 
 		// F: einlaufen, wenn langsam genug und der Hafen uns hereinlaesst
-		if (Port && SpeedKnots < 2.f && PC->WasInputKeyJustPressed(EKeys::F))
+		// Weltkarte: E oder Knopf "anlaufen" (wie in der ersten Spielversion), sonst langsam und F
+		const bool bEnter = IsWorldMap() ? (PC->WasInputKeyJustPressed(EKeys::E) || bWantEnter) : (SpeedKnots < 2.f && PC->WasInputKeyJustPressed(EKeys::F));
+		bWantEnter = false;
+		if (Port && bEnter)
 		{
 			if (!bPortOpenToUs)
 			{
@@ -1359,6 +1362,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 			}
 			bPortOpen = true;
 			bAnchored = true;
+			if (IsWorldMap()) { ClearCourse(); Sails = ESailSetting::Furled; SpeedKnots = 0.f; FollowPort = nullptr; FollowShip = nullptr; }
 			MarketSel = 0;
 			Eco->LastTradeText.Reset();
 			OnEnterPortCrew(Port);
@@ -1456,8 +1460,9 @@ bool AAntilliaShip::HandleChartInput(APlayerController* PC)
 		}
 	}
 
-	if (PC->WasInputKeyJustPressed(EKeys::M))
+	if (PC->WasInputKeyJustPressed(EKeys::M) || bWantChart)
 	{
+		bWantChart = false;
 		bChartOpen = !bChartOpen;
 		PC->bShowMouseCursor = bChartOpen;
 		// Klicks muessen das Spiel erreichen, ohne dass die Maus eingefangen und der Zeiger versteckt wird

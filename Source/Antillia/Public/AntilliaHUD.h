@@ -18,6 +18,11 @@ public:
 	/** Weltkarte: Hafen- und Schiffsmarker auf dem Bildschirm (fuer Rechtsklicks) */
 	struct FWorldMarker { FVector2D Screen = FVector2D::ZeroVector; float Radius = 10.f; TWeakObjectPtr<class AAntilliaPort> Port; TWeakObjectPtr<class AAntilliaShip> Ship; };
 	TArray<FWorldMarker> WorldMarkers;
+	/** Schaltflaechen dieses Bilds (Linksklick, Bedienung wie in der ersten Spielversion) */
+	struct FHudButton { FBox2D Rect = FBox2D(ForceInit); FName Id; int32 Arg = 0; };
+	TArray<FHudButton> Buttons;
+	const FHudButton* HitButton(const FVector2D& P) const { for (int32 i = Buttons.Num() - 1; i >= 0; --i) if (Buttons[i].Rect.IsInsideOrOn(P)) return &Buttons[i]; return nullptr; }
+	bool bHelpHidden = false;
 
 private:
 	void DrawMarket(class AAntilliaShip* Ship, class AAntilliaPort* Port);
@@ -34,6 +39,10 @@ private:
 	void DrawTavern(class AAntilliaShip* Ship, class AAntilliaPort* Port);
 	void DrawEncounter(class AAntilliaShip* Ship);
 	void DrawBattleStatus(class AAntilliaShip* Ship);
+	void DrawWorldHud(class AAntilliaShip* Ship);
+	/** Schaltflaeche zeichnen und fuer Klicks merken */
+	void Button(float X, float Y, float W, float H, const FString& Label, FName Id, int32 Arg = 0, bool bOn = false, bool bEnabled = true, float TextScale = 1.f);
+	void Bar(float X, float Y, float W, float H, float Frac, const FLinearColor& C);
 	/** Pergament mit Titel, gibt die Innenraender zurueck */
 	void DrawParchment(float X0, float Y0, float W, float H, const FString& Title, float& L, float& R, float& Y);
 };

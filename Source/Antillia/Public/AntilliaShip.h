@@ -557,6 +557,9 @@ public:
 	void ApplyUpgrades(bool bFresh = false);
 	/** KI-Schiffe: zufaellige Stufe und 0..Plaetze Teile */
 	void RollLoot(float Bonus);
+	float GetTimeScale() const { return TimeScaleCache; }
+	/** Linksklick auf eine Schaltflaeche des HUD */
+	void OnHudButton(FName Id, int32 Arg, APlayerController* PC);
 	bool IsEquipOpen() const { return bPortOpen && bEquipOpen; }
 	int32 GetEquipCol() const { return EquipCol; }
 	int32 GetEquipSel() const { return EquipSel; }
@@ -564,6 +567,10 @@ public:
 	int32 GetWeek() const;
 private:
 	bool bEquipOpen = false;
+	// Weltkarte: Ansicht verschieben (Linksziehen), F zurueck zur Flotte; Pause mit der Leertaste
+	FVector2D CamPan = FVector2D::ZeroVector, PanAtDown = FVector2D::ZeroVector, LeftDownPos = FVector2D::ZeroVector;
+	bool bLeftDown = false, bLeftDrag = false, bBoomAbs = false, bWantEnter = false, bWantChart = false;
+	float BoomRelZ = 0.f, PausedScale = 1.f;
 	int32 EquipCol = 0, EquipSel = 0, EquipShip = 0, EquipTestStep = 0;
 	bool HandleEquipInput(APlayerController* PC, class AAntilliaPort* Port);
 	void EquipTest(APlayerController* PC);

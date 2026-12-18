@@ -8,6 +8,8 @@
 #include "AntilliaBattle.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/Canvas.h"
+#include "CanvasItem.h"
+#include "RenderUtils.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
 #include "Engine/GameInstance.h"
@@ -32,6 +34,7 @@ void AAntilliaHUD::DrawHUD()
 	AAntilliaShip* Ship = Cast<AAntilliaShip>(GetOwningPawn());
 	if (!Ship || !Canvas) return;
 	ChartRect = FBox2D(ForceInit);
+	Buttons.Reset();
 	if (Ship->IsChartOpen())
 	{
 		DrawChart(Ship);
@@ -42,6 +45,8 @@ void AAntilliaHUD::DrawHUD()
 	WorldMarkers.Reset();
 	if (Ship->IsBattleResultOpen()) { DrawBattleStatus(Ship); return; }
 	if (Ship->IsWorldMap() && !Ship->IsPortScreenOpen()) DrawWorldMarkers(Ship);
+	const bool bWorldHud = Ship->IsWorldMap() && !Ship->IsPortScreenOpen() && !Ship->IsLogOpen();
+	if (bWorldHud && !Ship->IsEncounterOpen()) DrawWorldHud(Ship);
 	if (Ship->IsEncounterOpen()) { DrawEncounter(Ship); return; }
 	if (Ship->IsBattleMode()) DrawBattleStatus(Ship);
 	// Laufbahn und Kasse oben rechts
@@ -49,7 +54,7 @@ void AAntilliaHUD::DrawHUD()
 		const float Sc0 = Canvas->ClipY / 1080.f;
 		UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
 		UAntilliaEconomy* Eco0 = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
-		if (Career && Eco0)
+		if (Career && Eco0 && !bWorldHud)
 		{
 			FString Line = FString::Printf(TEXT("%s   |   %d Taler   |   Laderaum %d/%d"), *Career->GetCareerText().ToString(), Eco0->Gold, Eco0->GetCargoUsed(), Eco0->CargoCapacity);
 			if (Career->Wanted.Num() > 0)
@@ -92,6 +97,7 @@ void AAntilliaHUD::DrawHUD()
 	if (Ship->IsLogOpen() && !Ship->IsPortScreenOpen()) { DrawShipLog(Ship); return; }
 	AAntilliaPort* Port = Ship->GetNearPort();
 	if (!Port || (Ship->GetBoardingInfo() && !Ship->IsPortScreenOpen())) return;
+	if (bWorldHud) return; // Weltkarte: Knopf "anlaufen" im HUD
 
 	if (Ship->IsPortScreenOpen())
 	{
@@ -996,32 +1002,6 @@ void AAntilliaHUD::DrawWorldMarkers(AAntilliaShip* Ship)
 		}
 	}
 
-	// Kompassrose oben rechts: zeigt, wo Norden liegt (N richtet die Kamera nach Norden aus)
-	{
-		const float CamYaw = PC->PlayerCameraManager ? (float)PC->PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
-		const float A = FMath::DegreesToRadians(-90.f - CamYaw);
-		const FVector2D C(Canvas->ClipX - 70.f * Sc, 120.f * Sc);
-		const float Rr = 34.f * Sc;
-		const FVector2D N(FMath::Sin(A), -FMath::Cos(A)), E(-N.Y, N.X);
-		for (int32 k = 0; k < 32; ++k)
-		{
-			const float a0 = 2.f * PI * k / 32.f, a1 = 2.f * PI * (k + 1) / 32.f;
-			DrawLine(C.X + FMath::Cos(a0) * Rr, C.Y + FMath::Sin(a0) * Rr, C.X + FMath::Cos(a1) * Rr, C.Y + FMath::Sin(a1) * Rr, FLinearColor(0.95f, 0.9f, 0.78f, 0.9f), 2.f * Sc);
-		}
-		const FVector2D Tip = C + N * Rr * 0.95f, Tail = C - N * Rr * 0.95f;
-		DrawLine(C.X + E.X * 6.f * Sc, C.Y + E.Y * 6.f * Sc, Tip.X, Tip.Y, FLinearColor(0.85f, 0.1f, 0.08f, 1.f), 3.f * Sc);
-		DrawLine(C.X - E.X * 6.f * Sc, C.Y - E.Y * 6.f * Sc, Tip.X, Tip.Y, FLinearColor(0.85f, 0.1f, 0.08f, 1.f), 3.f * Sc);
-		DrawLine(C.X + E.X * 6.f * Sc, C.Y + E.Y * 6.f * Sc, Tail.X, Tail.Y, FLinearColor(0.95f, 0.9f, 0.78f, 1.f), 2.f * Sc);
-		DrawLine(C.X - E.X * 6.f * Sc, C.Y - E.Y * 6.f * Sc, Tail.X, Tail.Y, FLinearColor(0.95f, 0.9f, 0.78f, 1.f), 2.f * Sc);
-		const FVector2D Np = C + N * (Rr + 14.f * Sc);
-		float Nw, Nh; GetTextSize(TEXT("N"), Nw, Nh, Font, 1.2f * Sc);
-		DrawText(TEXT("N"), FLinearColor(1.f, 0.95f, 0.85f, 1.f), Np.X - Nw * 0.5f, Np.Y - Nh * 0.5f, Font, 1.2f * Sc);
-	}
-	// Steuerhinweis unten
-	const FString Hint = TEXT("Weltkarte   |   Rechtsklick: Kurs, Hafen anlaufen, Schiff verfolgen   |   rechts/Mitte ziehen: neigen   |   Mausrad: Hoehe   |   M Seekarte   1/2/3 Zeit");
-	float Tw, Th; GetTextSize(Hint, Tw, Th, Font, 1.0f * Sc);
-	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), (Canvas->ClipX - Tw) * 0.5f - 10.f * Sc, Canvas->ClipY - 37.f * Sc, Tw + 20.f * Sc, Th + 8.f * Sc);
-	DrawText(Hint, FLinearColor(0.95f, 0.9f, 0.78f, 1.f), (Canvas->ClipX - Tw) * 0.5f, Canvas->ClipY - 32.f * Sc, Font, 1.0f * Sc);
 }
 
 void AAntilliaHUD::DrawEncounter(AAntilliaShip* Ship)
@@ -1176,4 +1156,185 @@ void AAntilliaHUD::DrawTavern(AAntilliaShip* Ship, AAntilliaPort* Port)
 	for (const FString& Rm : Rumors) { DrawText(FString(TEXT("-  ")) + Rm, InkD, L + 10.f * Sc, Y, Font, 1.1f * Sc); Y += 40.f * Sc; }
 	Y += 14.f * Sc;
 	DrawText(TEXT("W/S waehlen    A/D Schiff    Eingabe: bis zur Sollstaerke    Leertaste: einen Mann    B Proviant 30 Tage    T/Esc zurueck"), InkSoft, L, Y, Font, 1.05f * Sc);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Weltkarte-HUD wie in der ersten Spielversion: Leiste oben (Kapitaen, Datum, Uhrzeit, Taler, Ladung,
+// Besatzung, Wind, Zeit), Flottenliste unten links, Knoepfe unten rechts, "Hafen anlaufen" unten mittig, Hilfe.
+// ---------------------------------------------------------------------------------------------
+namespace
+{
+	const FLinearColor HudPanel(0.047f, 0.086f, 0.10f, 0.86f);
+	const FLinearColor HudLine(0.945f, 0.917f, 0.847f, 0.16f);
+	const FLinearColor HudInk(0.945f, 0.917f, 0.847f, 1.f);
+	const FLinearColor HudDim(0.725f, 0.698f, 0.627f, 1.f);
+	const FLinearColor HudAcc(0.247f, 0.816f, 0.722f, 1.f);
+	const FLinearColor HudGold(0.91f, 0.77f, 0.416f, 1.f);
+}
+
+void AAntilliaHUD::Bar(float X, float Y, float W, float H, float Frac, const FLinearColor& C)
+{
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.12f), X, Y, W, H);
+	DrawRect(C, X, Y, W * FMath::Clamp(Frac, 0.f, 1.f), H);
+}
+
+void AAntilliaHUD::Button(float X, float Y, float W, float H, const FString& Label, FName Id, int32 Arg, bool bOn, bool bEnabled, float TextScale)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	float Mx = -1.f, My = -1.f;
+	if (PlayerOwner) PlayerOwner->GetMousePosition(Mx, My);
+	const bool bHover = bEnabled && Mx >= X && Mx <= X + W && My >= Y && My <= Y + H;
+	FLinearColor Bg = bOn ? FLinearColor(0.247f, 0.816f, 0.722f, 0.30f) : (bHover ? FLinearColor(0.247f, 0.816f, 0.722f, 0.18f) : HudPanel);
+	DrawRect(Bg, X, Y, W, H);
+	const FLinearColor Edge = bOn || bHover ? FLinearColor(0.247f, 0.816f, 0.722f, 0.7f) : HudLine;
+	DrawRect(Edge, X, Y, W, 1.f); DrawRect(Edge, X, Y + H - 1.f, W, 1.f); DrawRect(Edge, X, Y, 1.f, H); DrawRect(Edge, X + W - 1.f, Y, 1.f, H);
+	UFont* Font = GEngine->GetMediumFont();
+	float Tw, Th; GetTextSize(Label, Tw, Th, Font, TextScale * Sc);
+	DrawText(Label, bEnabled ? HudInk : HudDim * FLinearColor(1, 1, 1, 0.5f), X + (W - Tw) * 0.5f, Y + (H - Th) * 0.5f, Font, TextScale * Sc);
+	if (bEnabled) { FHudButton& B = Buttons.AddDefaulted_GetRef(); B.Rect = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)); B.Id = Id; B.Arg = Arg; }
+}
+
+void AAntilliaHUD::DrawWorldHud(AAntilliaShip* Ship)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Small = GEngine->GetSmallFont();
+	UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
+	UAntilliaEconomy* Eco = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
+	AAntilliaTimeOfDay* Tod = nullptr;
+	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Tod = *It; break; }
+	UAntilliaWindSubsystem* Wind = GetWorld()->GetSubsystem<UAntilliaWindSubsystem>();
+	const TArray<AAntilliaShip*> Fleet = Ship->GetPlayerFleet().Num() > 0 ? Ship->GetPlayerFleet() : TArray<AAntilliaShip*>{ Ship };
+
+	// --- Leiste oben ---
+	{
+		FString Date = TEXT("-"), Clock = TEXT("-");
+		if (Tod)
+		{
+			static const TCHAR* Months[12] = { TEXT("Januar"), TEXT("Februar"), TEXT("Maerz"), TEXT("April"), TEXT("Mai"), TEXT("Juni"), TEXT("Juli"), TEXT("August"), TEXT("September"), TEXT("Oktober"), TEXT("November"), TEXT("Dezember") };
+			Date = FString::Printf(TEXT("%d. %s %d"), Tod->Day, Months[FMath::Clamp(Tod->Month, 1, 12) - 1], Tod->Year);
+			const int32 H = FMath::FloorToInt(Tod->Hour);
+			Clock = FString::Printf(TEXT("%02d:%02d"), H, FMath::FloorToInt((Tod->Hour - H) * 6.f) * 10);
+		}
+		int32 Crew = 0;
+		for (const AAntilliaShip* S : Fleet) if (S->Damage) Crew += S->Damage->Crew;
+		struct FV { FString L, V; };
+		TArray<FV> Vals = { {TEXT("Datum"), Date}, {TEXT("Uhrzeit"), Clock}, {TEXT("Taler"), Eco ? FString::FromInt(Eco->Gold) : TEXT("-")},
+			{TEXT("Ladung"), Eco ? FString::Printf(TEXT("%d/%d"), Eco->GetCargoUsed(), Eco->CargoCapacity) : TEXT("-")}, {TEXT("Besatzung"), FString::FromInt(Crew)} };
+		const float Kn = Wind ? Wind->GetWindKnots() : 0.f;
+		const FString WindTxt = Kn < 4.f ? TEXT("Flaute") : Kn < 10.f ? TEXT("leichte Brise") : Kn < 18.f ? TEXT("frische Brise") : Kn < 26.f ? TEXT("steife Brise") : TEXT("Sturm");
+		const FString Capt = Career ? Career->GetCareerText().ToString() : TEXT("");
+		// Breiten bestimmen
+		const float Pad = 14.f * Sc, Gap = 22.f * Sc, Hh = 58.f * Sc;
+		float Cw, Ch; GetTextSize(Capt, Cw, Ch, Font, 1.0f * Sc);
+		float W = Pad + 40.f * Sc + Cw + Gap;
+		TArray<float> Ws;
+		for (const FV& V : Vals) { float a, b, c, d; GetTextSize(V.L, a, b, Small, 1.1f * Sc); GetTextSize(V.V, c, d, Font, 1.2f * Sc); Ws.Add(FMath::Max(a, c)); W += FMath::Max(a, c) + Gap; }
+		float Ww, Wh; GetTextSize(WindTxt, Ww, Wh, Font, 1.0f * Sc);
+		W += 44.f * Sc + 10.f * Sc + Ww + Gap;
+		const float BtnW = 62.f * Sc;
+		W += BtnW * 4 + 9.f * Sc + Pad;
+		float X = (Canvas->ClipX - W) * 0.5f;
+		const float Y = 10.f * Sc;
+		DrawRect(HudPanel, X, Y, W, Hh);
+		DrawRect(HudLine, X, Y + Hh - 1.f, W, 1.f);
+		X += Pad;
+		if (UTexture2D* F = WorldFlag(Ship->Nation)) DrawTexture(F, X, Y + (Hh - 22.f * Sc) * 0.5f, 34.f * Sc, 22.f * Sc, 0, 0, 1, 1);
+		X += 40.f * Sc;
+		DrawText(Capt, HudInk, X, Y + (Hh - Ch) * 0.5f, Font, 1.0f * Sc);
+		X += Cw + Gap;
+		for (int32 i = 0; i < Vals.Num(); ++i)
+		{
+			DrawText(Vals[i].L, HudDim, X, Y + 6.f * Sc, Small, 1.1f * Sc);
+			DrawText(Vals[i].V, HudInk, X, Y + 24.f * Sc, Font, 1.2f * Sc);
+			X += Ws[i] + Gap;
+		}
+		// Windpfeil: zeigt, wohin der Wind weht (Norden oben)
+		{
+			const FVector2D C(X + 20.f * Sc, Y + Hh * 0.5f);
+			const float R = 19.f * Sc;
+			for (int32 k = 0; k < 24; ++k)
+			{
+				const float a0 = 2.f * PI * k / 24.f, a1 = 2.f * PI * (k + 1) / 24.f;
+				DrawLine(C.X + FMath::Cos(a0) * R, C.Y + FMath::Sin(a0) * R, C.X + FMath::Cos(a1) * R, C.Y + FMath::Sin(a1) * R, HudLine * FLinearColor(1, 1, 1, 2.5f), 1.f);
+			}
+			const float From = Wind ? Wind->GetWindFromDeg() : 0.f;
+			const float A = FMath::DegreesToRadians(From + 180.f); // wohin er weht
+			const FVector2D D(FMath::Sin(A), -FMath::Cos(A)), Nn(-D.Y, D.X);
+			const FVector2D Tip = C + D * R * 0.8f, Back = C - D * R * 0.7f, Mid = C - D * R * 0.35f;
+			const FVector2D L1 = Back + Nn * R * 0.45f, R1 = Back - Nn * R * 0.45f;
+			FCanvasTriangleItem T1(FVector2D(Tip), FVector2D(L1), FVector2D(Mid), GWhiteTexture); T1.SetColor(HudGold); Canvas->DrawItem(T1);
+			FCanvasTriangleItem T2(FVector2D(Tip), FVector2D(Mid), FVector2D(R1), GWhiteTexture); T2.SetColor(HudGold); Canvas->DrawItem(T2);
+			X += 44.f * Sc;
+			DrawText(TEXT("Wind"), HudDim, X, Y + 6.f * Sc, Small, 1.1f * Sc);
+			DrawText(WindTxt, HudInk, X, Y + 26.f * Sc, Font, 1.0f * Sc);
+			X += 10.f * Sc + Ww + Gap;
+		}
+		const float Ts = Ship->GetTimeScale();
+		static const float Speeds[4] = { 0.f, 1.f, 4.f, 16.f };
+		static const TCHAR* Names[4] = { TEXT("Pause"), TEXT("1x"), TEXT("4x"), TEXT("16x") };
+		for (int32 i = 0; i < 4; ++i)
+		{
+			Button(X, Y + 11.f * Sc, BtnW, 36.f * Sc, Names[i], TEXT("Speed"), i, FMath::IsNearlyEqual(Ts, Speeds[i]), true, 0.95f);
+			X += BtnW + 3.f * Sc;
+		}
+	}
+
+	// --- Flottenliste unten links ---
+	{
+		const float Cw = 250.f * Sc, Chh = 88.f * Sc;
+		float Y = Canvas->ClipY - 10.f * Sc - Fleet.Num() * (Chh + 6.f * Sc);
+		for (const AAntilliaShip* S : Fleet)
+		{
+			const float X = 10.f * Sc;
+			DrawRect(HudPanel, X, Y, Cw, Chh);
+			if (S->Rarity > 0) DrawRect(UAntilliaUpgrades::RarityColor(S->Rarity), X, Y, 4.f * Sc, Chh);
+			DrawText(S->ShipName.ToString(), HudInk, X + 10.f * Sc, Y + 4.f * Sc, Font, 1.0f * Sc);
+			FString Cls = S->ShipClass.ToString();
+			if (S->Rarity > 0) Cls += TEXT("  ") + UAntilliaUpgrades::RarityName(S->Rarity);
+			DrawText(Cls, HudDim, X + 10.f * Sc, Y + 24.f * Sc, Small, 1.05f * Sc);
+			const float Hull = S->Damage ? S->Damage->GetHullFraction() : 1.f;
+			const int32 C0 = S->Damage ? S->Damage->Crew : 0, C1 = S->Damage ? S->Damage->MaxCrew : 1;
+			DrawText(TEXT("Rumpf"), HudDim, X + 10.f * Sc, Y + 48.f * Sc, Small, 1.0f * Sc);
+			Bar(X + 62.f * Sc, Y + 54.f * Sc, 100.f * Sc, 5.f * Sc, Hull, FLinearColor(0.416f, 0.827f, 0.478f, 1.f));
+			DrawText(FString::Printf(TEXT("%.0f %%"), Hull * 100.f), HudInk, X + 172.f * Sc, Y + 48.f * Sc, Small, 1.0f * Sc);
+			DrawText(TEXT("Crew"), HudDim, X + 10.f * Sc, Y + 66.f * Sc, Small, 1.0f * Sc);
+			Bar(X + 62.f * Sc, Y + 72.f * Sc, 100.f * Sc, 5.f * Sc, (float)C0 / FMath::Max(C1, 1), FLinearColor(0.416f, 0.659f, 0.91f, 1.f));
+			DrawText(FString::Printf(TEXT("%d/%d"), C0, C1), HudInk, X + 172.f * Sc, Y + 66.f * Sc, Small, 1.0f * Sc);
+			Y += Chh + 6.f * Sc;
+		}
+	}
+
+	// --- Knoepfe unten rechts ---
+	{
+		const float Bw = 190.f * Sc, Bh = 40.f * Sc;
+		const TCHAR* L[5] = { TEXT("Seekarte (M)"), TEXT("Inventar (I)"), TEXT("Zur Flotte (F)"), TEXT("Speichern"), TEXT("Ton") };
+		static const FName Ids[5] = { TEXT("Chart"), TEXT("Inv"), TEXT("Center"), TEXT("Save"), TEXT("Sound") };
+		float Y = Canvas->ClipY - 10.f * Sc - 5 * (Bh + 6.f * Sc);
+		for (int32 i = 0; i < 5; ++i) { Button(Canvas->ClipX - 10.f * Sc - Bw, Y, Bw, Bh, L[i], Ids[i]); Y += Bh + 6.f * Sc; }
+	}
+
+	// --- Hafen anlaufen ---
+	if (AAntilliaPort* P = Ship->GetNearPort())
+	{
+		const FString L = FString::Printf(TEXT("%s anlaufen (E)"), *P->PortName.ToString());
+		float Tw, Th; GetTextSize(L, Tw, Th, Font, 1.3f * Sc);
+		const float W = Tw + 60.f * Sc, H = 52.f * Sc;
+		const float X = (Canvas->ClipX - W) * 0.5f, Y = Canvas->ClipY - 24.f * Sc - H;
+		DrawRect(HudAcc, X, Y, W, H);
+		DrawText(L, FLinearColor(0.024f, 0.125f, 0.11f, 1.f), X + 30.f * Sc, Y + (H - Th) * 0.5f, Font, 1.3f * Sc);
+		FHudButton& B = Buttons.AddDefaulted_GetRef(); B.Rect = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)); B.Id = TEXT("Enter");
+	}
+
+	// --- Hilfe (Klick blendet aus) ---
+	if (!bHelpHidden)
+	{
+		const TCHAR* Lines[] = { TEXT("M: Seekarte  -  I: Inventar"), TEXT("Rechtsklick aufs Meer: Kurs setzen"), TEXT("Rechtsklick auf Hafen/Schiff: ansteuern"),
+			TEXT("Linke Maustaste ziehen: Karte schieben"), TEXT("Rechte Maustaste ziehen: neigen"), TEXT("Mausrad: Zoom  -  F: zur Flotte"), TEXT("Leertaste: Pause  -  E: Hafen anlaufen") };
+		const float W = 300.f * Sc, Lh = 21.f * Sc, H = 14.f * Sc + Lh * UE_ARRAY_COUNT(Lines);
+		const float X = Canvas->ClipX - 10.f * Sc - W, Y = 120.f * Sc;
+		DrawRect(HudPanel, X, Y, W, H);
+		for (int32 i = 0; i < UE_ARRAY_COUNT(Lines); ++i) DrawText(Lines[i], HudDim, X + 10.f * Sc, Y + 7.f * Sc + i * Lh, Small, 1.05f * Sc);
+		FHudButton& B = Buttons.AddDefaulted_GetRef(); B.Rect = FBox2D(FVector2D(X, Y), FVector2D(X + W, Y + H)); B.Id = TEXT("Help");
+	}
 }

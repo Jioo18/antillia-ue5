@@ -88,9 +88,13 @@ void AAntilliaShip::WorldCameraTick(APlayerController* PC, float Dt)
 		// Weltkarte: immer Norden oben wie auf einer Seekarte, die Kamera dreht nicht mit dem Kurs
 		if (!CameraBoom->IsUsingAbsoluteRotation()) CameraBoom->SetUsingAbsoluteRotation(true);
 		CameraBoom->SetWorldRotation(FRotator(FMath::Clamp(AutoPitch + CamPitchUser, -86.f, -3.f), -90.f, 0.f));
+		// Verschobene Ansicht (Linksziehen): der Ausleger steht ueber dem Punkt neben der Flotte
+		if (!bBoomAbs) { bBoomAbs = true; BoomRelZ = CameraBoom->GetRelativeLocation().Z; CameraBoom->SetUsingAbsoluteLocation(true); }
+		CameraBoom->SetWorldLocation(GetActorLocation() * FVector(1, 1, 0) + FVector(CamPan.X, CamPan.Y, GetActorLocation().Z + BoomRelZ));
 	}
 	else
 	{
+		if (bBoomAbs) { bBoomAbs = false; CamPan = FVector2D::ZeroVector; CameraBoom->SetUsingAbsoluteLocation(false); CameraBoom->SetRelativeLocation(FVector(0.f, 0.f, BoomRelZ)); }
 		if (CameraBoom->IsUsingAbsoluteRotation()) { CameraBoom->SetUsingAbsoluteRotation(false); CameraBoom->SetRelativeRotation(FRotator(-20.f, 0.f, 0.f)); }
 		FRotator R = CameraBoom->GetRelativeRotation();
 		R.Pitch = FMath::Clamp(AutoPitch + CamPitchUser, -86.f, -3.f);
@@ -118,6 +122,28 @@ bool AAntilliaShip::HandleWorldMouse(APlayerController* PC, float Dt)
 
 	if (PC->WasInputKeyJustPressed(EKeys::RightMouseButton)) { bRightDown = true; bRightDrag = false; RightDownPos = M; RightDownTime = Now; LastMouse = M; }
 	if (PC->WasInputKeyJustPressed(EKeys::MiddleMouseButton)) { bMidDown = true; LastMouse = M; }
+	// Linke Maustaste: Schaltflaechen des HUD bedienen, ziehen verschiebt die Ansicht (wie in der ersten Spielversion)
+	if (!IsBattleMode())
+	{
+		AAntilliaHUD* H0 = Cast<AAntilliaHUD>(PC->GetHUD());
+		if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { bLeftDown = true; bLeftDrag = false; LeftDownPos = M; PanAtDown = CamPan; }
+		if (bLeftDown && FVector2D::Distance(M, LeftDownPos) > 6.f && !(H0 && H0->HitButton(LeftDownPos))) bLeftDrag = true;
+		if (bLeftDown && bLeftDrag && CameraBoom)
+		{
+			int32 Vx = 0, Vy = 0; PC->GetViewportSize(Vx, Vy);
+			const float K = CameraBoom->TargetArmLength / FMath::Max(Vy, 1) * 1.1f;
+			const float SinP = FMath::Max(0.3f, FMath::Abs(FMath::Sin(FMath::DegreesToRadians((float)CameraBoom->GetComponentRotation().Pitch))));
+			const FVector2D D = M - LeftDownPos;
+			CamPan = PanAtDown - FVector2D(D.X * K, D.Y * K / SinP);
+		}
+		if (PC->WasInputKeyJustReleased(EKeys::LeftMouseButton))
+		{
+			if (bLeftDown && !bLeftDrag && H0) if (const AAntilliaHUD::FHudButton* B = H0->HitButton(M)) OnHudButton(B->Id, B->Arg, PC);
+			bLeftDown = false; bLeftDrag = false;
+		}
+		if (PC->WasInputKeyJustPressed(EKeys::F)) CamPan = FVector2D::ZeroVector;
+		if (PC->WasInputKeyJustPressed(EKeys::SpaceBar)) OnHudButton(TEXT("Speed"), TimeScaleCache > 0.f ? 0 : -1, PC);
+	}
 	if (bRightDown && FVector2D::Distance(M, RightDownPos) > 6.f) bRightDrag = true;
 	if ((bRightDown && bRightDrag) || bMidDown)
 	{
@@ -267,4 +293,25 @@ void AAntilliaShip::WorldScaleTick()
 	SightAlpha = FMath::FInterpConstantTo(SightAlpha, bSighted ? 1.f : 0.f, Dt, 0.7f);
 	const bool bHide = SightAlpha <= 0.01f;
 	if (bHide != bWorldHidden) { bWorldHidden = bHide; Generator->SetVisibility(!bHide, true); }
+}
+
+void AAntilliaShip::OnHudButton(FName Id, int32 Arg, APlayerController* PC)
+{
+	if (Id == TEXT("Speed"))
+	{
+		static const float Speeds[4] = { 0.f, 1.f, 4.f, 16.f };
+		if (Arg < 0) SetTimeScale(FMath::Max(PausedScale, 1.f)); // Leertaste: weiter mit dem alten Tempo
+		else
+		{
+			if (Arg == 0 && TimeScaleCache > 0.f) PausedScale = TimeScaleCache;
+			SetTimeScale(Speeds[FMath::Clamp(Arg, 0, 3)]);
+		}
+	}
+	else if (Id == TEXT("Chart")) bWantChart = true;
+	else if (Id == TEXT("Inv")) { bLogOpen = true; LogSel = 0; }
+	else if (Id == TEXT("Center")) CamPan = FVector2D::ZeroVector;
+	else if (Id == TEXT("Save")) { SaveGameState(TEXT("Gespeichert")); if (GEngine) GEngine->AddOnScreenDebugMessage(27, 3.f, FColor(240, 210, 120), TEXT("Spiel gespeichert.")); }
+	else if (Id == TEXT("Sound")) bSoundPanel = !bSoundPanel;
+	else if (Id == TEXT("Enter")) bWantEnter = true;
+	else if (Id == TEXT("Help")) { if (AAntilliaHUD* H = Cast<AAntilliaHUD>(PC->GetHUD())) H->bHelpHidden = true; }
 }
