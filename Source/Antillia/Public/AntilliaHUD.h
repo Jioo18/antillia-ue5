@@ -18,6 +18,8 @@ public:
 	FBox2D ChartRect = FBox2D(ForceInit);
 	/** Weltkarte: Hafen- und Schiffsmarker auf dem Bildschirm (fuer Rechtsklicks) */
 	struct FWorldMarker { FVector2D Screen = FVector2D::ZeroVector; float Radius = 10.f; TWeakObjectPtr<class AAntilliaPort> Port; TWeakObjectPtr<class AAntilliaShip> Ship; };
+	/** 3D-Vorschau der Werft (Hafenbildschirm, Reiter Werft) */
+	TWeakObjectPtr<class AAntilliaYardPreview> YardPreview;
 	TArray<FWorldMarker> WorldMarkers;
 	/** Schaltflaechen dieses Bilds (Linksklick, Bedienung wie in der ersten Spielversion) */
 	struct FHudButton { FBox2D Rect = FBox2D(ForceInit); FName Id; int32 Arg = 0; };

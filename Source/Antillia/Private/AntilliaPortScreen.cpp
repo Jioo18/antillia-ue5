@@ -12,6 +12,9 @@
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaUpgrades.h"
 #include "AntilliaTypes.h"
+#include "AntilliaYardPreview.h"
+#include "AntilliaTheme.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
@@ -207,52 +210,147 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 	}
 	case 1: // ---------------- Werft ----------------
 	{
+		// Links die Entwuerfe, Mitte die drehende Vorschau mit Holzwahl und Werten, rechts Helling und Reparatur
 		const TArray<FYardOffer> Offers = Ship->GetYardOffers(Port);
-		const float ColW = PW / 3.f - 20.f * Sc;
+		const float LW = PW * 0.24f, MW = PW * 0.48f, RW = PW * 0.24f;
+		const float Mx0 = X0 + LW + PW * 0.02f, Rx = Mx0 + MW + PW * 0.02f;
 		float Ly = Y;
-		DrawText(TEXT("Neubau"), PGold, X0, Ly, Font, 1.15f * Sc); Ly += 34.f * Sc;
+		DrawText(TEXT("Entwuerfe"), PGold, X0, Ly, Font, 1.15f * Sc); Ly += 34.f * Sc;
 		if (Offers.Num() == 0) DrawText(TEXT("Dieser Hafen hat keine Werft."), PDim, X0, Ly, Font, 1.f * Sc);
 		Ship->PortYardSel = FMath::Clamp(Ship->PortYardSel, 0, FMath::Max(Offers.Num() - 1, 0));
-		for (int32 i = 0; i < Offers.Num() && Ly < Bottom - 60.f * Sc; ++i)
+		for (int32 i = 0; i < Offers.Num() && Ly < Bottom - 90.f * Sc; ++i)
 		{
 			const FYardOffer& O = Offers[i];
-			Button(X0, Ly, ColW, 56.f * Sc, TEXT(""), TEXT("YardSel"), i, Ship->PortYardSel == i);
-			DrawText(FString::Printf(TEXT("%s  (%s)"), *O.ClassName, *O.Wood.ToString()), PInk, X0 + 10.f * Sc, Ly + 5.f * Sc, Font, 1.0f * Sc);
-			DrawText(FString::Printf(TEXT("%d Kanonen  -  %d t  -  %d Taler"), O.Guns, O.Cargo, O.Price), PDim, X0 + 10.f * Sc, Ly + 30.f * Sc, Small, 1.0f * Sc);
+			Button(X0, Ly, LW, 56.f * Sc, TEXT(""), TEXT("YardSel"), i, Ship->PortYardSel == i);
+			DrawText(FString::Printf(TEXT("%s"), *O.Name), PInk, X0 + 10.f * Sc, Ly + 5.f * Sc, Font, 1.0f * Sc);
+			DrawText(FString::Printf(TEXT("%s  -  %d Kanonen  -  %d t"), *O.ClassName, O.Guns, O.Cargo), PDim, X0 + 10.f * Sc, Ly + 30.f * Sc, Small, 1.0f * Sc);
 			Ly += 62.f * Sc;
 		}
-		DrawText(Yard >= 3 ? TEXT("Grosse Werft: bessere Stapellaeufe.") : TEXT("Kleine Werft: nur leichte Schiffe."), PDim, X0, Ly + 4.f * Sc, Small, 1.0f * Sc);
-		// Mitte: gewaehltes Schiff
-		const float Mx0 = X0 + PW / 3.f;
-		if (Offers.IsValidIndex(Ship->PortYardSel))
+		DrawText(Yard >= 6 ? TEXT("Grosse Werft: schneller gebaut, bessere Stapellaeufe.") : (Yard >= 3 ? TEXT("Mittlere Werft.") : TEXT("Kleine Werft: nur leichte Schiffe.")), PDim, X0, Ly + 4.f * Sc, Small, 1.0f * Sc);
+
+		const TArray<FName> Woods = Row ? Row->Woods : TArray<FName>();
+		if (Offers.IsValidIndex(Ship->PortYardSel) && Woods.Num() > 0)
 		{
 			const FYardOffer& O = Offers[Ship->PortYardSel];
-			float My0 = Y;
-			DrawText(O.Name, PInk, Mx0, My0, Large, 1.5f * Sc); My0 += 50.f * Sc;
-			const FString Lines[] = { FString::Printf(TEXT("Klasse: %s"), *O.ClassName), FString::Printf(TEXT("Holz: %s"), *O.Wood.ToString()),
-				FString::Printf(TEXT("Kanonen: %d"), O.Guns), FString::Printf(TEXT("Laderaum: %d t"), O.Cargo), FString::Printf(TEXT("Preis: %d Taler"), O.Price),
-				TEXT("Seltenheit: wird beim Stapellauf bestimmt"), TEXT("(Selten ~25 %, Episch ~6 %, Legendaer ~1 %)") };
-			for (const FString& L : Lines) { DrawText(L, L.StartsWith(TEXT("(")) ? PDim : PInk, Mx0, My0, Font, 1.0f * Sc); My0 += 28.f * Sc; }
-			My0 += 10.f * Sc;
-			Button(Mx0, My0, ColW, 46.f * Sc, FString::Printf(TEXT("Als Begleiter kaufen (%d)"), O.Price), TEXT("BuyEsc"), 0, false, Eco->Gold >= O.Price);
-			Button(Mx0, My0 + 54.f * Sc, ColW, 46.f * Sc, TEXT("Als neues Flaggschiff"), TEXT("BuyFlag"), 0, false, Eco->Gold >= O.Price);
+			Ship->PortFrameSel = FMath::Clamp(Ship->PortFrameSel, 0, Woods.Num() - 1);
+			Ship->PortPlankSel = FMath::Clamp(Ship->PortPlankSel, 0, Woods.Num() - 1);
+			const FName Frame = Woods[Ship->PortFrameSel], Plank = Woods[Ship->PortPlankSel];
+			float My = Y;
+			DrawText(O.Name, PInk, Mx0, My - 8.f * Sc, Large, 1.5f * Sc);
+			// 3D-Vorschau
+			My += 40.f * Sc;
+			const float VH = MW * 0.42f;
+			{
+				FShipBuildParams Bp;
+				if (Ship->YardBuildParams(O, Plank, Bp))
+				{
+					if (!YardPreview.IsValid())
+					{
+						FActorSpawnParameters SP; SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+						YardPreview = GetWorld()->SpawnActor<AAntilliaYardPreview>(AAntilliaYardPreview::StaticClass(), FTransform::Identity, SP);
+					}
+					if (AAntilliaYardPreview* Pv = YardPreview.Get())
+					{
+						const FVector Where = Port->Anchorage + FVector(0.f, 0.f, 60000.f);
+						if (UTextureRenderTarget2D* RT = Pv->Show(O.Design.ToString() + Plank.ToString() + Ship->Nation.ToString(), Bp, Where))
+						{
+							DrawRect(AntTheme::Wood, Mx0 - 4.f * Sc, My - 4.f * Sc, MW + 8.f * Sc, VH + 8.f * Sc);
+							DrawTexture(RT, Mx0, My, MW, VH, 0.f, 0.f, 1.f, 1.f);
+						}
+					}
+				}
+			}
+			My += VH + 12.f * Sc;
+			// Holzwahl: Spanten (Struktur, Rumpf) und Planken (Panzerung) getrennt
+			auto WoodRow = [&](const TCHAR* Label, FName Id, int32 Sel)
+			{
+				DrawText(Label, PInk, Mx0, My + 8.f * Sc, Font, 1.0f * Sc);
+				const float Bx0 = Mx0 + 110.f * Sc;
+				const float Bw = FMath::Min(140.f * Sc, (MW - 110.f * Sc) / Woods.Num() - 6.f * Sc);
+				for (int32 w = 0; w < Woods.Num(); ++w)
+				{
+					const FWoodRow* WR = Ship->WoodTable ? Ship->WoodTable->FindRow<FWoodRow>(Woods[w], TEXT("Werft")) : nullptr;
+					Button(Bx0 + w * (Bw + 6.f * Sc), My, Bw, 38.f * Sc, WR ? WR->DisplayName.ToString() : Woods[w].ToString(), Id, w, Sel == w, true, 0.9f);
+				}
+				My += 44.f * Sc;
+			};
+			WoodRow(TEXT("Spanten"), TEXT("YardFrame"), Ship->PortFrameSel);
+			WoodRow(TEXT("Planken"), TEXT("YardPlank"), Ship->PortPlankSel);
+			{
+				const FWoodRow* FR = Ship->WoodTable ? Ship->WoodTable->FindRow<FWoodRow>(Frame, TEXT("Werft")) : nullptr;
+				const FWoodRow* PR = Ship->WoodTable ? Ship->WoodTable->FindRow<FWoodRow>(Plank, TEXT("Werft")) : nullptr;
+				if (FR) { DrawText(FString::Printf(TEXT("Spanten: %s"), *FR->Note.ToString()), PDim, Mx0, My, Small, 0.95f * Sc); My += 20.f * Sc; }
+				if (PR && PR != FR) { DrawText(FString::Printf(TEXT("Planken: %s"), *PR->Note.ToString()), PDim, Mx0, My, Small, 0.95f * Sc); My += 20.f * Sc; }
+			}
+			My += 8.f * Sc;
+			// Werte im Vergleich zur Standardausfuehrung der Werft
+			float H, A, S, T, H0, A0, S0, T0;
+			Ship->YardStats(O, Frame, Plank, H, A, S, T);
+			Ship->YardStats(O, O.Wood, O.Wood, H0, A0, S0, T0);
+			const int32 Price = Ship->YardPrice(O, Frame, Plank);
+			const int32 Days = Ship->YardDays(O, Frame, Plank, Port);
+			auto Stat = [&](float Cx, float Cy, const TCHAR* L, float V, float V0, bool bKn)
+			{
+				DrawText(L, PDim, Cx, Cy, Font, 0.95f * Sc);
+				DrawText(bKn ? FString::Printf(TEXT("%.1f kn"), V) : FString::Printf(TEXT("%.0f"), V), PInk, Cx + 120.f * Sc, Cy, Font, 0.95f * Sc);
+				const float Rel = V0 > 0.f ? V / V0 - 1.f : 0.f;
+				if (FMath::Abs(Rel) >= 0.005f) DrawText(FString::Printf(TEXT("%+.0f %%"), Rel * 100.f), Rel > 0.f ? PGood : PBad, Cx + 200.f * Sc, Cy, Font, 0.95f * Sc);
+			};
+			const float C2 = Mx0 + MW * 0.5f;
+			Stat(Mx0, My, TEXT("Rumpf"), H, H0, false);
+			Stat(C2, My, TEXT("Fahrt"), S, S0, true);
+			My += 28.f * Sc;
+			Stat(Mx0, My, TEXT("Panzerung"), A, A0, false);
+			Stat(C2, My, TEXT("Wenden"), T, T0, false);
+			My += 28.f * Sc;
+			DrawText(FString::Printf(TEXT("Kanonen %d  -  Laderaum %d t  -  Preis %d Taler  -  Bauzeit %d Tage"), O.Guns, O.Cargo, Price, Days), PInk, Mx0, My, Font, 1.0f * Sc);
+			My += 28.f * Sc;
+			DrawText(TEXT("Seltenheit zeigt sich beim Stapellauf (Selten ~25 %, Episch ~6 %, Legendaer ~1 %)."), PDim, Mx0, My, Small, 0.95f * Sc);
+			My += 26.f * Sc;
+			const bool bFree = !Eco->YardOrders.ContainsByPredicate([&](const FAntilliaYardOrder& E) { return E.Port == Port->PortId; });
+			const float BW = MW * 0.5f - 6.f * Sc;
+			Button(Mx0, My, BW, 46.f * Sc, FString::Printf(TEXT("Bauen: Begleiter (%d)"), Price), TEXT("OrderEsc"), 0, false, bFree && Eco->Gold >= Price);
+			Button(Mx0 + BW + 12.f * Sc, My, BW, 46.f * Sc, TEXT("Bauen: neues Flaggschiff"), TEXT("OrderFlag"), 0, false, bFree && Eco->Gold >= Price);
 		}
-		// Rechts: Reparatur
-		const float Rx = X0 + PW * 2.f / 3.f;
+
+		// Rechts: Helling (Bauauftraege) und Reparatur
 		float Ry = Y;
+		DrawText(TEXT("Helling"), PGold, Rx, Ry, Font, 1.15f * Sc); Ry += 34.f * Sc;
+		const int32 Today = Ship->GetCampaignDay();
+		if (Eco->YardOrders.Num() == 0) { DrawText(TEXT("Kein Schiff im Bau."), PDim, Rx, Ry, Font, 0.95f * Sc); Ry += 30.f * Sc; }
+		for (int32 i = 0; i < Eco->YardOrders.Num(); ++i)
+		{
+			const FAntilliaYardOrder& Ord = Eco->YardOrders[i];
+			const bool bHere = Ord.Port == Port->PortId;
+			const int32 Left = Ord.ReadyDay - Today;
+			const int32 Total = FMath::Max(1, Ord.ReadyDay - Ord.OrderDay);
+			FString Where = Ord.Port.ToString();
+			for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It) if (It->PortId == Ord.Port) { Where = It->PortName.ToString(); break; }
+			DrawText(FString::Printf(TEXT("%s%s"), *Ord.Name, Ord.bFlagship ? TEXT(" (Flaggschiff)") : TEXT("")), PInk, Rx, Ry, Font, 1.0f * Sc);
+			DrawText(FString::Printf(TEXT("%s  -  %s"), *Where, Left > 0 ? *FString::Printf(TEXT("noch %d Tage"), Left) : TEXT("fertig")), PDim, Rx, Ry + 24.f * Sc, Small, 0.95f * Sc);
+			Bar(Rx, Ry + 44.f * Sc, RW, 6.f * Sc, FMath::Clamp(1.f - (float)Left / Total, 0.f, 1.f), FLinearColor(0.75f, 0.55f, 0.2f, 1.f));
+			Ry += 54.f * Sc;
+			if (bHere)
+			{
+				if (Left > 0) Button(Rx, Ry, RW, 40.f * Sc, FString::Printf(TEXT("Im Hafen warten (%d Tage)"), Left), TEXT("WaitOrder"), i);
+				else Button(Rx, Ry, RW, 40.f * Sc, TEXT("Stapellauf"), TEXT("Launch"), i, true);
+				Ry += 48.f * Sc;
+			}
+		}
+		Ry += 14.f * Sc;
 		DrawText(TEXT("Reparatur"), PGold, Rx, Ry, Font, 1.15f * Sc); Ry += 34.f * Sc;
-		int32 Total = 0; float Days = 0.f;
+		int32 Total = 0; float RDays = 0.f;
 		for (AAntilliaShip* S : Fleet)
 		{
 			const AAntilliaShip::FRepairQuote Q = Ship->GetRepairQuote(S, Port);
-			Total += Q.Total; Days = FMath::Max(Days, Q.Days);
-			DrawText(S->ShipName.ToString(), PInk, Rx, Ry, Font, 1.0f * Sc);
-			Bar(Rx, Ry + 26.f * Sc, 120.f * Sc, 5.f * Sc, S->Damage ? S->Damage->GetHullFraction() : 1.f, FLinearColor(0.416f, 0.827f, 0.478f, 1.f));
-			Bar(Rx + 130.f * Sc, Ry + 26.f * Sc, 80.f * Sc, 5.f * Sc, S->Damage ? S->Damage->Sails : 1.f, FLinearColor(0.94f, 0.9f, 0.82f, 1.f));
-			DrawText(Q.Total > 0 ? FString::Printf(TEXT("%d Taler, %.1f Tage"), Q.Total, Q.Days) : TEXT("heil"), PDim, Rx + 220.f * Sc, Ry + 18.f * Sc, Small, 1.0f * Sc);
-			Ry += 48.f * Sc;
+			Total += Q.Total; RDays = FMath::Max(RDays, Q.Days);
+			DrawText(S->ShipName.ToString(), PInk, Rx, Ry, Font, 0.95f * Sc);
+			Bar(Rx, Ry + 26.f * Sc, RW * 0.35f, 5.f * Sc, S->Damage ? S->Damage->GetHullFraction() : 1.f, FLinearColor(0.416f, 0.827f, 0.478f, 1.f));
+			Bar(Rx + RW * 0.38f, Ry + 26.f * Sc, RW * 0.22f, 5.f * Sc, S->Damage ? S->Damage->Sails : 1.f, FLinearColor(0.94f, 0.9f, 0.82f, 1.f));
+			DrawText(Q.Total > 0 ? FString::Printf(TEXT("%d T., %.1f Tage"), Q.Total, Q.Days) : TEXT("heil"), PDim, Rx + RW * 0.63f, Ry + 18.f * Sc, Small, 0.95f * Sc);
+			Ry += 42.f * Sc;
 		}
-		Button(Rx, Ry + 6.f * Sc, ColW, 46.f * Sc, Total > 0 ? FString::Printf(TEXT("Alles reparieren (%d Taler, %.1f Tage)"), Total, Days) : TEXT("Alles heil"), TEXT("Repair"), 0, false, Total > 0 && Eco->Gold >= Total);
+		Button(Rx, Ry + 6.f * Sc, RW, 44.f * Sc, Total > 0 ? FString::Printf(TEXT("Reparieren (%d Taler, %.1f Tage)"), Total, RDays) : TEXT("Alles heil"), TEXT("Repair"), 0, false, Total > 0 && Eco->Gold >= Total);
 		break;
 	}
 	case 2: // ---------------- Flotte & Design ----------------
@@ -477,6 +575,18 @@ void AAntilliaShip::OnPortButton(FName Id, int32 Arg, AAntilliaPort* Port)
 		return;
 	}
 	if (Id == TEXT("YardSel")) { PortYardSel = Arg; return; }
+	if (Id == TEXT("YardFrame")) { PortFrameSel = Arg; return; }
+	if (Id == TEXT("YardPlank")) { PortPlankSel = Arg; return; }
+	if (Id == TEXT("OrderEsc") || Id == TEXT("OrderFlag"))
+	{
+		const TArray<FYardOffer> O = GetYardOffers(Port);
+		const FPortRow* PRow = Port->PortTable ? Port->PortTable->FindRow<FPortRow>(Port->PortId, TEXT("Werft")) : nullptr;
+		if (O.IsValidIndex(PortYardSel) && PRow && PRow->Woods.IsValidIndex(PortFrameSel) && PRow->Woods.IsValidIndex(PortPlankSel))
+			OrderShip(O[PortYardSel], PRow->Woods[PortFrameSel], PRow->Woods[PortPlankSel], Id == TEXT("OrderFlag"), Port);
+		return;
+	}
+	if (Id == TEXT("WaitOrder")) { WaitForOrder(Arg); return; }
+	if (Id == TEXT("Launch")) { LaunchOrder(Arg, Port); return; }
 	if (Id == TEXT("BuyEsc") || Id == TEXT("BuyFlag"))
 	{
 		const TArray<FYardOffer> O = GetYardOffers(Port);

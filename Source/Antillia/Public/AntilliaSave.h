@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
 #include "AntilliaUpgrades.h"
+#include "AntilliaEconomy.h"
 #include "AntilliaSave.generated.h"
 
 USTRUCT()
@@ -84,6 +85,8 @@ public:
 	UPROPERTY() TMap<FName, float> AvgCost;
 	UPROPERTY() TArray<FAntilliaSavedStock> Markets;
 	UPROPERTY() int32 MarketDay = -1;
+	// Bauauftraege der Werften
+	UPROPERTY() TArray<FAntilliaYardOrder> YardOrders;
 	// Laufbahn
 	UPROPERTY() uint8 Career = 0;
 	UPROPERTY() FName PlayerNation;

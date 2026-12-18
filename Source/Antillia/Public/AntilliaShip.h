@@ -33,6 +33,10 @@ struct FYardOffer
 	int32 Cargo = 0;
 	int32 Price = 0;
 	FName Wood;
+	/** Spantenholz (leer = wie Wood, das Plankenholz) */
+	FName Frame;
+	/** Stapellauf eines bezahlten Bauauftrags (kein Preis mehr) */
+	bool bLaunch = false;
 };
 
 UCLASS()
@@ -167,6 +171,19 @@ public:
 	int32 GetYardSelection() const { return YardSel; }
 	/** Kaufbare Entwuerfe der Werft dieses Hafens (leer, wenn der Hafen keine Werft hat) */
 	TArray<FYardOffer> GetYardOffers(const class AAntilliaPort* Port) const;
+	/** Werft: Preis, Bauzeit (Spieltage) und Werte eines Entwurfs mit gewaehltem Spanten- und Plankenholz */
+	int32 YardPrice(const FYardOffer& O, FName Frame, FName Plank) const;
+	int32 YardDays(const FYardOffer& O, FName Frame, FName Plank, const class AAntilliaPort* Port) const;
+	void YardStats(const FYardOffer& O, FName Frame, FName Plank, float& OutHull, float& OutArmor, float& OutSpeed, float& OutTurn) const;
+	/** Bauparameter fuer die 3D-Vorschau der Werft (Anstrich der eigenen Flagge, Deck im Plankenholz) */
+	bool YardBuildParams(const FYardOffer& O, FName Plank, struct FShipBuildParams& Bp) const;
+	/** Bauauftrag: bezahlen, nach der Bauzeit in diesem Hafen vom Stapel lassen */
+	bool OrderShip(const FYardOffer& O, FName Frame, FName Plank, bool bAsFlagship, class AAntilliaPort* Port);
+	bool LaunchOrder(int32 Index, class AAntilliaPort* Port);
+	/** Im Hafen bis zur Fertigstellung warten (Tage vergehen) */
+	void WaitForOrder(int32 Index);
+	int32 GetCampaignDay() const;
+	void YardTest(APlayerController* PC);
 	/** Flotte des Spielers, Flaggschiff zuerst */
 	TArray<AAntilliaShip*> GetPlayerFleet() const;
 	/** Schaetzwert dieses Schiffs (Kaufpreis der Klasse, Holz, Kanonen, Zustand) */
@@ -633,6 +650,9 @@ public:
 	void OnTitleButton(FName Id, int32 Arg, APlayerController* PC);
 	// Hafenbildschirm mit Reitern wie in der ersten Spielversion (AntilliaPortScreen.cpp)
 	int32 PortTab = 0, PortFleetSel = 0, PortYardSel = 0, PortTavShip = 0;
+	// Werft: gewaehltes Spanten- und Plankenholz (Index in den Hoelzern des Hafens)
+	int32 PortFrameSel = 0, PortPlankSel = 0;
+	int32 YardTestStep = 0;
 	void OnPortButton(FName Id, int32 Arg, class AAntilliaPort* Port);
 	bool IsPortSubmenuOpen() const { return bLogOpen || bHomeOpen || bPaintOpen || bFlagOpen || bYardOpen || bRepairOpen || bTavernOpen; }
 	/** Linksklick auf eine Schaltflaeche des HUD */

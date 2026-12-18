@@ -24,6 +24,22 @@ struct FPortMarketEntry
 	UPROPERTY(BlueprintReadOnly) bool bDemanded = false;
 };
 
+/** Bauauftrag in einer Werft: bezahlt, laeuft am ReadyDay (Feldzugstag) vom Stapel */
+USTRUCT()
+struct FAntilliaYardOrder
+{
+	GENERATED_BODY()
+	UPROPERTY() FName Port;
+	UPROPERTY() FName Design;
+	UPROPERTY() FName Frame;
+	UPROPERTY() FName Plank;
+	UPROPERTY() FString Name;
+	UPROPERTY() int32 Price = 0;
+	UPROPERTY() int32 OrderDay = 0;
+	UPROPERTY() int32 ReadyDay = 0;
+	UPROPERTY() bool bFlagship = false;
+};
+
 UCLASS()
 class ANTILLIA_API UAntilliaEconomy : public UGameInstanceSubsystem
 {
@@ -52,6 +68,8 @@ public:
 	/** Laderaum je Schiff: Stand der Ladung beim letzten Abgleich mit den Schiffen (AAntilliaShip::SyncHolds) */
 	TMap<FName, int32> CargoSnap;
 	bool bCargoSynced = false;
+	/** Bauauftraege in den Werften */
+	UPROPERTY() TArray<FAntilliaYardOrder> YardOrders;
 	/** Schiff fuer Kauf und Verkauf (Platz in der Flotte) */
 	int32 TradeShip = 0;
 	/** Gewinn des letzten Verkaufs (fuer die Anzeige) */

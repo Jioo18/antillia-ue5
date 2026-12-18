@@ -117,6 +117,7 @@ void UAntilliaEconomy::ExportState(UAntilliaSaveGame* S) const
 	S->Cargo = Cargo;
 	S->AvgCost = AvgCost;
 	S->MarketDay = LastDay;
+	S->YardOrders = YardOrders;
 	S->Markets.Reset();
 	for (const TPair<FName, TMap<FName, FStock>>& P : Markets)
 	{
@@ -138,6 +139,7 @@ void UAntilliaEconomy::ImportState(const UAntilliaSaveGame* S)
 	bCargoSynced = false;
 	AvgCost = S->AvgCost;
 	LastDay = S->MarketDay;
+	YardOrders = S->YardOrders;
 	for (const FAntilliaSavedStock& E : S->Markets)
 	{
 		EnsureMarket(E.Port); // Ziele und unbekannte Waren aus der Tabelle, dann die gespeicherten Bestaende

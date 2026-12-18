@@ -149,6 +149,22 @@ namespace
 	}
 }
 
+namespace
+{
+	/** Farbe des Decks nach dem Plankenholz (gescheuert, etwas heller als das rohe Holz) */
+	bool AsWoodTint(FName W, FLinearColor& Out)
+	{
+		static const TPair<const TCHAR*, FLinearColor> T[] = {
+			{ TEXT("pine"), FLinearColor(0.24f, 0.18f, 0.11f) }, { TEXT("fir"), FLinearColor(0.25f, 0.20f, 0.13f) },
+			{ TEXT("cedar"), FLinearColor(0.21f, 0.12f, 0.07f) }, { TEXT("larch"), FLinearColor(0.22f, 0.15f, 0.08f) },
+			{ TEXT("mahog"), FLinearColor(0.15f, 0.065f, 0.035f) }, { TEXT("oak"), FLinearColor(0.17f, 0.12f, 0.07f) },
+			{ TEXT("woak"), FLinearColor(0.20f, 0.15f, 0.09f) }, { TEXT("teak"), FLinearColor(0.18f, 0.115f, 0.055f) },
+			{ TEXT("sabicu"), FLinearColor(0.13f, 0.07f, 0.04f) }, { TEXT("live"), FLinearColor(0.14f, 0.10f, 0.06f) } };
+		for (const auto& E : T) if (W == FName(E.Key)) { Out = E.Value; return true; }
+		return false;
+	}
+}
+
 void AAntilliaShip::ApplyClassStats()
 {
 	// Historischer Entwurf ueberschreibt Klasse, Masse, Kanonen, Nation
@@ -240,6 +256,7 @@ void AAntilliaShip::ApplyClassStats()
 	Bp.Castle = C->Rig == TEXT("galleon") ? 1.f : (Launched < 1720 ? 0.6f : 0.25f);
 	Bp.Paint = PaintForNation(Nation, Launched);
 	ApplyPaintChoice(Bp.Paint); // eigener Anstrich aus der Werft
+	AsWoodTint(PlankWood, Bp.Paint.Deck); // Deck im Holz der Beplankung
 	Bp.Seed = GetTypeHash(ShipDesign.IsNone() ? ShipClass : ShipDesign);
 	{
 		// Flagge nach Nation und Epoche (Frankreich: Lilienbanner bis 1790, danach Trikolore)
@@ -260,6 +277,34 @@ void AAntilliaShip::ApplyClassStats()
 		if (ShadowTest == 6) { Generator->SetMeshSectionVisible(4, false); }
 		if (ShadowTest == 7) Generator->SetMeshSectionVisible(6, false);
 	}
+}
+
+bool AAntilliaShip::YardBuildParams(const FYardOffer& O, FName Plank, FShipBuildParams& Bp) const
+{
+	const FShipClassRow* C = ShipTable ? ShipTable->FindRow<FShipClassRow>(O.ShipClass, TEXT("Werft")) : nullptr;
+	const FShipDesignRow* D = DesignTable ? DesignTable->FindRow<FShipDesignRow>(O.Design, TEXT("Werft")) : nullptr;
+	if (!C) return false;
+	const float LengthM = (D && D->Length > 0.f) ? D->Length : C->Length;
+	const int32 Guns = (D && D->Guns > 0) ? D->Guns : C->Guns;
+	const int32 Year = D ? D->Launched : 1715;
+	Bp.Length = LengthM;
+	Bp.Beam = (D && D->Beam > 0.f) ? D->Beam : C->Beam;
+	Bp.Draft = C->Draft * LengthM / FMath::Max(C->Length, 1.f);
+	Bp.Guns = Guns;
+	Bp.Masts = C->Masts;
+	Bp.Rig = C->Rig;
+	Bp.GunDecks = Guns >= 50 ? C->Decks : (Guns >= 28 ? 1 : 0);
+	Bp.Castle = C->Rig == TEXT("galleon") ? 1.f : (Year < 1720 ? 0.6f : 0.25f);
+	Bp.Paint = PaintForNation(Nation, Year); // gebaut wird unter der eigenen Flagge
+	ApplyPaintChoice(Bp.Paint);
+	AsWoodTint(Plank, Bp.Paint.Deck);
+	Bp.Seed = GetTypeHash(O.Design);
+	FString FlagName = Nation.ToString();
+	if (Nation == TEXT("FRA") && Year < 1790) FlagName = TEXT("FRA_Royal");
+	const FString Path = FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *FlagName, *FlagName);
+	Bp.FlagTexture = LoadObject<UTexture2D>(nullptr, *Path);
+	Bp.PennantTexture = LoadObject<UTexture2D>(nullptr, TEXT("/Game/Textures/Flags/T_Pennant.T_Pennant"));
+	return true;
 }
 
 float AAntilliaShip::RelativeWindDeg() const
@@ -1180,6 +1225,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	RepairTest(PC);
 	TavernTest(PC);
 	EquipTest(PC);
+	YardTest(PC);
 	WorldTest(PC);
 	// Gefecht (geladen): Aufstellung, Lage, Ende und Bericht
 	if (BattleTick(PC, GetWorld()->GetDeltaSeconds())) return true;

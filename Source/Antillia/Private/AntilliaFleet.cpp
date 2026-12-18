@@ -29,7 +29,7 @@ namespace
 	}
 
 	/** Preis: Klassenpreis, angepasst an Groesse/Kanonen des Entwurfs und das Holz der Werft */
-	int32 PriceFor(const FShipClassRow& C, const FShipDesignRow* D, const FWoodRow* Wood)
+	int32 PriceFor(const FShipClassRow& C, const FShipDesignRow* D, const FWoodRow* Wood, const FWoodRow* Frame = nullptr)
 	{
 		float P = (float)C.Price;
 		if (D)
@@ -38,7 +38,9 @@ namespace
 			const float GunF = D->Guns > 0 ? FMath::Sqrt((float)D->Guns / FMath::Max(C.Guns, 1)) : 1.f;
 			P *= FMath::Clamp(Size * Size, 0.5f, 2.f) * FMath::Clamp(GunF, 0.6f, 1.5f);
 		}
-		if (Wood) P *= Wood->CostMul;
+		// Spanten sind der groessere Teil des Bauholzes (Kiel, Spanten, Balken), die Beplankung der kleinere
+		if (Wood && Frame) P *= Frame->CostMul * 0.6f + Wood->CostMul * 0.4f;
+		else if (Wood) P *= Wood->CostMul;
 		return FMath::RoundToInt(P / 50.f) * 50;
 	}
 }
@@ -66,7 +68,7 @@ int32 AAntilliaShip::GetShipValue() const
 	const FShipDesignRow* D = (DesignTable && !ShipDesign.IsNone()) ? DesignTable->FindRow<FShipDesignRow>(ShipDesign, TEXT("Wert")) : nullptr;
 	const FWoodRow* W = WoodTable ? WoodTable->FindRow<FWoodRow>(PlankWood, TEXT("Wert")) : nullptr;
 	const float Condition = Damage ? FMath::Clamp(Damage->GetHullFraction(), 0.2f, 1.f) : 1.f;
-	return FMath::RoundToInt(PriceFor(*C, D, W) * Condition);
+	return FMath::RoundToInt(PriceFor(*C, D, W, WoodTable ? WoodTable->FindRow<FWoodRow>(FrameWood, TEXT("Wert")) : nullptr) * Condition);
 }
 
 TArray<FYardOffer> AAntilliaShip::GetYardOffers(const AAntilliaPort* Port) const
@@ -81,6 +83,8 @@ TArray<FYardOffer> AAntilliaShip::GetYardOffers(const AAntilliaPort* Port) const
 	// Historische Schiffe gibt es nur einmal: was schon auf See ist, steht nicht zum Verkauf
 	TSet<FName> AtSea;
 	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) AtSea.Add(It->ShipDesign);
+	if (const UAntilliaEconomy* Ec = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr)
+		for (const FAntilliaYardOrder& Ord : Ec->YardOrders) AtSea.Add(Ord.Design); // schon auf der Helling
 
 	auto Collect = [&](bool bNeutral)
 	{
@@ -169,7 +173,7 @@ bool AAntilliaShip::BuyShip(const FYardOffer& Offer, bool bAsFlagship, AAntillia
 	S->WoodTable = WoodTable;
 	S->DesignTable = DesignTable;
 	S->ShipDesign = Offer.Design;
-	S->FrameWood = Offer.Wood;
+	S->FrameWood = Offer.Frame.IsNone() ? Offer.Wood : Offer.Frame;
 	S->PlankWood = Offer.Wood;
 	S->ForceNation = Nation; // unter der Flagge des Spielers
 	S->bAlwaysGenerate = true;
@@ -216,11 +220,15 @@ bool AAntilliaShip::BuyShip(const FYardOffer& Offer, bool bAsFlagship, AAntillia
 			S->bShowDebugHud = true;
 			bShowDebugHud = false;
 		}
+		if (Offer.bLaunch) Eco->LastTradeText = FString::Printf(TEXT("Stapellauf der %s: neues Flaggschiff. %s folgt als Begleiter."), *Offer.Name, *ShipName.ToString());
+		else
 		Eco->LastTradeText = FString::Printf(TEXT("%s gekauft (%d Taler): neues Flaggschiff. %s folgt als Begleiter."), *Offer.Name, Offer.Price, *ShipName.ToString());
 		S->UpdateFleetCargo();
 	}
 	else
 	{
+		if (Offer.bLaunch) Eco->LastTradeText = FString::Printf(TEXT("Stapellauf der %s: folgt als Begleiter in Kiellinie."), *Offer.Name);
+		else
 		Eco->LastTradeText = FString::Printf(TEXT("%s gekauft (%d Taler): folgt als Begleiter in Kiellinie."), *Offer.Name, Offer.Price);
 		UpdateFleetCargo();
 	}
