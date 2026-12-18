@@ -558,6 +558,10 @@ public:
 	/** KI-Schiffe: zufaellige Stufe und 0..Plaetze Teile */
 	void RollLoot(float Bonus);
 	float GetTimeScale() const { return TimeScaleCache; }
+	// Hafenbildschirm mit Reitern wie in der ersten Spielversion (AntilliaPortScreen.cpp)
+	int32 PortTab = 0, PortFleetSel = 0, PortYardSel = 0, PortTavShip = 0;
+	void OnPortButton(FName Id, int32 Arg, class AAntilliaPort* Port);
+	bool IsPortSubmenuOpen() const { return bLogOpen || bHomeOpen || bPaintOpen || bFlagOpen || bYardOpen || bRepairOpen || bTavernOpen; }
 	/** Linksklick auf eine Schaltflaeche des HUD */
 	void OnHudButton(FName Id, int32 Arg, APlayerController* PC);
 	bool IsEquipOpen() const { return bPortOpen && bEquipOpen; }

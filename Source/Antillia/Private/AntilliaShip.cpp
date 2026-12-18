@@ -1157,6 +1157,7 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 	EncounterTest(PC);
 	RepairTest(PC);
 	TavernTest(PC);
+	EquipTest(PC);
 	WorldTest(PC);
 	// Gefecht (geladen): Aufstellung, Lage, Ende und Bericht
 	if (BattleTick(PC, GetWorld()->GetDeltaSeconds())) return true;
@@ -1371,6 +1372,23 @@ bool AAntilliaShip::HandlePortInput(APlayerController* PC)
 		return false;
 	}
 	if (!Port) { bPortOpen = false; bYardOpen = false; return false; }
+	// Hafenbildschirm: Linksklick auf Reiter und Knoepfe (AntilliaPortScreen.cpp)
+	if (!IsPortSubmenuOpen())
+	{
+		SetMouseMode(PC, true);
+		if (PC->WasInputKeyJustReleased(EKeys::LeftMouseButton))
+		{
+			float Mx = 0.f, My = 0.f;
+			AAntilliaHUD* H = Cast<AAntilliaHUD>(PC->GetHUD());
+			if (H && PC->GetMousePosition(Mx, My)) if (const AAntilliaHUD::FHudButton* B = H->HitButton(FVector2D(Mx, My))) { OnPortButton(B->Id, B->Arg, Port); return true; }
+		}
+		// Alte Tasten fuehren zu den Reitern
+		if (PC->WasInputKeyJustPressed(EKeys::T)) { PortTab = 3; return true; }
+		if (PC->WasInputKeyJustPressed(EKeys::Y) || PC->WasInputKeyJustPressed(EKeys::R)) { PortTab = 1; return true; }
+		if (PC->WasInputKeyJustPressed(EKeys::G)) { PortTab = 2; return true; }
+		if (PC->WasInputKeyJustPressed(EKeys::K) || PC->WasInputKeyJustPressed(EKeys::P) || PC->WasInputKeyJustPressed(EKeys::L)) PortTab = 4;
+		if (PC->WasInputKeyJustPressed(EKeys::Tab)) { PortTab = (PortTab + 1) % 5; return true; }
+	}
 
 	// Y: Werft (nur in Haefen mit Werft)
 	if (bYardOpen) return HandleYardInput(PC, Port);

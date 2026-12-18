@@ -4,6 +4,11 @@
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaPort.h"
 #include "EngineUtils.h"
+#include "AntilliaGunnery.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "UnrealClient.h"
+#include "GameFramework/PlayerController.h"
 
 int32 AAntilliaShip::GetSlots() const
 {
@@ -102,4 +107,35 @@ bool AAntilliaShip::HandleEquipInput(APlayerController* PC, AAntilliaPort* Port)
 
 void AAntilliaShip::EquipTest(APlayerController* PC)
 {
+	// -AntilliaPortTest: Port Royal, Hafenbildschirm mit allen Reitern als Bild; Ausruestung einbauen und Werte vergleichen
+	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AntilliaPortTest"));
+	if (!bTest || !Damage || EquipTestStep > 8) return;
+	const float T = GetWorld()->GetTimeSeconds();
+	AAntilliaPort* Port = nullptr;
+	for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It) if (It->PortId == FName(TEXT("portroyal"))) Port = *It;
+	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
+	if (!Port || !Up) return;
+	static const TCHAR* Shots[5] = { TEXT("port_markt"), TEXT("port_werft"), TEXT("port_flotte"), TEXT("port_taverne"), TEXT("port_gouverneur") };
+	if (EquipTestStep == 0 && T > 6.f)
+	{
+		SetActorLocation(Port->Anchorage); NearPort = Port; bPortOpen = true; bAnchored = true; PortTab = 0;
+		Rarity = 2; Damage->Casualty(Damage->Crew / 4); Damage->Wounded = 0;
+		const float R0 = Gunnery ? Gunnery->BaseReloadSeconds() : 0.f;
+		const float S0 = MaxSpeedKnots * Mods.Speed, H0 = Damage->MaxHull;
+		Items = { FShipItem{ TEXT("geschuetzlafetten"), 2 }, FShipItem{ TEXT("kupferbeschlag"), 1 } };
+		ApplyUpgrades(false);
+		UE_LOG(LogTemp, Display, TEXT("[Ausruestung] Episch, Lafetten (Episch) + Kupfer (Selten): Nachladen %.1f s -> %.1f s, Fahrt %.2f -> %.2f kn, Rumpf %.0f -> %.0f, Plaetze %d"),
+			R0, Gunnery ? Gunnery->BaseReloadSeconds() : 0.f, S0, MaxSpeedKnots * Mods.Speed, H0, Damage->MaxHull, GetSlots());
+		Up->Inventory = { FShipItem{ TEXT("fernrohr"), 0 }, FShipItem{ TEXT("enternetze"), 1 }, FShipItem{ TEXT("geisterschiff"), 3 } };
+		++EquipTestStep;
+	}
+	else if (EquipTestStep >= 1 && EquipTestStep <= 5 && T > 6.f + EquipTestStep * 2.f)
+	{
+		PortTab = EquipTestStep - 1;
+		FScreenshotRequest::RequestScreenshot(Shots[EquipTestStep - 1], true, false);
+		++EquipTestStep;
+	}
+	else if (EquipTestStep == 6 && T > 19.f) { PortTab = 2; ++EquipTestStep; }
+	else if (EquipTestStep == 7 && T > 21.f) { ++EquipTestStep; }
+	else if (EquipTestStep == 8 && T > 22.f) { ++EquipTestStep; PC->ConsoleCommand(TEXT("quit")); }
 }

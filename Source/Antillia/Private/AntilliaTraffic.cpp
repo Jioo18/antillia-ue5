@@ -144,6 +144,8 @@ bool AAntilliaTraffic::SpawnOne(const FVector& Around, FName ForceRole, float Mi
 	S->Team = 0;
 	S->bAlwaysGenerate = true;
 	S->FinishSpawning(Xf);
+	// Seltenheit und Ausruestung: Piraten und Patrouillen haben oefter gute Teile
+	S->RollLoot(NewRole == TEXT("Trader") ? 0.f : 0.35f);
 	if (NewRole == TEXT("Trader"))
 	{
 		// Haendler fuehren leichte Bewaffnung und ruhigen Kurs

@@ -252,6 +252,9 @@ float AAntilliaShip::GetSightRange(const AAntilliaShip* Target) const
 	float R = 600000.f;
 	R *= FMath::Pow(FMath::Clamp(HullLengthM / 30.f, 0.4f, 2.5f), 0.2f);
 	if (Target) R *= FMath::Pow(FMath::Clamp(Target->HullLengthM / 30.f, 0.4f, 2.5f), 0.3f);
+	// Fernrohr (Verbesserung) sieht weiter, Tarnung (Pechschwarzer Rumpf, Ausweichen) wird spaeter gesehen
+	R *= Mods.Sight;
+	if (Target) R /= 1.f + FMath::Max(0.f, Target->Mods.Evasion) / 100.f;
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It)
 	{
 		// Daemmerung weich: 40 % in der Nacht, voll am Tag

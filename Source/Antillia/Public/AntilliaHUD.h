@@ -40,6 +40,8 @@ private:
 	void DrawEncounter(class AAntilliaShip* Ship);
 	void DrawBattleStatus(class AAntilliaShip* Ship);
 	void DrawWorldHud(class AAntilliaShip* Ship);
+	void DrawPortScreen(class AAntilliaShip* Ship, class AAntilliaPort* Port);
+	void DrawItemCard(float X, float Y, float W, float H, const struct FShipItem& It, FName Id, int32 Arg, const FString& Action);
 	/** Schaltflaeche zeichnen und fuer Klicks merken */
 	void Button(float X, float Y, float W, float H, const FString& Label, FName Id, int32 Arg = 0, bool bOn = false, bool bEnabled = true, float TextScale = 1.f);
 	void Bar(float X, float Y, float W, float H, float Frac, const FLinearColor& C);

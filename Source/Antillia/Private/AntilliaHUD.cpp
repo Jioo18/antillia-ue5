@@ -54,7 +54,7 @@ void AAntilliaHUD::DrawHUD()
 		const float Sc0 = Canvas->ClipY / 1080.f;
 		UAntilliaCareer* Career = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaCareer>() : nullptr;
 		UAntilliaEconomy* Eco0 = GetGameInstance() ? GetGameInstance()->GetSubsystem<UAntilliaEconomy>() : nullptr;
-		if (Career && Eco0 && !bWorldHud)
+		if (Career && Eco0 && !bWorldHud && !Ship->IsPortScreenOpen())
 		{
 			FString Line = FString::Printf(TEXT("%s   |   %d Taler   |   Laderaum %d/%d"), *Career->GetCareerText().ToString(), Eco0->Gold, Eco0->GetCargoUsed(), Eco0->CargoCapacity);
 			if (Career->Wanted.Num() > 0)
@@ -107,7 +107,7 @@ void AAntilliaHUD::DrawHUD()
 		else if (Ship->IsTavernOpen()) DrawTavern(Ship, Port);
 		else if (Ship->IsPaintOpen()) DrawPaint(Ship);
 		else if (Ship->IsFlagDesignerOpen()) DrawFlagDesigner(Ship);
-		else if (Ship->IsYardOpen()) DrawYard(Ship, Port); else DrawMarket(Ship, Port);
+		else if (Ship->IsYardOpen()) DrawYard(Ship, Port); else DrawPortScreen(Ship, Port);
 		return;
 	}
 	const FString Hint = Ship->SpeedKnots < 2.f

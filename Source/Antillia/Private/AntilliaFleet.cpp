@@ -182,6 +182,12 @@ bool AAntilliaShip::BuyShip(const FYardOffer& Offer, bool bAsFlagship, AAntillia
 	S->FinishSpawning(Xf);
 
 	Eco->Gold -= Offer.Price;
+	// Stapellauf: die Seltenheit zeigt sich erst jetzt (grosse Werften etwas besser)
+	{
+		const FPortRow* PR = Port->PortTable ? Port->PortTable->FindRow<FPortRow>(Port->PortId, TEXT("Werft")) : nullptr;
+		S->Rarity = UAntilliaUpgrades::RollRarity(PR ? FMath::Clamp((PR->Shipyard - 2) * 0.1f, 0.f, 0.5f) : 0.f);
+		S->ApplyUpgrades(true);
+	}
 	bPlayerFleet = true;
 	int32 MaxIdx = 0;
 	for (const AAntilliaShip* F : Fleet) MaxIdx = FMath::Max(MaxIdx, F->FleetIndex);
@@ -218,6 +224,7 @@ bool AAntilliaShip::BuyShip(const FYardOffer& Offer, bool bAsFlagship, AAntillia
 		Eco->LastTradeText = FString::Printf(TEXT("%s gekauft (%d Taler): folgt als Begleiter in Kiellinie."), *Offer.Name, Offer.Price);
 		UpdateFleetCargo();
 	}
+	if (S->Rarity > 0) Eco->LastTradeText += FString::Printf(TEXT(" Beim Stapellauf zeigt sich: %s!"), *UAntilliaUpgrades::RarityName(S->Rarity));
 	UE_LOG(LogTemp, Display, TEXT("[Werft] %s"), *Eco->LastTradeText);
 	return true;
 }

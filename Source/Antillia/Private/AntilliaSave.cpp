@@ -48,6 +48,8 @@ namespace
 		O.bAnchored = S->bAnchored;
 		O.TowFatigue = S->GetTowFatigue();
 		O.Paint = S->PaintChoice;
+		O.Rarity = S->Rarity;
+		O.Items = S->Items;
 		if (const UAntilliaShipDamage* D = S->Damage)
 		{
 			O.HullSections = D->HullSections;
@@ -72,6 +74,9 @@ namespace
 
 	void ApplyShipDamage(AAntilliaShip* S, const FAntilliaSavedShip& O)
 	{
+		S->Rarity = O.Rarity;
+		S->Items = O.Items;
+		S->ApplyUpgrades(false);
 		UAntilliaShipDamage* D = S->Damage;
 		if (!D) return;
 		// Gebrochene Masten wirklich brechen lassen (damit Rigg und Fahrt stimmen), danach die Werte setzen
@@ -210,6 +215,7 @@ bool AAntilliaShip::SaveGameState(const TCHAR* Reason)
 	S->WageAcc = Car->WageAcc;
 	S->HomePort = Car->HomePort;
 	S->Warehouse = Car->Warehouse;
+	if (UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>()) S->Inventory = Up->Inventory;
 	S->Docked = Car->Docked;
 	for (const AAntilliaShip* F : GetPlayerFleet()) SaveShip(F, S->Fleet.AddDefaulted_GetRef());
 	S->bHasCourse = bHasCourse;
@@ -250,6 +256,7 @@ AAntilliaShip* AAntilliaShip::LoadGameState()
 	Car->WageAcc = S->WageAcc;
 	Car->HomePort = S->HomePort;
 	Car->Warehouse = S->Warehouse;
+	if (UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>()) Up->Inventory = S->Inventory;
 	Car->Docked = S->Docked;
 	Car->InvalidateFlag();
 

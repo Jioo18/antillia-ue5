@@ -3,6 +3,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "AntilliaUpgrades.h"
 #include "AntilliaSave.generated.h"
 
 USTRUCT()
@@ -37,6 +38,8 @@ struct FAntilliaSavedShip
 	// Schaeden ueber das Gefecht hinaus: Mast-Stumpf (Anteil der Hoehe, >1 = ganz), Notmasten, Kanonen je Seite (-1 = alter Spielstand)
 	UPROPERTY() TArray<float> MastStand;
 	UPROPERTY() TArray<uint8> JuryMast;
+	UPROPERTY() uint8 Rarity = 0;
+	UPROPERTY() TArray<FShipItem> Items;
 	UPROPERTY() int32 GunsPort = -1;
 	UPROPERTY() int32 GunsStarboard = -1;
 	UPROPERTY() int32 Crew = 0;
@@ -95,6 +98,7 @@ public:
 	// Heimathafen: Lagerhaus und abgelegte Schiffe
 	UPROPERTY() FName HomePort;
 	UPROPERTY() TMap<FName, int32> Warehouse;
+	UPROPERTY() TArray<FShipItem> Inventory;
 	UPROPERTY() TArray<FAntilliaSavedShip> Docked;
 	// Flotte: Eintrag 0 ist das Flaggschiff
 	UPROPERTY() TArray<FAntilliaSavedShip> Fleet;

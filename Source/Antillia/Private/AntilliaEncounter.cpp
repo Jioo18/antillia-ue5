@@ -71,11 +71,12 @@ float AAntilliaShip::GetEscapeChance() const
 	float Mine = 99.f, Theirs = 0.f;
 	TArray<AAntilliaShip*> Fleet = GetPlayerFleet();
 	if (Fleet.Num() == 0) Fleet.Add(const_cast<AAntilliaShip*>(this));
-	for (const AAntilliaShip* S : Fleet) Mine = FMath::Min(Mine, S->MaxSpeedKnots * (S->Damage ? S->Damage->GetSpeedFactor() : 1.f));
-	for (const AAntilliaShip* S : GetEncounterGroup()) Theirs = FMath::Max(Theirs, S->MaxSpeedKnots * (S->Damage ? S->Damage->GetSpeedFactor() : 1.f));
+	for (const AAntilliaShip* S : Fleet) Mine = FMath::Min(Mine, S->MaxSpeedKnots * S->Mods.Speed * (S->Damage ? S->Damage->GetSpeedFactor() : 1.f));
+	for (const AAntilliaShip* S : GetEncounterGroup()) Theirs = FMath::Max(Theirs, S->MaxSpeedKnots * S->Mods.Speed * (S->Damage ? S->Damage->GetSpeedFactor() : 1.f));
 	float P = 0.5f + (Mine / FMath::Max(Theirs, 1.f) - 1.f) * 1.6f;
 	// Nachts verliert man sich leichter aus den Augen
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { if (It->Hour < 5.f || It->Hour > 19.5f) P += 0.2f; break; }
+	P += Mods.Evasion * 0.005f; // Ausweichen/Tarnung aus der Ausruestung
 	return FMath::Clamp(P, 0.05f, 0.95f);
 }
 

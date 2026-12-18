@@ -71,7 +71,9 @@ private:
 	TObjectPtr<AAntilliaShip> Ship;
 	float AutoCheck = 0.f;
 
+public:
 	float BaseReloadSeconds() const;
+private:
 	void FireGun(const FPendingShot& Shot);
 	TArray<FGun>& GunsFor(int32 Side) { return Side > 0 ? StarboardGuns : PortGuns; }
 	const TArray<FGun>& GunsFor(int32 Side) const { return Side > 0 ? StarboardGuns : PortGuns; }
