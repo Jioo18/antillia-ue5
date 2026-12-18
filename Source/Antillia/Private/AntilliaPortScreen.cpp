@@ -35,7 +35,7 @@ namespace
 		return LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *N, *N));
 	}
 
-	const FPortRow* PortRowOf(const AAntilliaPort* Port)
+	const FPortRow* PsPortRow(const AAntilliaPort* Port)
 	{
 		return (Port && Port->PortTable) ? Port->PortTable->FindRow<FPortRow>(Port->PortId, TEXT("Hafen")) : nullptr;
 	}
@@ -96,7 +96,7 @@ void AAntilliaHUD::DrawPortScreen(AAntilliaShip* Ship, AAntilliaPort* Port)
 	UAntilliaCareer* Car = GetGameInstance()->GetSubsystem<UAntilliaCareer>();
 	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
 	if (!Eco || !Car) return;
-	const FPortRow* Row = PortRowOf(Port);
+	const FPortRow* Row = PsPortRow(Port);
 	const int32 Yard = Row ? Row->Shipyard : 0;
 	AAntilliaTimeOfDay* Tod = nullptr;
 	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { Tod = *It; break; }
@@ -413,7 +413,7 @@ void AAntilliaShip::OnPortButton(FName Id, int32 Arg, AAntilliaPort* Port)
 	if (!Eco || !Port) return;
 	TArray<AAntilliaShip*> Fleet = GetPlayerFleet();
 	if (Fleet.Num() == 0) Fleet.Add(this);
-	const FPortRow* Row = PortRowOf(Port);
+	const FPortRow* Row = PsPortRow(Port);
 
 	if (Id == TEXT("Tab")) { PortTab = Arg; Eco->LastTradeText.Reset(); return; }
 	if (Id == TEXT("Leave")) { bPortOpen = false; bAnchored = false; Eco->LastTradeText.Reset(); return; }

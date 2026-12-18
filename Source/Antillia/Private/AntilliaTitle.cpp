@@ -26,13 +26,13 @@
 
 namespace
 {
-	const FPortRow* RowOf(const AAntilliaPort* P) { return (P && P->PortTable) ? P->PortTable->FindRow<FPortRow>(P->PortId, TEXT("Titel")) : nullptr; }
-	const TCHAR* CareerNames[3] = { TEXT("Freier Haendler"), TEXT("Freibeuter"), TEXT("Pirat") };
-	const TCHAR* CareerDesc[3] = {
+	const FPortRow* TitlePortRow(const AAntilliaPort* P) { return (P && P->PortTable) ? P->PortTable->FindRow<FPortRow>(P->PortId, TEXT("Titel")) : nullptr; }
+	const TCHAR* TitleCareerNames[3] = { TEXT("Freier Haendler"), TEXT("Freibeuter"), TEXT("Pirat") };
+	const TCHAR* TitleCareerDesc[3] = {
 		TEXT("Unabhaengig, neutral zu allen Nationen. Startet mit dem groessten Geldbeutel."),
 		TEXT("Segelt mit Kaperbrief einer Nation und kapert legal deren Feinde."),
 		TEXT("Alles ist Beute - aber jede Marine jagt dich. Nur Piratenhaefen nehmen dich auf.") };
-	const FName Patrons[4] = { TEXT("ENG"), TEXT("ESP"), TEXT("FRA"), TEXT("NED") };
+	const FName TitlePatrons[4] = { TEXT("ENG"), TEXT("ESP"), TEXT("FRA"), TEXT("NED") };
 }
 
 bool AAntilliaShip::HasSaveGame() const
@@ -45,13 +45,13 @@ TArray<AAntilliaPort*> AAntilliaShip::GetTitleHomes() const
 	TArray<AAntilliaPort*> Out;
 	for (TActorIterator<AAntilliaPort> It(GetWorld()); It; ++It)
 	{
-		const FPortRow* R = RowOf(*It);
+		const FPortRow* R = TitlePortRow(*It);
 		const bool bHaven = R && R->PirateHaven;
 		if (TitleCareer == 2 ? bHaven : (TitleCareer == 1 ? (It->Nation == TitlePatron && !bHaven) : !bHaven)) Out.Add(*It);
 	}
 	Out.Sort([](const AAntilliaPort& A, const AAntilliaPort& B)
 	{
-		const FPortRow* Ra = RowOf(&A); const FPortRow* Rb = RowOf(&B);
+		const FPortRow* Ra = TitlePortRow(&A); const FPortRow* Rb = TitlePortRow(&B);
 		const int32 Ya = Ra ? Ra->Shipyard : 0, Yb = Rb ? Rb->Shipyard : 0;
 		return Ya != Yb ? Ya > Yb : A.PortName.ToString() < B.PortName.ToString();
 	});
@@ -67,10 +67,10 @@ void AAntilliaShip::TitleTick(APlayerController* PC, float Dt)
 	{
 		if (!CameraBoom->IsUsingAbsoluteRotation()) CameraBoom->SetUsingAbsoluteRotation(true);
 		CameraBoom->bEnableCameraLag = false;
-		CameraBoom->TargetArmLength = 2600000.f;
-		CameraBoom->SetWorldRotation(FRotator(-38.f, TitleYaw, 0.f));
+		CameraBoom->TargetArmLength = 1000000.f;
+		CameraBoom->SetWorldRotation(FRotator(-32.f, TitleYaw, 0.f));
 	}
-	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { It->Hour = FMath::Clamp(It->Hour, 17.2f, 18.1f); It->TimeScale = 0.2f; break; }
+	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { It->Hour = 17.65f; It->TimeScale = 0.f; break; }
 
 	// Tippen in die Namensfelder
 	FString* Field = TitleField == 1 ? &TitleCaptain : (TitleField == 2 ? &TitleShip : nullptr);
@@ -119,7 +119,7 @@ void AAntilliaShip::OnTitleButton(FName Id, int32 Arg, APlayerController* PC)
 	if (Id == TEXT("Field")) { TitleField = Arg; return; }
 	TitleField = 0;
 	if (Id == TEXT("Career")) { TitleCareer = Arg; const TArray<AAntilliaPort*> H = GetTitleHomes(); if (H.Num() > 0 && !H.ContainsByPredicate([&](AAntilliaPort* P) { return P->PortId == TitleHome; })) TitleHome = H[0]->PortId; return; }
-	if (Id == TEXT("Patron")) { TitlePatron = Patrons[FMath::Clamp(Arg, 0, 3)]; OnTitleButton(TEXT("Career"), TitleCareer, PC); return; }
+	if (Id == TEXT("Patron")) { TitlePatron = TitlePatrons[FMath::Clamp(Arg, 0, 3)]; OnTitleButton(TEXT("Career"), TitleCareer, PC); return; }
 	if (Id == TEXT("Home")) { const TArray<AAntilliaPort*> H = GetTitleHomes(); if (H.IsValidIndex(Arg)) TitleHome = H[Arg]->PortId; return; }
 	if (Id == TEXT("Load"))
 	{
@@ -143,25 +143,53 @@ void AAntilliaShip::OnTitleButton(FName Id, int32 Arg, APlayerController* PC)
 	else { Car->Career = ECareer::Pirate; Eco->Gold = 1500; SetFlagNation(TEXT("PIR")); Eco->Cargo.Add(TEXT("rum"), 20); }
 
 	bTitleOpen = false;
-	bWorldCamInit = false;
-	if (CameraBoom) { CameraBoom->bEnableCameraLag = true; CameraBoom->TargetArmLength = 14000.f; }
-	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { It->Hour = 8.f; break; }
-	SetTimeScale(1.f);
-	SetActorLocation(FVector(Home->Anchorage.X, Home->Anchorage.Y, GetActorLocation().Z));
-	ClearCourse();
-	NearPort = Home; bPortOpen = true; bAnchored = true; PortTab = 0;
+	for (TActorIterator<AAntilliaTimeOfDay> It(GetWorld()); It; ++It) { It->Hour = 8.f; It->TimeScale = 1.f; break; }
+
+	// Startschiff je Laufbahn wie in der ersten Version: Haendler Schoner, Freibeuter Brigantine, Pirat Schaluppe (Zedernholz)
+	const FName StartClass = TitleCareer == 0 ? FName(TEXT("schooner")) : (TitleCareer == 1 ? FName(TEXT("brigantine")) : FName(TEXT("sloop")));
+	AAntilliaShip* N = this;
+	if (ShipClass != StartClass || !ShipDesign.IsNone())
+	{
+		FAntilliaSavedShip O;
+		O.ShipClass = StartClass;
+		O.Name = ShipName.ToString();
+		O.FrameWood = O.PlankWood = TEXT("cedar");
+		O.Location = Home->Anchorage;
+		O.Yaw = (float)GetActorRotation().Yaw;
+		if (AAntilliaShip* New = SpawnSavedShip(O, true))
+		{
+			N = New;
+			const float Scale0 = TimeScaleCache;
+			bShowDebugHud = false;
+			PC->Possess(N);
+			N->bShowDebugHud = true;
+			N->TimeScaleCache = Scale0;
+			N->FleetIndex = 0;
+			N->bPlayerFleet = false;
+			N->TitleTestStep = TitleTestStep;
+			Destroy();
+		}
+	}
+	N->bWorldCamInit = false;
+	if (N->CameraBoom) { N->CameraBoom->bEnableCameraLag = true; N->CameraBoom->TargetArmLength = 14000.f; }
+	N->SetTimeScale(1.f);
+	N->SetActorLocation(FVector(Home->Anchorage.X, Home->Anchorage.Y, N->GetActorLocation().Z));
+	N->ClearCourse();
+	N->NearPort = Home; N->bPortOpen = true; N->bAnchored = true; N->PortTab = 0;
+	N->SetFlagNation(Car->GetPlayerFlag());
+	N->UpdateFleetCargo();
 	Eco->LastTradeText = FString::Printf(TEXT("Willkommen in %s, %s! Kaufe im Markt billige Erzeugnisse und verkaufe sie, wo sie gefragt sind. Auf See: Rechtsklick setzt Kurs."),
 		*Home->PortName.ToString(), *Car->CaptainName);
-	SaveGameState(TEXT("Neues Spiel"));
-	UE_LOG(LogTemp, Display, TEXT("[Titel] Neues Spiel: %s, %s, Heimathafen %s, Schiff %s, %d Taler"), *Car->CaptainName, *Car->GetCareerText().ToString(), *Home->PortName.ToString(), *ShipName.ToString(), Eco->Gold);
+	N->SaveGameState(TEXT("Neues Spiel"));
+	UE_LOG(LogTemp, Display, TEXT("[Titel] Neues Spiel: %s, %s, Heimathafen %s, Schiff %s (%s), %d Taler"), *Car->CaptainName, *Car->GetCareerText().ToString(), *Home->PortName.ToString(), *N->ShipName.ToString(), *N->ShipClass.ToString(), Eco->Gold);
 	static const bool bTest = FParse::Param(FCommandLine::Get(), TEXT("AntilliaTitleTest"));
 	if (bTest)
 	{
 		TitleTestStep = 10;
 		FTimerHandle H1, H2;
-		GetWorldTimerManager().SetTimer(H1, []() { FScreenshotRequest::RequestScreenshot(TEXT("titel_hafen"), true, false); }, 2.f, false);
+		N->GetWorldTimerManager().SetTimer(H1, []() { FScreenshotRequest::RequestScreenshot(TEXT("titel_hafen"), true, false); }, 2.f, false);
 		TWeakObjectPtr<APlayerController> WPC = PC;
-		GetWorldTimerManager().SetTimer(H2, [WPC]() { if (WPC.IsValid()) WPC->ConsoleCommand(TEXT("quit")); }, 4.f, false);
+		N->GetWorldTimerManager().SetTimer(H2, [WPC]() { if (WPC.IsValid()) WPC->ConsoleCommand(TEXT("quit")); }, 4.f, false);
 	}
 }
 
@@ -174,7 +202,7 @@ void AAntilliaHUD::DrawTitle(AAntilliaShip* Ship)
 	UFont* Small = GEngine->GetSmallFont();
 	const FLinearColor Ink(0.945f, 0.917f, 0.847f, 1.f), Dim(0.725f, 0.698f, 0.627f, 1.f), Gold(0.91f, 0.79f, 0.48f, 1.f);
 	// Verlauf von links: dunkel hinter dem Formular, rechts frei auf die Karibik
-	const int32 Steps = 24;
+	const int32 Steps = 120;
 	for (int32 i = 0; i < Steps; ++i)
 	{
 		const float A = FMath::Lerp(0.82f, 0.0f, (float)i / (Steps - 1));
@@ -205,8 +233,8 @@ void AAntilliaHUD::DrawTitle(AAntilliaShip* Ship)
 	for (int32 i = 0; i < 3; ++i)
 	{
 		Button(X, Y, W, 58.f * Sc, TEXT(""), TEXT("Career"), i, Ship->TitleCareer == i);
-		DrawText(CareerNames[i], Ink, X + 12.f * Sc, Y + 6.f * Sc, Font, 1.1f * Sc);
-		DrawText(CareerDesc[i], Dim, X + 12.f * Sc, Y + 32.f * Sc, Small, 1.0f * Sc);
+		DrawText(TitleCareerNames[i], Ink, X + 12.f * Sc, Y + 6.f * Sc, Font, 1.1f * Sc);
+		DrawText(TitleCareerDesc[i], Dim, X + 12.f * Sc, Y + 32.f * Sc, Small, 1.0f * Sc);
 		Y += 64.f * Sc;
 	}
 	if (Ship->TitleCareer == 1)
@@ -215,10 +243,10 @@ void AAntilliaHUD::DrawTitle(AAntilliaShip* Ship)
 		const float Bw = (W - 18.f * Sc) / 4.f;
 		for (int32 i = 0; i < 4; ++i)
 		{
-			Button(X + i * (Bw + 6.f * Sc), Y, Bw, 44.f * Sc, TEXT(""), TEXT("Patron"), i, Ship->TitlePatron == Patrons[i]);
-			const FString N = Patrons[i].ToString();
+			Button(X + i * (Bw + 6.f * Sc), Y, Bw, 44.f * Sc, TEXT(""), TEXT("Patron"), i, Ship->TitlePatron == TitlePatrons[i]);
+			const FString N = TitlePatrons[i].ToString();
 			if (UTexture2D* F = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *N, *N))) DrawTexture(F, X + i * (Bw + 6.f * Sc) + 8.f * Sc, Y + 10.f * Sc, 36.f * Sc, 24.f * Sc, 0, 0, 1, 1);
-			DrawText(UAntilliaCareer::NationName(Patrons[i]), Ink, X + i * (Bw + 6.f * Sc) + 50.f * Sc, Y + 12.f * Sc, Small, 1.0f * Sc);
+			DrawText(UAntilliaCareer::NationName(TitlePatrons[i]), Ink, X + i * (Bw + 6.f * Sc) + 50.f * Sc, Y + 12.f * Sc, Small, 1.0f * Sc);
 		}
 		Y += 54.f * Sc;
 	}

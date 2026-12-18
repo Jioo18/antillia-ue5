@@ -104,6 +104,8 @@ void AAntilliaTimeOfDay::ApplyLighting()
 		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent()))
 		{
 			L->SetIntensity(SunLux * FMath::Clamp(SunHeight * 4.f + 0.15f, 0.f, 1.f));
+			// Tiefe Sonne: goldenes Abend- und Morgenlicht
+			L->SetLightColor(FMath::Lerp(FLinearColor(1.f, 0.58f, 0.32f), FLinearColor::White, FMath::Clamp(SunHeight * 3.5f, 0.f, 1.f)));
 		}
 	}
 	if (Moon)
