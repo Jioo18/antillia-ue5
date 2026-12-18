@@ -32,8 +32,9 @@ inline void AntilliaCalcTangents(const TArray<FVector>& V, const TArray<int32>& 
 	int32 NumGroups = 0;
 	for (int32 G : Group) NumGroups = FMath::Max(NumGroups, G + 1);
 
-	TArray<FVector3f> GroupN, SumX, SumY;
+	TArray<FVector3f> GroupN, SumX, SumY, VertN;
 	GroupN.SetNumZeroed(NumGroups);
+	VertN.SetNumZeroed(NumV);
 	SumX.SetNumZeroed(NumV);
 	SumY.SetNumZeroed(NumV);
 	const bool bUV = UV.Num() == NumV;
@@ -81,16 +82,34 @@ inline void AntilliaCalcTangents(const TArray<FVector>& V, const TArray<int32>& 
 		for (int32 k = 0; k < 3; ++k)
 		{
 			if ((k == 1 && C[1] == C[0]) || (k == 2 && (C[2] == C[0] || C[2] == C[1]))) continue;
+			VertN[C[k]] += Nrm;
 			SumX[C[k]] += Tx;
 			SumY[C[k]] += Ty;
 		}
 	}
 
+	// Knickwinkel: deckungsgleiche Eckpunkte werden nur geglaettet, wenn ihre eigenen Flaechen weniger als ~55 Grad
+	// auseinanderliegen. Sonst behaelt jede Flaeche ihre Normale (Kanten von Quadern, Pfortenrahmen, Leisten bleiben
+	// scharf, statt wie Kissen weich auszusehen).
+	TArray<int32> First, Next;
+	First.Init(-1, NumGroups);
+	Next.Init(-1, NumV);
+	for (int32 i = NumV - 1; i >= 0; --i) { Next[i] = First[Group[i]]; First[Group[i]] = i; }
+	for (FVector3f& Vn : VertN) Vn.Normalize();
+	const float CreaseCos = 0.57f;
+
 	OutN.SetNumUninitialized(NumV);
 	OutTan.SetNumUninitialized(NumV);
 	for (int32 i = 0; i < NumV; ++i)
 	{
-		FVector3f Z = GroupN[Group[i]];
+		FVector3f Z = FVector3f::ZeroVector;
+		if (Next[First[Group[i]]] == -1) Z = GroupN[Group[i]]; // allein in der Gruppe
+		else
+		{
+			for (int32 m = First[Group[i]]; m != -1; m = Next[m])
+				if ((VertN[m] | VertN[i]) > CreaseCos) Z += VertN[m];
+			if (Z.IsNearlyZero()) Z = VertN[i];
+		}
 		FVector3f X = SumX[i];
 		X.Normalize();
 		Z.Normalize();

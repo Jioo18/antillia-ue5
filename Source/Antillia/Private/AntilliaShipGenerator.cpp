@@ -199,36 +199,58 @@ float UAntilliaShipGenerator::SheerAt(float U) const
 
 float UAntilliaShipGenerator::HalfBeamAt(float U, float Z) const
 {
-	// Grundriss in Hoehe der Wasserlinie
-	// Bug voll und rund (Bugspanten der Zeit), unter Wasser scharf; Heck laeuft zum Spiegel zusammen
-	float Plan = U >= 0.f ? FMath::Pow(FMath::Max(0.f, 1.f - FMath::Pow(U, 2.6f)), 0.7f) : 1.f - FMath::Pow(-U, 3.2f) * 0.5f;
+	// Rumpf aus Spantquerschnitten (nach Linienrissen von Fregatten und Linienschiffen um 1780-1805):
+	//  - groesste Breite knapp ueber der Wasserlinie (Hoehe der unteren Barkhoelzer)
+	//  - darueber Einzug der Bordwand (Tumblehome), bei Linienschiffen staerker
+	//  - darunter runde Kimm mit etwas Aufkimmung mittschiffs, zu den Enden V-foermige, hohle Spanten
+	//  - Bug oben voll und rund, unter Wasser scharf; achtern laeuft das Unterwasserschiff in den Achtersteven,
+	//    oben bleibt der Spiegel breit (Gillung / Counter dazwischen)
+	const float Rail = FMath::Max(RailHeightAt(U), 1.f);
+	const float Zmb = (P.GunDecks >= 1 ? 0.22f : 0.18f) * DeckZ;      // Hoehe der groessten Breite
+	const float Hup = FMath::Clamp((Z - Zmb) / FMath::Max(1.f, Rail - Zmb), 0.f, 1.f);
+	const float Au = FMath::Abs(U);
+
+	// Grundriss in Hoehe der groessten Breite
+	float Plan;
+	if (U >= 0.f) Plan = FMath::Pow(FMath::Max(0.f, 1.f - FMath::Pow(U, 2.6f)), 0.7f);
+	else
+	{
+		// achtern: oben breiter Spiegel (0.55 B), zur Wasserlinie hin enger (Gillung zieht zum Steven)
+		const float Hz = FMath::Clamp(Z / Rail, -1.f, 1.f);
+		const float EndW = FMath::Lerp(0.16f, 0.56f, SmoothStep01(-0.05f, 0.55f, Hz));
+		Plan = 1.f - FMath::Pow(Au, 3.0f) * (1.f - EndW);
+	}
 	Plan = FMath::Max(Plan, 0.f);
 
 	float W;
-	if (Z < 0.f)
+	if (Z >= Zmb)
 	{
-		const float Dl = FMath::Max(KeelDepthAt(U), 1.f);
-		const float K = FMath::Clamp(-Z / Dl, 0.f, 1.f);          // 0 Wasserlinie .. 1 Kiel
-		const float E = FMath::Lerp(3.5f, 1.3f, FMath::Pow(FMath::Abs(U), 1.2f)); // Mitte voll, Enden scharf
-		float Under = Plan;
-		if (U < 0.f)
-		{
-			const float Run = FMath::Pow(-U, 6.f);                 // Achterschiff laeuft zum Ruder hin zusammen
-			Under *= 1.f - FMath::Min(1.f, K * 8.f) * Run * 0.97f;
-			Under *= 1.f - K * FMath::Pow(-U, 1.6f) * 0.5f;
-		}
-		else
-		{
-			Under *= 1.f - K * FMath::Pow(U, 1.6f) * 0.6f;
-		}
-		W = Under * (1.f - FMath::Pow(K, E));
+		const float Tum = P.GunDecks >= 2 ? 0.19f : (P.GunDecks == 1 ? 0.13f : 0.08f);
+		const float Tumble = 1.f - Tum * FMath::Pow(Hup, 1.7f);
+		const float Flare = 0.10f * Hup * FMath::Max(U - 0.6f, 0.f) / 0.4f;   // ausfallender Bug
+		W = Plan * (Tumble + Flare);
 	}
 	else
 	{
-		const float H = FMath::Clamp(Z / FMath::Max(RailHeightAt(U), 1.f), 0.f, 1.f);
-		const float Tumble = 1.f - 0.22f * H * H;                                       // Einzug der Bordwand (tumblehome)
-		const float Flare = 0.10f * H * FMath::Max(U - 0.6f, 0.f) / 0.4f;           // ausfallender Bug
-		W = Plan * (Tumble + Flare);
+		const float Dl = FMath::Max(KeelDepthAt(U), 1.f);
+		const float K = FMath::Clamp((Zmb - Z) / (Zmb + Dl), 0.f, 1.f);          // 0 groesste Breite .. 1 Kiel
+		const float Kw = FMath::Clamp(-Z / Dl, 0.f, 1.f);                        // 0 Wasserlinie .. 1 Kiel
+		float Under = Plan;
+		if (U < 0.f)
+		{
+			const float Run = FMath::Pow(Au, 6.f);                                  // Achterschiff laeuft zum Ruder hin zusammen
+			Under *= 1.f - FMath::Min(1.f, Kw * 8.f) * Run * 0.95f;
+			Under *= 1.f - Kw * FMath::Pow(Au, 1.6f) * 0.5f;
+		}
+		else
+		{
+			Under *= 1.f - Kw * FMath::Pow(U, 1.5f) * 0.65f;
+		}
+		// Spantform: mittschiffs runde Kimm (p hoch, q < 1), an den Enden V-foermig
+		const float Ex = FMath::Pow(Au, 1.3f);
+		const float Pp = FMath::Lerp(2.5f, 1.5f, Ex);
+		const float Qq = FMath::Lerp(0.72f, 1.05f, Ex);
+		W = Under * FMath::Pow(FMath::Max(0.f, 1.f - FMath::Pow(K, Pp)), Qq);
 	}
 	return FMath::Max(W * B * 0.5f, 8.f);
 }
@@ -401,7 +423,7 @@ void UAntilliaShipGenerator::BuildHull()
 	// Hoehenstufen: gleichmaessig + doppelte Kanten an Farbgrenzen (harte Uebergaenge)
 	struct FLevel { float Z; float ColorZ; };
 	TArray<FLevel> Levels;
-	const int32 NZ = 44;
+	const int32 NZ = 72;
 	for (int32 j = 0; j <= NZ; ++j)
 	{
 		const float Z = FMath::Lerp(-KeelMax, RailMax, (float)j / NZ);
@@ -420,7 +442,9 @@ void UAntilliaShipGenerator::BuildHull()
 	}
 	Levels.Sort([](const FLevel& A, const FLevel& Bb) { return A.Z < Bb.Z; });
 
-	const int32 NS = 56;
+	const int32 NS = 128;
+	// Spantabstand: an Bug und Heck enger (dort aendert sich die Form schnell)
+	auto StationU = [](int32 I, int32 N) { const float T = (float)I / N; return FMath::Lerp(-1.f + 2.f * T, -FMath::Cos(PI * T), 0.55f); };
 	const int32 NL = Levels.Num();
 	for (int32 SideIdx = 0; SideIdx < 2; ++SideIdx)
 	{
@@ -428,7 +452,7 @@ void UAntilliaShipGenerator::BuildHull()
 		const int32 Base = Hull.V.Num();
 		for (int32 i = 0; i <= NS; ++i)
 		{
-			const float U = -1.f + 2.f * i / NS;
+			const float U = StationU(i, NS);
 			for (int32 j = 0; j < NL; ++j)
 			{
 				// Ueber der Wasserlinie folgen Baender und Plankengaenge dem Sprung (Farbe bleibt an ihrer Hoehenstufe: harte Kanten)
@@ -451,7 +475,7 @@ void UAntilliaShipGenerator::BuildHull()
 	// Deck, Schanzkleid innen und Reling
 	const FLinearColor DeckCol = WithRough(Pt.Deck, 0.85f);
 	const FLinearColor TrimCol = WithRough(Pt.Trim, 0.7f);
-	const int32 ND = 40;
+	const int32 ND = 90;
 	TArray<int32> DeckL, DeckR, InL, InR, TopOutL, TopOutR, TopInL, TopInR;
 	for (int32 i = 0; i <= ND; ++i)
 	{
