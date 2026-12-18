@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antillia – War in the Caribbean</title>
+<meta name="claude:search" content="Antillia – War in the Caribbean ist ein 3D-Segelspiel im Browser, angesiedelt in der Karibik um 1715. Man segelt mit Wind, Tag und Nacht über eine Karte mit 50 Häfen, treibt Handel, baut Schiffe aus verschiedenen Hölzern, lackiert sie, entwirft eine eigene Flagge und führt seine Flotte in Echtzeit-Seegefechte. Ein Age-of-Sail-Spiel mit Händler-, Freibeuter- und Piratenlaufbahn.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f1ead8;--dim:#b9b2a0;--panel:rgba(12,22,26,.86);--panel2:rgba(20,34,38,.94);--line:rgba(241,234,216,.16);--acc:#3fd0b8;--red:#e0553f;--gold:#e8c46a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#06121a;color:var(--ink);font:16px/1.45 'Alegreya Sans',system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1,h2,h3{font-family:'IM Fell English SC',Georgia,serif;font-weight:400;margin:0 0 .4em;line-height:1.05}
+button{font:inherit;color:var(--ink);background:rgba(241,234,216,.08);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:hover:not(:disabled){background:rgba(63,208,184,.16);border-color:rgba(63,208,184,.5)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+button.on{background:rgba(63,208,184,.24);border-color:var(--acc)}
+button.go{background:var(--acc);color:#06201c;border-color:var(--acc);font-weight:700}
+button.go:hover:not(:disabled){background:#62e2cc}
+button.warn{background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+button.big{width:100%;font-size:18px;min-height:50px;margin-top:10px}
+input,select{font:inherit;font-size:16px;color:var(--ink);background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%}
+input[type=color]{width:46px;height:40px;padding:2px;flex:none}
+label{display:block;font-size:14px;color:var(--dim);margin:12px 0 5px}
+.hint{font-size:14px;color:var(--dim);margin:6px 0}
+.bar{display:block;height:5px;background:rgba(255,255,255,.12);border-radius:3px;overflow:hidden;margin-top:3px}
+.bar b{display:block;height:100%;background:#6ad37a}.bar.sl b{background:#efe6d2}.bar.cr b{background:#6aa8e8}
+#loading{position:fixed;inset:0;display:grid;place-items:center;font:28px 'IM Fell English SC',serif;color:var(--ink);background:#06121a;z-index:50}
+/* Beschriftungen */
+#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;left:0;top:0;white-space:nowrap;font-size:14px;text-shadow:0 1px 3px #000,0 0 8px #000;display:flex;align-items:center;gap:5px}
+.lab i{width:9px;height:9px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,.6)}
+.lab.port{pointer-events:auto;cursor:pointer;font-family:'IM Fell English SC',serif;font-size:17px;padding:2px 8px;background:rgba(8,16,20,.55);border-radius:12px}
+.lab.port b{font-weight:400}.lab.port:hover{background:rgba(63,208,184,.35)}
+.lab.ship{font-size:12px;color:#e8e2d0;opacity:.9}.lab.ship.pirate{color:#ff9c8a}.lab.ship.navy{color:#cfe0ff}
+.blab{position:absolute;left:0;top:0;text-align:center;font-size:13px;text-shadow:0 1px 3px #000;min-width:90px}
+.blab .bar{width:80px;margin:2px auto}.blab.foe .n{color:#ffb0a0}.blab.own .n{color:#b8fff0}.blab.sel .n{font-weight:700;text-decoration:underline}
+.blab .st{display:block;font-size:12px;color:var(--gold)}
+/* HUD */
+#hud,#bhud{display:none}#hud.on,#bhud.on{display:block}
+.top{position:fixed;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 12px;max-width:calc(100vw - 20px);backdrop-filter:blur(6px)}
+.top .v{display:flex;flex-direction:column;line-height:1.1;font-size:13px;color:var(--dim)}.top .v b{font-size:17px;color:var(--ink);font-weight:500}
+.seg{display:flex;gap:3px}.seg button{min-height:34px;padding:4px 9px;font-size:14px}
+.wind{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;position:relative;flex:none}
+.wind svg{transition:transform .3s}
+#hcareer{display:flex;gap:8px;align-items:center}#hcareer span{display:flex;flex-direction:column;line-height:1.1}#hcareer small{color:var(--dim);font-size:12px}
+.flagimg{border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.6);display:inline-block;vertical-align:middle}
+#hfleet{position:fixed;left:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;width:200px}
+.fc{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:14px}.fc small{display:block;color:var(--dim);font-size:12px}
+#hbtns{position:fixed;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;align-items:stretch}
+#hbtns button{background:var(--panel)}
+#henter{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);font-size:18px}
+#hhelp{position:fixed;right:10px;top:120px;font-size:13px;color:var(--dim);background:var(--panel);border-radius:10px;padding:8px 10px;max-width:240px;border:1px solid var(--line)}
+#toasts{position:fixed;top:74px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none;z-index:30;width:min(560px,90vw)}
+.toast{background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--acc);padding:8px 14px;border-radius:8px;transition:opacity .8s;font-size:15px}
+.toast.warn{border-left-color:var(--red)}.toast.good{border-left-color:var(--gold)}.toast.out{opacity:0}
+/* Gefecht */
+#bcmd{position:fixed;left:50%;transform:translateX(-50%);bottom:196px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px;max-width:calc(100vw - 20px)}
+#bcmd .grp{display:flex;gap:3px;align-items:center}#bcmd .grp>span{font-size:12px;color:var(--dim);margin-right:4px}
+#bcmd button{min-height:36px;padding:4px 10px;font-size:14px}
+#bcards{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;display:flex;gap:6px;max-width:calc(100vw - 20px);overflow-x:auto}
+.bcard{width:170px;flex:none;text-align:left;background:var(--panel);display:flex;flex-direction:column;padding:6px 9px;font-size:14px;line-height:1.2}
+.bcard small{color:var(--dim);font-size:12px}.bcard.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}.bcard.dead{opacity:.35}
+.bcard .rl{display:flex;gap:4px;margin-top:4px}.bcard .rl i{display:block;height:4px;background:var(--gold);border-radius:2px;flex:1;max-width:50%}
+.bcard .am{font-size:12px;color:var(--dim);margin-top:3px}
+#bhelp{position:fixed;left:10px;top:80px;font-size:13px;color:var(--dim);background:var(--panel);border-radius:10px;padding:8px 10px;max-width:250px;border:1px solid var(--line)}
+#hud .help,#bhud .help{cursor:pointer}.help.off{display:none!important}
+
+.bar.mo b{background:#e8c46a}.bar.wa b{background:#4aa3df}.bar.gu b{background:#c9c2b0}.bar.rl2 b{background:#e8c46a}
+.ch{font-style:normal;font-size:12px;padding:1px 7px;border-radius:8px;background:rgba(255,255,255,.12);white-space:nowrap}.ch.warn{background:rgba(232,196,106,.25);color:#ffe2a0}.ch.bad{background:rgba(224,85,63,.35);color:#ffc4b8}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.bcard{width:205px}.bcard .cg,.dgrid,.igrid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 6px;align-items:center;font-size:12px;margin-top:4px}
+.bcard .cg span,.dgrid span,.igrid span{color:var(--dim)}.bcard .cg em,.dgrid em,.igrid em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.bcard .cg .bar,.dgrid .bar,.igrid .bar{margin:0}
+.bcard .rl{display:flex;gap:4px}.bcard .rl i{display:block;height:5px;background:var(--gold);border-radius:2px;max-width:50%}
+#bdetail{position:fixed;right:10px;top:80px;width:280px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:none;z-index:5}
+#bhud.on~#bdetail{display:block}
+#bdetail .dh{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:8px}#bdetail .dh b{display:block;font-size:17px}#bdetail .dh small{color:var(--dim);font-size:12px}
+#bdetail .dh.foe b{color:#ffb0a0}#bdetail .dgrid{font-size:13px;gap:4px 8px;margin-top:8px}#bdetail .dl{font-size:13px;color:var(--dim);margin:6px 0 0}
+.blab .bar{height:4px;margin:1px auto}
+#chart{background:#d9c9a0;z-index:15}#chartcv{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.chbar{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:rgba(58,38,20,.88);color:#f3e7c9;border-radius:12px;padding:8px 12px}
+.chbar h2{margin:0;font-size:24px;flex:1;min-width:200px}.chbar .leg{display:flex;gap:10px;flex-wrap:wrap;font-size:13px}.chbar .leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;border:1px solid #2a1a0c;vertical-align:-1px}
+.chhint{position:absolute;left:10px;bottom:6px;color:#3a2614;font-size:13px;margin:0;background:rgba(230,218,186,.8);padding:4px 8px;border-radius:6px}
+#charttip{position:absolute;display:none;width:250px;background:rgba(250,242,222,.97);color:#2a1a0c;border:1px solid #6b4a2a;border-radius:8px;padding:8px 10px;font-size:13px;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+#charttip b{display:block;font:18px 'IM Fell English SC',serif}#charttip span{display:block}#charttip small{color:#6b4a2a}
+#inv{position:fixed;top:0;right:0;bottom:0;width:min(440px,100vw);background:#0f1c24;box-shadow:-8px 0 24px rgba(0,0,0,.4);border-left:1px solid var(--line);z-index:18;overflow:auto;padding:16px;transform:translateX(105%);transition:transform .25s}
+#inv.on{transform:none}.ihead{display:flex;justify-content:space-between;align-items:center}.ihead h2{font-size:32px;margin:0}
+.ikpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}.ikpi div{background:rgba(255,255,255,.05);border-radius:10px;padding:8px 10px}.ikpi b{display:block;font-size:22px;color:var(--gold);font-weight:500}.ikpi span{font-size:13px;color:var(--dim)}
+.capbar{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin:8px 0 14px}.capbar b{display:block;height:100%;background:var(--gold)}
+.ishp{background:rgba(255,255,255,.04);border-radius:10px;padding:8px 10px;margin:8px 0}.ist b{display:block}.ist small{color:var(--dim)}
+.fc .igrid{font-size:12px}
+#selbox{position:fixed;border:1px solid var(--acc);background:rgba(63,208,184,.12);display:none;pointer-events:none}
+/* Overlays */
+.overlay{position:fixed;inset:0;display:none;z-index:20}.overlay.on{display:block}
+#port{background:linear-gradient(180deg,rgba(6,16,20,.9),rgba(6,16,20,.96));overflow:auto;padding:16px}
+.phead{display:flex;gap:14px;align-items:center;flex-wrap:wrap;max-width:1240px;margin:0 auto}
+.phead h1{font-size:44px;margin:0}.phead p{margin:0;color:var(--dim)}.phead>div:nth-child(2){flex:1}
+.pstat{display:flex;gap:14px;color:var(--gold);flex-wrap:wrap}
+.ptabs{display:flex;gap:6px;flex-wrap:wrap;max-width:1240px;margin:14px auto 10px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.ptabs button{font-family:'IM Fell English SC',serif;font-size:19px}
+.pbody{max-width:1240px;margin:0 auto}
+.tbl{width:100%;border-collapse:collapse;font-size:15px}.tbl th{text-align:left;color:var(--dim);font-weight:500;border-bottom:1px solid var(--line);padding:6px}
+.tbl td{padding:5px 6px;border-bottom:1px solid rgba(255,255,255,.05)}.tb{display:flex;gap:3px;flex-wrap:wrap}.tb button{min-height:32px;padding:2px 8px;font-size:13px}
+em.cheap,em.dear{font-style:normal;font-size:12px;padding:1px 6px;border-radius:8px;margin-left:4px}em.cheap{background:rgba(106,211,122,.2);color:#9be8a6}em.dear{background:rgba(232,196,106,.2);color:var(--gold)}
+.yard,.fleet{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1.3fr);gap:16px}
+.tav,.off{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.col.list{display:flex;flex-direction:column;gap:5px}
+.cls{text-align:left;display:flex;flex-direction:column;gap:1px}.cls span{font-size:13px;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}.chips button{min-height:34px;padding:4px 10px;font-size:14px}
+.sw{display:flex;gap:5px;flex-wrap:wrap;align-items:center}.sw button{width:34px;height:34px;min-height:34px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.25)}.sw button.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.kv{width:100%;font-size:15px;margin-top:10px;border-collapse:collapse}.kv td{padding:3px 0;border-bottom:1px solid rgba(255,255,255,.06)}.kv td:last-child{text-align:right;color:var(--gold)}
+.pvslot{width:100%;aspect-ratio:1.4;border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#3d6f86,#0f2833 70%)}
+.pv{width:100%;height:100%;display:block}
+.rep{display:flex;gap:8px;align-items:center;margin:6px 0;font-size:14px}.rep .bar{width:70px;flex:none}.rep>span:last-child{margin-left:auto;color:var(--dim)}
+.repbar{position:relative;width:110px;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--red),#666,var(--acc));flex:none}.repbar b{position:absolute;top:-4px;width:4px;height:14px;background:#fff;border-radius:2px;margin-left:-2px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.tip{background:rgba(255,255,255,.04);border-radius:8px;padding:8px 10px;margin:6px 0}
+.chk{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:15px}.chk input{width:20px;height:20px}
+#flagcv{width:160px;border-radius:3px;box-shadow:0 2px 8px rgba(0,0,0,.6)}
+#modal{background:rgba(0,0,0,.45);display:none;place-items:center;z-index:40}#modal.on{display:grid}
+#modal .box{background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:22px;width:min(560px,92vw);max-height:86vh;overflow:auto;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#modal h2{font-size:34px}#modal .btns{display:flex;gap:8px;justify-content:flex-end;margin-top:14px;flex-wrap:wrap}
+#modal .warn{color:#ff9c8a}#modal button.warn{color:#fff}.prize{margin:6px 0}
+/* Titel */
+#title{display:none;place-items:center;padding:16px;overflow:auto;background:linear-gradient(90deg,rgba(4,12,16,.82),rgba(4,12,16,.25) 60%,transparent)}
+#title.on{display:grid;justify-items:start}
+.tbox{width:min(520px,94vw);margin-left:max(0px,4vw)}
+.tbox h1{font-size:clamp(56px,9vw,96px);letter-spacing:.01em;text-shadow:0 4px 30px rgba(0,0,0,.6)}
+.tbox .sub{font-size:20px;color:var(--ink);margin:-8px 0 14px;text-shadow:0 2px 6px #000}
+.cars{display:grid;gap:6px}.cars button{text-align:left;display:flex;flex-direction:column;background:rgba(6,16,20,.7)}.cars span{font-size:14px;color:var(--dim)}
+.nats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.nats button{display:flex;gap:8px;align-items:center;background:rgba(6,16,20,.7)}
+#tcont{margin-bottom:6px}
+@media(max-width:900px){#bdetail{width:220px;top:auto;bottom:250px}.yard,.fleet,.tav,.off{grid-template-columns:minmax(0,1fr)}#hfleet{display:none}#hhelp,#bhelp{display:none}.phead h1{font-size:34px}}
+@media(prefers-reduced-motion:reduce){.toast,.wind svg{transition:none}}
+.tbox .sub2{font-family:Georgia,serif;font-style:italic;letter-spacing:.18em;text-transform:uppercase;color:#e8c97a;margin:-6px 0 8px;font-size:18px}
+</style>
+</head>
+<body>
+<div id="loading">Antillia wird geladen…</div>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="selbox"></div>
+
+<div id="hud">
+  <div class="top">
+    <div id="hcareer"></div>
+    <div class="v">Datum<b id="hdate"></b></div>
+    <div class="v">Uhrzeit<b id="hclock"></b></div>
+    <div class="v">Taler<b id="hgold"></b></div>
+    <div class="v">Ladung<b id="hcargo"></b></div>
+    <div class="v">Besatzung<b id="hcrew"></b></div>
+    <div class="wind" title="Windrichtung"><svg id="hwind" width="26" height="26" viewBox="0 0 26 26"><path d="M13 2 L19 20 L13 16 L7 20 Z" fill="#e8c46a"/></svg></div>
+    <div class="v">Wind<b id="hwinds" style="font-size:14px"></b></div>
+    <div class="seg" id="hspeed"><button data-ts="0">Pause</button><button data-ts="1">1×</button><button data-ts="2">2×</button><button data-ts="4">4×</button></div>
+  </div>
+  <div id="hfleet"></div>
+  <div id="hbtns"><button id="hmap">Seekarte (M)</button><button id="hinv">Inventar (I)</button><button id="hcenter">Zur Flotte (F)</button><button id="hsave">Speichern</button><button id="hsound">Ton an</button></div>
+  <button id="henter" class="go" style="display:none"></button>
+  <div id="hhelp" class="help" title="Klicken zum Ausblenden">M: Seekarte · I: Inventar · Klick auf Meer: Kurs setzen · Klick auf Hafen- oder Schiffsnamen: ansteuern/verfolgen · Rechte Maustaste: Kamera drehen · Linke Maustaste ziehen: Karte schieben · Mausrad: Zoom · Leertaste: Pause</div>
+</div>
+
+<div id="bhud">
+  <div class="top" id="btop">
+    <h3 style="margin:0;font-size:22px">Seegefecht</h3>
+    <div class="wind" title="Windrichtung"><svg id="bwind" width="26" height="26" viewBox="0 0 26 26"><path d="M13 2 L19 20 L13 16 L7 20 Z" fill="#e8c46a"/></svg></div>
+    <div class="seg" id="bspeed"><button data-sp="0">Pause</button><button data-sp="1">1×</button><button data-sp="2">2×</button><button data-sp="3">3×</button></div>
+    <button data-cmd="sound">Ton an</button>
+    <button data-cmd="retreat" id="bretreat" disabled>Rückzug</button>
+  </div>
+  <div id="bcmd">
+    <div class="grp"><span>Munition</span><button data-ammo="round">Rundkugel</button><button data-ammo="chain">Kettenkugel</button><button data-ammo="grape">Kartätsche</button></div>
+    <div class="grp"><span>Segel</span><button data-sail="1">Voll</button><button data-sail="0.6">Gefecht</button><button data-sail="0.12">Beidrehen</button></div>
+    <div class="grp"><span>Befehle</span><button data-cmd="all">Alle wählen</button><button data-cmd="line">Kiellinie</button><button data-cmd="free">Frei angreifen</button><button data-cmd="hold">Feuer halten</button><button data-cmd="board">Entern</button></div>
+  </div>
+  <div id="bcards"></div>
+  <div id="bhelp" class="help" title="Klicken zum Ausblenden">Linksklick/Ziffern: Schiff wählen · Ziehen: Rahmenauswahl · Rechtsklick aufs Meer: Kurs · Rechtsklick auf Gegner: Angriff · Rechte Maustaste ziehen: Kamera · WASD/QE: Kamera bewegen · F: Schiff folgen · Leertaste: Pause<br>Breitseiten feuern automatisch, sobald ein Gegner seitlich in Reichweite ist. Gegen den Wind kommt kein Rahsegler voran.</div>
+</div>
+
+<div id="bdetail"></div>
+<div id="chart" class="overlay"><canvas id="chartcv"></canvas><div id="charttip"></div><div class="chbar"><h2>Seekarte der Westindischen Inseln</h2><div class="leg"><span><i style="background:#c8102e"></i>England</span><span><i style="background:#f1bf00"></i>Spanien</span><span><i style="background:#f4efe2"></i>Frankreich</span><span><i style="background:#f07c00"></i>Niederlande</span><span><i style="background:#c60c30"></i>Dänemark</span><span><i style="background:#222"></i>Piraten</span></div><button id="chartme">Zur Flotte</button><button id="chartclose" class="go">Schließen (M)</button></div><p class="chhint">Klick auf Hafen oder Meer: Kurs setzen · Ziehen: verschieben · Mausrad: Zoom · Die Flotte segelt weiter, während die Karte offen ist.</p></div>
+<div id="inv"></div>
+<div id="port" class="overlay"></div>
+<div id="modal" class="overlay"></div>
+<div id="toasts"></div>
+<div id="title" class="overlay"><div class="tbox"><h1>Antillia</h1><p class="sub2">War in the Caribbean</p><p class="sub">Segel, Handel und Kanonen in der Karibik, anno 1715</p><div id="tcont"></div><div id="tform"></div></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="data.js"></script>
+<script src="gfx.js"></script>
+<script src="world.js"></script>
+<script src="ui.js"></script>
+<script src="battle.js"></script>
+<script src="chart.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
