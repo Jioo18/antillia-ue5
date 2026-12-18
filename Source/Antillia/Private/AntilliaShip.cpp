@@ -795,6 +795,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		Generator->UpdateSails(Brace, Fill, SetAmount, Rel);
 		// Stueckpforten: auf See zu, im Gefecht offen mit ausgerannten Kanonen
 		Generator->SetPortsOpen(IsBattleMode() || bStudioPortsOpen);
+		Generator->SetSternName(ShipName.ToString());
 	}
 
 	// Brand und Explosion sichtbar machen

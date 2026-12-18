@@ -31,6 +31,7 @@ void AAntilliaShip::StudioTest(APlayerController* PC)
 	const FView Views[] = {
 		{ TEXT("seite"), FVector(0.02f, 1.25f, 0.18f), FVector(0.02f, 0.f, 0.20f), 50.f },
 		{ TEXT("bug"),   FVector(1.00f, 0.55f, 0.14f), FVector(0.32f, 0.f, 0.10f), 45.f },
+		{ TEXT("galion"), FVector(0.66f, 0.58f, 0.08f), FVector(0.50f, 0.f, 0.12f), 40.f },
 		{ TEXT("heck"),  FVector(-1.00f, 0.55f, 0.18f), FVector(-0.35f, 0.f, 0.12f), 45.f },
 		{ TEXT("deck"),  FVector(-0.46f, -0.03f, 0.25f), FVector(0.30f, 0.f, 0.08f), 65.f },
 		{ TEXT("takel"), FVector(0.10f, 0.30f, 0.05f), FVector(0.f, 0.f, 0.55f), 70.f },

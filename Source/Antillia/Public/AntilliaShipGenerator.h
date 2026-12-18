@@ -119,6 +119,8 @@ public:
 	/** Stueckpforten: zu (Deckel geschlossen, Kanonen eingeholt) auf See, offen mit ausgerannten Kanonen im Gefecht */
 	void SetPortsOpen(bool bOpen);
 	bool ArePortsOpen() const { return bPortsOpen; }
+	/** Name am Heck (goldene Buchstaben unter den Kajuetfenstern) */
+	void SetSternName(const FString& Name);
 
 private:
 	struct FMastInfo
@@ -140,6 +142,13 @@ private:
 	float SheerAt(float U) const;
 	/** Hoehe der Pfortenmitte einer Batterie (k = 0 unterste) */
 	float GunRowZ(int32 K) const;
+	/** Hoehen der Heckfensterreihen (Kajueten); dieselben Hoehen fuer die Seitengalerien */
+	TArray<float> SternTierZ() const;
+	/** Galion: Punkt auf der Vorderkante des Kniees (T 0 = Wasserlinie am Steven, 1 = Spitze unter der Galionsfigur) */
+	FVector KneePoint(float T) const;
+	/** Hoehe, in der der Bugspriet ueber den Vorsteven geht */
+	float BowspritStemZ() const;
+	float StemX(float Z) const;
 	void BuildFittings();
 
 	void BuildHull();
@@ -167,4 +176,6 @@ private:
 	int32 YardVertexCount = 0;
 	bool bSailsFurledBuilt = false;
 	bool bPortsOpen = false;
+	FString SternNameShown, SternNameRaw;
+	UPROPERTY(Transient) TObjectPtr<class UTextRenderComponent> SternNameText;
 };
