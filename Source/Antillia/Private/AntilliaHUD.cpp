@@ -1044,6 +1044,7 @@ void AAntilliaHUD::DrawEncounter(AAntilliaShip* Ship)
 
 void AAntilliaHUD::DrawBattleStatus(AAntilliaShip* Ship)
 {
+	if (Ship->bLootOpen) { DrawLoot(Ship); return; }
 	const float Sc = Canvas->ClipY / 1080.f;
 	UFont* Font = GEngine->GetLargeFont();
 	if (Ship->IsBattleResultOpen())

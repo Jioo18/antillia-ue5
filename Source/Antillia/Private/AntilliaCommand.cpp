@@ -18,6 +18,7 @@
 #include "AntilliaTimeOfDay.h"
 #include "AntilliaWorldTerrain.h"
 #include "AntilliaTypes.h"
+#include "AntilliaSave.h"
 #include "CanvasItem.h"
 #include "RenderUtils.h"
 #include "Engine/Canvas.h"
@@ -59,6 +60,14 @@ namespace
 	{
 		const FString N = Nation.ToString();
 		return LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("/Game/Textures/Flags/T_Flag_%s.T_Flag_%s"), *N, *N));
+	}
+
+	FString BcGoodName(FName Id)
+	{
+		static TWeakObjectPtr<UDataTable> Tab;
+		if (!Tab.IsValid()) Tab = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/DT_Goods.DT_Goods"));
+		const FGoodRow* R = Tab.IsValid() ? Tab->FindRow<FGoodRow>(Id, TEXT("Beute"), false) : nullptr;
+		return R ? R->DisplayName.ToString() : Id.ToString();
 	}
 
 	void BcToast(const FString& S, const FColor& C = FColor(240, 210, 120))
@@ -458,12 +467,13 @@ void AAntilliaShip::BattleCmdTest(APlayerController* PC)
 	if (!bTest || !IsPlayerControlled()) return;
 	const double T = FPlatformTime::Seconds();
 	static double T0 = 0.0;
+	static int32 TStep = 0; // ueber Schiffswechsel hinweg (wird das Flaggschiff genommen, fuehrt das naechste)
 	if (!IsBattleMode())
 	{
 		UAntilliaBattle* B = GetGameInstance()->GetSubsystem<UAntilliaBattle>();
-		if (CmdTestStep == 0 && GetWorld()->GetTimeSeconds() > 5.f && B && B->Report.IsEmpty() && !B->bReturning)
+		if (TStep == 0 && GetWorld()->GetTimeSeconds() > 5.f && B && B->Report.IsEmpty() && !B->bReturning)
 		{
-			CmdTestStep = 1;
+			TStep = 1;
 			const FVector Me = GetActorLocation(), F = GetActorForwardVector(), R = GetActorRightVector();
 			const FName Esc[2] = { TEXT("brig"), TEXT("schooner") };
 			const TCHAR* EscN[2] = { TEXT("Mercure"), TEXT("Alouette") };
@@ -479,7 +489,7 @@ void AAntilliaShip::BattleCmdTest(APlayerController* PC)
 			for (int32 i = 0; i < 2; ++i)
 			{
 				FAntilliaSavedShip O; O.ShipClass = Pir[i]; O.Name = PirN[i]; O.Location = Me + R * 110000.f + F * 15000.f * i; O.Yaw = (float)GetActorRotation().Yaw + 180.f; O.Officers = -1; O.Rarity = (uint8)(i == 0 ? 2 : 0);
-				if (AAntilliaShip* N = SpawnSavedShip(O, false, TEXT("PIR"), TEXT("Pirate"))) { N->Rarity = O.Rarity; if (!First) First = N; }
+				if (AAntilliaShip* N = SpawnSavedShip(O, false, TEXT("PIR"), TEXT("Pirate"))) { N->RollLoot(0.5f); if (N->Items.Num() == 0) if (UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>()) N->Items.Add(Up->RandomItem((uint8)(i + 1))); N->Rarity = O.Rarity; N->ApplyUpgrades(true); if (!First) First = N; }
 			}
 			EncounterShip = First;
 			UE_LOG(LogTemp, Display, TEXT("[Kommando-Test] Flotte %d Schiffe, Pirat %s -> Gefecht"), GetPlayerFleet().Num(), First ? *First->ShipName.ToString() : TEXT("-"));
@@ -488,7 +498,7 @@ void AAntilliaShip::BattleCmdTest(APlayerController* PC)
 		return;
 	}
 	if (!bBattleSetupDone || GetWorld()->GetRealTimeSeconds() < 5.f) return;
-	if (CmdTestStep < 10) { CmdTestStep = 10; T0 = T; }
+	if (TStep < 10) { TStep = 10; T0 = T; }
 	const double E = T - T0;
 	auto Log = [this](const TCHAR* Tag)
 	{
@@ -499,10 +509,10 @@ void AAntilliaShip::BattleCmdTest(APlayerController* PC)
 				*It->ShipName.ToString(), *It->ShipClass.ToString(), It->Rarity, It->IsPlayerSide() ? *It->GetOrderText() : TEXT(""), It->SpeedKnots, It->Damage->GetHullFraction() * 100.f, It->Damage->Crew, *It->AIState);
 		}
 	};
-	if (CmdTestStep == 10 && E > 1.0) { ++CmdTestStep; CmdCamArm = 26000.f; FScreenshotRequest::RequestScreenshot(TEXT("kmd_start"), true, false); Log(TEXT("Start")); }
-	else if (CmdTestStep == 11 && E > 3.0)
+	if (TStep == 10 && E > 1.0) { ++TStep; CmdCamArm = 26000.f; FScreenshotRequest::RequestScreenshot(TEXT("kmd_start"), true, false); Log(TEXT("Start")); }
+	else if (TStep == 11 && E > 3.0)
 	{
-		++CmdTestStep;
+		++TStep;
 		// Alle waehlen, Angriff auf den naechsten Gegner, Zeitraffer 4x
 		OnBattleButton(TEXT("BAll"), 0, PC);
 		AAntilliaShip* Foe = nullptr; float Bd = TNumericLimits<float>::Max();
@@ -512,9 +522,18 @@ void AAntilliaShip::BattleCmdTest(APlayerController* PC)
 		OnBattleButton(TEXT("BSpeed"), 3, PC);
 		BcToast(FString::Printf(TEXT("Test: Angriff auf die %s"), Foe ? *Foe->ShipName.ToString() : TEXT("-")));
 	}
-	else if (CmdTestStep == 12 && E > 40.0) { ++CmdTestStep; CmdCamArm = 30000.f; CmdCamFollow = this; FScreenshotRequest::RequestScreenshot(TEXT("kmd_gefecht"), true, false); Log(TEXT("40 s")); }
-	else if (CmdTestStep == 13 && E > 75.0) { ++CmdTestStep; OnBattleButton(TEXT("BSpeed"), 0, PC); CmdCamArm = 18000.f; FScreenshotRequest::RequestScreenshot(TEXT("kmd_nah"), true, false); Log(TEXT("75 s")); }
-	else if (CmdTestStep == 14 && E > 78.0) { ++CmdTestStep; PC->ConsoleCommand(TEXT("quit")); }
+	else if (TStep == 12 && E > 40.0) { ++TStep; CmdCamArm = 30000.f; CmdCamFollow = this; FScreenshotRequest::RequestScreenshot(TEXT("kmd_gefecht"), true, false); Log(TEXT("40 s")); }
+	else if (TStep == 13 && E > 60.0) { ++TStep; OnBattleButton(TEXT("BSpeed"), 0, PC); CmdCamArm = 18000.f; FScreenshotRequest::RequestScreenshot(TEXT("kmd_nah"), true, false); Log(TEXT("60 s")); }
+	else if (TStep == 14 && E > 62.0)
+	{
+		++TStep;
+		for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It) if (!It->IsPlayerSide() && BcActive(*It)) { It->Damage->Morale = 0.f; It->Damage->bStruck = true; }
+		OnBattleButton(TEXT("BEnd"), 0, PC);
+	}
+	else if (TStep == 15 && E > 64.0) { ++TStep; FScreenshotRequest::RequestScreenshot(TEXT("kmd_beute"), true, false); }
+	else if (TStep == 16 && E > 66.0) { ++TStep; if (LootPrizes.Num() > 0) OnLootButton(TEXT("LootPrize"), 0); OnLootButton(TEXT("LootDone"), 0); }
+	else if (TStep == 17 && E > 67.0) { ++TStep; FScreenshotRequest::RequestScreenshot(TEXT("kmd_bericht"), true, false); Log(TEXT("Ende")); }
+	else if (TStep == 18 && E > 70.0) { ++TStep; PC->ConsoleCommand(TEXT("quit")); }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -663,6 +682,7 @@ void AAntilliaHUD::DrawBattleHud(AAntilliaShip* Ship)
 		const AAntilliaShip* S = Fleet[i];
 		const float X = 14.f * Sc + i * (CardW + 8.f * Sc);
 		const bool bSel = Ship->IsCmdSelected(S);
+		DrawRect(BcPanel, X, CardY, CardW, CardH);
 		Button(X, CardY, CardW, CardH, TEXT(""), TEXT("BCard"), i, bSel);
 		DrawRect(UAntilliaUpgrades::RarityColor(S->Rarity), X, CardY, 3.f * Sc, CardH);
 		DrawText(FString::Printf(TEXT("%d  %s"), i + 1, *S->ShipName.ToString()), BcInk, X + 10.f * Sc, CardY + 5.f * Sc, Font, 0.95f * Sc);
@@ -742,12 +762,12 @@ void AAntilliaHUD::DrawBattleHud(AAntilliaShip* Ship)
 			const UAntilliaShipDamage* Dm = D->Damage;
 			const float W = 380.f * Sc, X = Canvas->ClipX - W - 14.f * Sc;
 			float Y = 84.f * Sc;
-			const float H0 = (bFoe ? 470.f : 500.f) * Sc;
+			const float H0 = (bFoe ? 400.f : 470.f) * Sc;
 			DrawRect(BcPanel, X, Y, W, H0);
 			DrawRect(bFoe ? BcFoe : BcAcc, X, Y, W, 2.f * Sc);
 			if (UTexture2D* Fl = BcFlag(D->Nation)) DrawTexture(Fl, X + 12.f * Sc, Y + 14.f * Sc, 42.f * Sc, 28.f * Sc, 0, 0, 1, 1);
 			DrawText(D->ShipName.ToString(), BcInk, X + 64.f * Sc, Y + 8.f * Sc, Font, 1.15f * Sc);
-			DrawText(FString::Printf(TEXT("%s  -  %s / %s"), *BcClassName(D), *D->FrameWood.ToString(), *D->PlankWood.ToString()), BcDim, X + 64.f * Sc, Y + 34.f * Sc, Small, 0.95f * Sc);
+			DrawText(D->FrameWood.IsNone() ? BcClassName(D) : FString::Printf(TEXT("%s  -  %s / %s"), *BcClassName(D), *D->FrameWood.ToString(), *D->PlankWood.ToString()), BcDim, X + 64.f * Sc, Y + 34.f * Sc, Small, 0.95f * Sc);
 			Y += 58.f * Sc;
 			// Seltenheit (bei Gegnern nur hier zu sehen)
 			{
@@ -819,4 +839,172 @@ void AAntilliaHUD::DrawBattleHud(AAntilliaShip* Ship)
 		DrawText(L1, BcDim, X + 10.f * Sc, Y + 6.f * Sc, Small, 0.95f * Sc);
 		DrawText(L2, BcDim, X + 10.f * Sc, Y + 8.f * Sc + H1, Small, 0.95f * Sc);
 	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// Beute nach dem Sieg: Gold und Waren, Ausruestungsteile in Seltenheitsfarbe, Prisen behalten/verkaufen/versenken
+// ---------------------------------------------------------------------------------------------
+void AAntilliaShip::OpenLoot()
+{
+	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
+	LootItems.Reset(); LootPick.Reset(); LootPrizes.Reset(); LootPrizeMode.Reset(); LootCargo.Reset(); LootGold = 0;
+	int32 FleetN = GetPlayerFleet().Num();
+	static const FName Goods[] = { TEXT("sugar"), TEXT("rum"), TEXT("tobacco"), TEXT("coffee"), TEXT("cocoa"), TEXT("cotton"), TEXT("cloth"), TEXT("silver") };
+	for (TActorIterator<AAntilliaShip> It(GetWorld()); It; ++It)
+	{
+		AAntilliaShip* S = *It;
+		if (S->IsPlayerSide() || !S->Damage) continue;
+		const bool bSunk = S->Damage->bSinking || S->Damage->bExploded;
+		if (!bSunk && !S->Damage->bStruck) continue;
+		// Ausruestung: von Prisen alles, aus Wracks treibt ein Teil an
+		for (const FShipItem& I : S->Items) if (!bSunk || FMath::FRand() < 0.3f) LootItems.Add(I);
+		if (!bSunk) S->Items.Reset();
+		if (Up && FMath::FRand() < 0.5f) { const FShipItem R = Up->RandomItem(UAntilliaUpgrades::RollRarity(0.2f)); if (!R.Key.IsNone()) LootItems.Add(R); }
+		if (bSunk) { LootGold += FMath::RoundToInt(S->GunCount * FMath::FRandRange(5.f, 15.f)); continue; }
+		LootGold += FMath::RoundToInt(S->GunCount * FMath::FRandRange(25.f, 60.f) + (S->ShipRole == TEXT("Trader") ? FMath::FRandRange(400.f, 1500.f) : 0.f));
+		const FName G = Goods[FMath::RandRange(0, UE_ARRAY_COUNT(Goods) - 1)];
+		LootCargo.FindOrAdd(G) += FMath::RandRange(5, G == TEXT("silver") ? 8 : 40);
+		LootPrizes.Add(S);
+		LootPrizeMode.Add(FleetN < 6 ? 0 : 1);
+		if (FleetN < 6) ++FleetN;
+	}
+	LootPick.Init(1, LootItems.Num());
+	bLootOpen = LootGold > 0 || LootItems.Num() > 0 || LootPrizes.Num() > 0;
+	UE_LOG(LogTemp, Display, TEXT("[Beute] %d Taler, %d Warenposten, %d Ausruestungsteile, %d Prisen"), LootGold, LootCargo.Num(), LootItems.Num(), LootPrizes.Num());
+}
+
+void AAntilliaShip::OnLootButton(FName Id, int32 Arg)
+{
+	if (Id == TEXT("LootItem") && LootPick.IsValidIndex(Arg)) LootPick[Arg] = LootPick[Arg] ? 0 : 1;
+	else if (Id == TEXT("LootAll")) { const bool bAll = !LootPick.Contains(0); for (uint8& P : LootPick) P = bAll ? 0 : 1; }
+	else if (Id == TEXT("LootPrize") && LootPrizeMode.IsValidIndex(Arg / 3))
+	{
+		const int32 Mode = Arg % 3;
+		if (Mode == 0)
+		{
+			int32 Kept = GetPlayerFleet().Num();
+			for (int32 i = 0; i < LootPrizeMode.Num(); ++i) if (i != Arg / 3 && LootPrizeMode[i] == 0) ++Kept;
+			if (Kept >= 6) { BcToast(TEXT("Hoechstens 6 Schiffe in der Flotte."), FColor(240, 150, 110)); return; }
+		}
+		LootPrizeMode[Arg / 3] = (uint8)Mode;
+	}
+	else if (Id == TEXT("LootDone")) ApplyLoot();
+}
+
+void AAntilliaShip::ApplyLoot()
+{
+	UAntilliaEconomy* Eco = GetGameInstance()->GetSubsystem<UAntilliaEconomy>();
+	UAntilliaCareer* Car = GetGameInstance()->GetSubsystem<UAntilliaCareer>();
+	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
+	UAntilliaBattle* B = GetGameInstance()->GetSubsystem<UAntilliaBattle>();
+	if (!Eco) return;
+	TArray<FString> Lines;
+	int32 Gold = LootGold;
+	// Waren, soweit Laderaum frei ist
+	for (const TPair<FName, int32>& G : LootCargo)
+	{
+		const int32 Take = FMath::Min(G.Value, FMath::Max(0, Eco->CargoCapacity - Eco->GetCargoUsed()));
+		if (Take > 0) { Eco->Cargo.FindOrAdd(G.Key) += Take; Lines.Add(FString::Printf(TEXT("%d %s"), Take, *BcGoodName(G.Key))); }
+	}
+	int32 NItems = 0;
+	for (int32 i = 0; i < LootItems.Num(); ++i) if (LootPick.IsValidIndex(i) && LootPick[i] && Up) { Up->Inventory.Add(LootItems[i]); ++NItems; }
+	int32 Kept = 0, Sold = 0, Sunk = 0;
+	for (int32 i = 0; i < LootPrizes.Num(); ++i)
+	{
+		AAntilliaShip* P = LootPrizes[i].Get();
+		if (!P) continue;
+		if (LootPrizeMode[i] == 0)
+		{
+			// Mit einer kleinen Prisenbesatzung in die eigene Flotte
+			FAntilliaSavedShip O;
+			AntilliaSaveShip(P, O);
+			O.Location = P->GetActorLocation();
+			O.Yaw = (float)P->GetActorRotation().Yaw;
+			const int32 MaxC = P->Damage ? P->Damage->MaxCrew : 20;
+			if (AAntilliaShip* N = SpawnSavedShip(O, false))
+			{
+				AntilliaApplyShipDamage(N, O);
+				if (N->Damage) { N->Damage->bStruck = false; N->Damage->Crew = FMath::Max(8, FMath::RoundToInt(MaxC * 0.25f)); N->Damage->Morale = 60.f; }
+				N->FleetIndex = GetPlayerFleet().Num();
+				N->Items.Reset();
+				N->ApplyUpgrades(false);
+				++Kept;
+				if (Car) Car->Prizes++;
+			}
+		}
+		else if (LootPrizeMode[i] == 1) { Gold += FMath::RoundToInt(P->GetShipValue() * 0.6f); ++Sold; }
+		else ++Sunk;
+		P->Destroy();
+	}
+	Eco->Gold += Gold;
+	FString Txt = FString::Printf(TEXT("Beute: %d Taler"), Gold);
+	if (Lines.Num()) Txt += TEXT(", ") + FString::Join(Lines, TEXT(", "));
+	if (NItems) Txt += FString::Printf(TEXT(", %d Ausruestungsteil%s ins Lager"), NItems, NItems > 1 ? TEXT("e") : TEXT(""));
+	if (Kept + Sold + Sunk) Txt += FString::Printf(TEXT("\nPrisen: %d in die Flotte, %d verkauft, %d versenkt"), Kept, Sold, Sunk);
+	if (B) { B->Report.ReplaceInline(TEXT("\nBeute: 0 Taler"), TEXT("")); B->Report += TEXT("\n") + Txt; }
+	bLootOpen = false;
+	UE_LOG(LogTemp, Display, TEXT("[Beute] %s"), *Txt.Replace(TEXT("\n"), TEXT(" | ")));
+}
+
+void AAntilliaHUD::DrawLoot(AAntilliaShip* Ship)
+{
+	const float Sc = Canvas->ClipY / 1080.f;
+	UFont* Font = GEngine->GetMediumFont();
+	UFont* Large = GEngine->GetLargeFont();
+	UFont* Small = GEngine->GetSmallFont();
+	UAntilliaUpgrades* Up = GetGameInstance()->GetSubsystem<UAntilliaUpgrades>();
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.55f), 0, 0, Canvas->ClipX, Canvas->ClipY);
+	const float W = FMath::Min(1200.f * Sc, Canvas->ClipX - 80.f * Sc);
+	const float X = (Canvas->ClipX - W) * 0.5f;
+	float Y = 70.f * Sc;
+	DrawRect(BcPanel, X, Y, W, Canvas->ClipY - 140.f * Sc);
+	DrawRect(BcGold, X, Y, W, 2.f * Sc);
+	Y += 16.f * Sc;
+	DrawText(TEXT("Sieg! Die Beute"), BcInk, X + 24.f * Sc, Y, Large, 1.8f * Sc);
+	Y += 56.f * Sc;
+	FString G = FString::Printf(TEXT("%d Taler"), Ship->LootGold);
+	for (const TPair<FName, int32>& P : Ship->LootCargo) G += FString::Printf(TEXT("   -   %d %s"), P.Value, *BcGoodName(P.Key));
+	DrawText(G, BcGold, X + 24.f * Sc, Y, Font, 1.15f * Sc);
+	Y += 40.f * Sc;
+
+	// Ausruestungsteile
+	if (Ship->LootItems.Num() > 0 && Up)
+	{
+		DrawText(TEXT("Ausruestung (anklicken: mitnehmen oder liegen lassen)"), BcDim, X + 24.f * Sc, Y, Small, 1.05f * Sc);
+		Button(X + W - 200.f * Sc, Y - 6.f * Sc, 176.f * Sc, 30.f * Sc, TEXT("Alle / keine"), TEXT("LootAll"), 0);
+		Y += 30.f * Sc;
+		const float Cw = (W - 48.f * Sc - 3 * 10.f * Sc) / 4.f, Ch = 128.f * Sc;
+		for (int32 i = 0; i < Ship->LootItems.Num() && i < 8; ++i)
+		{
+			const float Cx = X + 24.f * Sc + (i % 4) * (Cw + 10.f * Sc), Cy = Y + (i / 4) * (Ch + 10.f * Sc);
+			const bool bOn = Ship->LootPick.IsValidIndex(i) && Ship->LootPick[i];
+			DrawItemCard(Cx, Cy, Cw, Ch, Ship->LootItems[i], TEXT("LootItem"), i, bOn ? TEXT("wird mitgenommen") : TEXT("bleibt liegen"));
+			if (!bOn) DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.5f), Cx, Cy, Cw, Ch);
+		}
+		Y += ((FMath::Min(Ship->LootItems.Num(), 8) + 3) / 4) * (Ch + 10.f * Sc) + 10.f * Sc;
+	}
+
+	// Prisen
+	if (Ship->LootPrizes.Num() > 0)
+	{
+		DrawText(TEXT("Prisen"), BcDim, X + 24.f * Sc, Y, Small, 1.05f * Sc);
+		Y += 26.f * Sc;
+		for (int32 i = 0; i < Ship->LootPrizes.Num(); ++i)
+		{
+			const AAntilliaShip* P = Ship->LootPrizes[i].Get();
+			if (!P) continue;
+			DrawRect(UAntilliaUpgrades::RarityColor(P->Rarity), X + 24.f * Sc, Y, 3.f * Sc, 40.f * Sc);
+			DrawText(FString::Printf(TEXT("%s  -  %s"), *P->ShipName.ToString(), *BcClassName(P)), BcInk, X + 36.f * Sc, Y + 2.f * Sc, Font, 1.0f * Sc);
+			DrawText(FString::Printf(TEXT("%s  -  Rumpf %.0f %%  -  %d Kanonen"), *UAntilliaUpgrades::RarityName(P->Rarity), P->Damage ? P->Damage->GetHullFraction() * 100.f : 0.f, P->GunCount),
+				UAntilliaUpgrades::RarityColor(P->Rarity), X + 36.f * Sc, Y + 22.f * Sc, Small, 0.95f * Sc);
+			const uint8 M = Ship->LootPrizeMode.IsValidIndex(i) ? Ship->LootPrizeMode[i] : 1;
+			const float Bx = X + W - 24.f * Sc - 3 * 170.f * Sc;
+			Button(Bx, Y + 2.f * Sc, 164.f * Sc, 36.f * Sc, TEXT("In die Flotte"), TEXT("LootPrize"), i * 3 + 0, M == 0);
+			Button(Bx + 170.f * Sc, Y + 2.f * Sc, 164.f * Sc, 36.f * Sc, FString::Printf(TEXT("Verkaufen (%d)"), FMath::RoundToInt(P->GetShipValue() * 0.6f)), TEXT("LootPrize"), i * 3 + 1, M == 1);
+			Button(Bx + 340.f * Sc, Y + 2.f * Sc, 164.f * Sc, 36.f * Sc, TEXT("Versenken"), TEXT("LootPrize"), i * 3 + 2, M == 2);
+			Y += 48.f * Sc;
+		}
+		DrawText(TEXT("Hoechstens 6 Schiffe in der Flotte. Uebernommene Prisen segeln mit einer kleinen Prisenbesatzung."), BcDim, X + 24.f * Sc, Y, Small, 0.95f * Sc);
+	}
+	Button(X + W - 284.f * Sc, Canvas->ClipY - 70.f * Sc - 64.f * Sc, 260.f * Sc, 50.f * Sc, TEXT("Beute nehmen"), TEXT("LootDone"), 0, true, true, 1.2f);
 }

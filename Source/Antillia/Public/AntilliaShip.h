@@ -583,6 +583,17 @@ public:
 	AAntilliaShip* FindPrizeNear() const;
 	FString GetOrderText() const;
 	void BattleCmdTest(APlayerController* PC);
+	// Beute nach dem Sieg zur Auswahl (Waren, Gold, Ausruestungsteile, Prisen behalten/verkaufen/versenken)
+	bool bLootOpen = false;
+	TArray<FShipItem> LootItems;
+	TArray<uint8> LootPick;
+	TArray<TWeakObjectPtr<AAntilliaShip>> LootPrizes;
+	TArray<uint8> LootPrizeMode; // 0 behalten, 1 verkaufen, 2 versenken
+	int32 LootGold = 0;
+	TMap<FName, int32> LootCargo;
+	void OpenLoot();
+	void OnLootButton(FName Id, int32 Arg);
+	void ApplyLoot();
 	// Titelbildschirm wie in der ersten Spielversion (AntilliaTitle.cpp)
 	bool bTitleOpen = false;
 	int32 TitleCareer = 0, TitleField = 0, TitleTestStep = 0;

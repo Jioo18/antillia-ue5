@@ -74,6 +74,9 @@ AAntilliaShip::AAntilliaShip()
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(CameraBoom);
 	Camera->SetFieldOfView(60.f);
+	// Keine Bewegungsunschaerfe: beim Verschieben, Folgen und im Zeitraffer verschwamm sonst das ganze Bild
+	Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+	Camera->PostProcessSettings.MotionBlurAmount = 0.f;
 }
 
 void AAntilliaShip::OnConstruction(const FTransform& Transform)
