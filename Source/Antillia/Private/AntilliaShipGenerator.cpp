@@ -6,6 +6,8 @@
 #include "Engine/Texture2D.h"
 #include "AntilliaWreckage.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/TextRenderComponent.h"
 
 namespace
@@ -2668,9 +2670,9 @@ void UAntilliaShipGenerator::UpdateSails(float BraceDeg, float Fill, float SetAm
 	// kostete das bis ~190 ms pro Bild auf dem Spiel-Thread.
 	SinceSailBuild += Dt;
 	const bool bSetting = FMath::Abs(CurSet - BuiltSet) > 0.004f; // Segel setzen/bergen sieht man deutlich
-	const bool bLuffing = CurSet > 0.05f && FMath::Abs(CurFill) < 0.22f; // killende Segel bewegen sich staendig
+	const bool bLuffing = LODLevel < 2 && CurSet > 0.05f && FMath::Abs(CurFill) < 0.22f; // killende Segel bewegen sich staendig (aus der Ferne nicht sichtbar)
 	const bool bChanged = bSetting || bLuffing || FMath::Abs(CurBrace - BuiltBrace) > 0.6f || FMath::Abs(CurFill - BuiltFill) > 0.025f;
-	if (bChanged && SinceSailBuild >= (bSetting ? 0.05f : 0.08f))
+	if (bChanged && SinceSailBuild >= (bSetting ? 0.05f : 0.08f) * (LODLevel >= 2 ? 4.f : 1.f))
 	{
 		BuiltBrace = CurBrace; BuiltFill = CurFill; BuiltSet = CurSet;
 		SinceSailBuild = 0.f;
@@ -2884,4 +2886,43 @@ void UAntilliaShipGenerator::UpdateWake(float Knots)
 	}, [&](float Ta, float Tb) { return S * 1.5f * FMath::Pow(1.f - Ta, 1.2f) * FMath::Pow(FMath::Sin(Tb * PI), 1.5f) * (Ta < 0.04f ? Ta / 0.04f : 1.f); }, true);
 
 	W.Commit(WakeMesh, 0, FoamMaterial);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Detailstufen: Kleinteile ab Entfernungen ausblenden, in denen sie kleiner als ein Bildpunkt waeren
+// (Abstaende auf ein 90-Grad-Sichtfeld bei 1080 Zeilen bezogen, mit 10 % Hysterese gegen Flackern)
+// ---------------------------------------------------------------------------------------------
+
+void UAntilliaShipGenerator::UpdateLOD()
+{
+	UWorld* World = GetWorld();
+	if (!World || MastList.Num() == 0) return;
+	APlayerController* PC = World->GetFirstPlayerController();
+	if (!PC || !PC->PlayerCameraManager) return;
+	const FVector Cam = PC->PlayerCameraManager->GetCameraLocation();
+	const float FovScale = FMath::Tan(FMath::DegreesToRadians(PC->PlayerCameraManager->GetFOVAngle() * 0.5f));
+	const float Dist = FVector::Dist(Cam, GetComponentLocation()) * FovScale;
+	// Grenzen in cm: Decksausruestung und Webleinen (Naegel, Grating, Spaken ~3-5 cm) ab 90 m, ab 250 m werden die Segel seltener neu gebaut, ab 600 m faellt das Tauwerk weg.
+	// Pforten und Geschuetze (SecDetail) bleiben: das Pfortenband praegt das Schiff auch aus der Ferne.
+	static const float Limits[3] = { 9000.f, 25000.f, 60000.f };
+	int32 Want = 0;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const float Lim = Limits[i] * (i < LODLevel ? 0.9f : 1.f);
+		if (Dist > Lim) Want = i + 1;
+	}
+	if (Want != LODLevel) UE_LOG(LogTemp, Log, TEXT("[LOD] %s: Stufe %d -> %d (%.0f m)"), *GetNameSafe(GetOwner()), LODLevel, Want, Dist / 100.f);
+	LODLevel = Want;
+	// Sichtbarkeit nur anfassen, wenn sie abweicht (Neubauten einzelner Teile setzen sie zurueck)
+	auto Show = [this](int32 Sec, bool bVis)
+	{
+		if (Sec < GetNumSections() && IsMeshSectionVisible(Sec) != bVis) SetMeshSectionVisible(Sec, bVis);
+	};
+	Show(SecFittings, LODLevel < 1);
+	if (LadderMesh)
+	{
+		if (LadderMesh->GetNumSections() > 0 && LadderMesh->IsMeshSectionVisible(0) != (LODLevel < 1)) LadderMesh->SetMeshSectionVisible(0, LODLevel < 1);
+		if (LadderMesh->IsVisible() != (LODLevel < 3)) LadderMesh->SetVisibility(LODLevel < 3);
+	}
+	if (WakeMesh) WakeMesh->SetCastShadow(false);
 }

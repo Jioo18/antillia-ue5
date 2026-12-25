@@ -107,6 +107,17 @@ void AAntilliaShip::StudioTest(APlayerController* PC)
 	else if (Step == 17)
 	{
 		Place({ TEXT("wasser"), FVector(0.95f, 0.85f, 0.10f), FVector(0.25f, 0.f, 0.02f), 50.f });
-		if (T > 72.f) { ++Step; PC->ConsoleCommand(TEXT("quit")); }
+		if (T > 72.f) ++Step;
+	}
+	else if (Step == 18)
+	{
+		// aus der Ferne: prueft die Detailstufen (Decksausruestung, Webleinen und Tauwerk werden ausgeblendet)
+		Place({ TEXT("fern"), FVector(4.f, 14.f, 2.f), FVector(0.f, 0.f, 0.3f), 30.f });
+		if (T > 76.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("studio_%s_%s_fern"), *Design, *Tag), false, false); ++Step; }
+	}
+	else if (Step == 19)
+	{
+		Place({ TEXT("fern"), FVector(4.f, 14.f, 2.f), FVector(0.f, 0.f, 0.3f), 30.f });
+		if (T > 78.f) { ++Step; PC->ConsoleCommand(TEXT("quit")); }
 	}
 }

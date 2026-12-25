@@ -795,6 +795,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		const float SetAmount = Sails == ESailSetting::Full ? 1.f : (Sails == ESailSetting::Battle ? 0.65f : 0.f);
 		Generator->UpdateSails(Brace, Fill, SetAmount, Rel);
 		Generator->UpdateWake(SpeedKnots);
+		Generator->UpdateLOD();
 		// Stueckpforten: auf See zu, im Gefecht offen mit ausgerannten Kanonen
 		Generator->SetPortsOpen(IsBattleMode() || bStudioPortsOpen);
 		Generator->SetSternName(ShipName.ToString());

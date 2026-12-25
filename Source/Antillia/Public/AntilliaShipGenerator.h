@@ -92,6 +92,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void UpdateSails(float BraceDeg, float Fill, float SetAmount, float WindRelDeg = 180.f);
 	/** Bugwelle, Schaum entlang der Bordwand, auseinanderlaufende Wellenarme und Kielwasser nach Fahrt (Knoten) */
 	void UpdateWake(float Knots);
+	/** Detailstufen nach Kameraabstand: 0 voll, 1 ohne Decksausruestung und Webleinen, 2 zusaetzlich seltenerer Segelneubau ohne Killen, 3 zusaetzlich ohne Tauwerk */
+	void UpdateLOD();
+	int32 GetLODLevel() const { return LODLevel; }
 
 	/** Hoehe des Oberdecks ueber der Wasserlinie (cm), fuer Kamera und Effekte */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") float GetDeckHeight() const { return DeckZ; }
@@ -189,6 +192,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LadderMesh;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> WakeMesh;
 	float BuiltWakeKn = -1.f;
+	int32 LODLevel = 0;
 	void BuildFlags(bool bCreate);
 	int32 SailVertexCount = 0;
 	int32 YardVertexCount = 0;
