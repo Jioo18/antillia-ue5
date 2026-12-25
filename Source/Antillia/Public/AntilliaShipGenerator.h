@@ -154,6 +154,13 @@ private:
 	/** Heckspiegel: X der (querschiffs gewoelbten) Spiegelflaeche in Hoehe Z, querab Y */
 	float SternSurfaceX(float Z, float Y) const;
 	float SternBulge() const { return FMath::Clamp(0.035f * B, 12.f, 70.f); }
+	/** Fregatten (ein Batteriedeck): offene Kuhl zwischen Achterdeck und Back, Hauptbatterie auf dem Deck darunter */
+	static constexpr float WaistU0 = -0.12f;
+	static constexpr float WaistU1 = 0.45f;
+	bool InWaist(float U) const { return P.GunDecks == 1 && U > WaistU0 && U < WaistU1; }
+	float WaistFloorZ(float U) const { return GunRowZ(0) + SheerAt(U) - 58.f; }
+	float GangwayWidth() const { return FMath::Clamp(0.16f * B, 130.f, 260.f); }
+	float GangwayInnerY(float U) const { return FMath::Max(HalfBeamAt(U, RailHeightAt(U) - 110.f) - 14.f - GangwayWidth(), 20.f); }
 	void BuildFittings();
 
 	void BuildHull();
