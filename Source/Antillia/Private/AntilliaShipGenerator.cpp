@@ -131,8 +131,10 @@ float UAntilliaShipGenerator::RailHeightAt(float U) const
 	// Fregatten haben eine fast durchgehende Reling (Gangways zwischen Achterdeck und Back)
 	// Schoner, Kutter und Briggs nach 1720 sind glattdecks: nur ein Hauch von Anstieg an den Enden
 	const float CastleK = P.GunDecks == 1 ? 0.2f : (P.GunDecks == 0 && P.Castle < 0.5f ? 0.1f : 1.f);
-	H += (80.f + P.Castle * 260.f) * CastleK * SmoothStep01(-0.42f, -0.75f, U);          // Achterdeck / Poop
-	H += (40.f + P.Castle * 140.f) * CastleK * SmoothStep01(0.55f, 0.8f, U);             // Back
+	// Linienschiffe nach 1720: Achterdeck und Back als deutliche Stufe in sonst fast gerader Reling (keine Wellenlinie wie bei Galeonen)
+	const bool bStep = P.GunDecks >= 2 && P.Castle < 0.5f;
+	H += (80.f + P.Castle * 260.f) * CastleK * (bStep ? SmoothStep01(-0.50f, -0.58f, U) : SmoothStep01(-0.42f, -0.75f, U)); // Achterdeck / Poop
+	H += (40.f + P.Castle * 140.f) * CastleK * (bStep ? 0.5f * SmoothStep01(0.62f, 0.68f, U) : SmoothStep01(0.55f, 0.8f, U)); // Back
 	return H;
 }
 

@@ -474,11 +474,11 @@ def make_hull_material():
     MEL.connect_material_expressions(base, "", mx, "A")
     MEL.connect_material_expressions(floor_c, "", mx, "B")
     # Ausbleichen: bis 30 % heller und grauer
-    bleach_t = c3(-200, 800, 0.10, 0.095, 0.085)
+    bleach_t = c3(-200, 800, 0.06, 0.057, 0.052)  # schwarzer Rumpf blieb sonst in der Sonne mittelgrau
     bl_add = node(E.MaterialExpressionAdd, 120, 760)
     MEL.connect_material_expressions(mx, "", bl_add, "A")
     MEL.connect_material_expressions(bleach_t, "", bl_add, "B")
-    fade_s = node(E.MaterialExpressionMultiply, 0, 900, const_b=0.35)
+    fade_s = node(E.MaterialExpressionMultiply, 0, 900, const_b=0.25)
     MEL.connect_material_expressions(fade, "", fade_s, "A")
     fade_a = mul(fade_s, above, 120, 900)
     c1 = lerp(mx, bl_add, fade_a, 260, 700)
