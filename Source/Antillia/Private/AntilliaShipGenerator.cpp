@@ -204,7 +204,7 @@ float UAntilliaShipGenerator::SheerAt(float U) const
 {
 	// Sprung nach Rissen der Zeit (z. B. Fregatten um 1780-1800): vorn gut 1 m, achtern etwa die Haelfte, mittschiffs am tiefsten
 	const float Base = DeckZ + 110.f;
-	return Base * (U > 0.f ? 0.17f : 0.08f) * U * U;
+	return Base * (U > 0.f ? 0.27f : 0.15f) * U * U;
 }
 
 float UAntilliaShipGenerator::HalfBeamAt(float U, float Z) const
@@ -356,7 +356,7 @@ void UAntilliaShipGenerator::BuildFlags(bool bCreate)
 		FVector Foot, Top;
 		FlagStaff(Foot, Top);
 		// Groesse nach Flaggenlisten der Zeit, aber kleiner als die riesigen Gefechtsflaggen: Breite ~0.42 der Schiffsbreite
-		const float Wf = FMath::Clamp(0.42f * B, 180.f, 720.f);
+		const float Wf = FMath::Clamp(0.30f * B, 150.f, 560.f); // etwa Breite des Heckspiegels
 		MakeCloth(Fl, Top - (Top - Foot).GetSafeNormal() * 6.f, Wf, Wf * 0.5f, 1.f);
 	}
 	// Wimpel: am Topp des Grossmastes
@@ -584,6 +584,18 @@ void UAntilliaShipGenerator::BuildGuns()
 					// Scharnierbaender oben
 					for (float Hx : { -0.3f, 0.3f })
 						Det.Box(Pnt + Out * 4.5f + FVector(Hx * R.W, 0.f, R.H * 0.5f - 6.f), FVector(2.f, 1.f, 7.f), FQuat::Identity, IronCol);
+					// Deckel aus zwei Lagen Planken: waagerechte Fugen, Ringbolzen fuer das Pfortenreep, Rahmenleiste (Futterung) ringsum
+					for (float Fz : { -0.17f, 0.17f })
+						Det.Box(Pnt + Out * 4.6f + FVector(0.f, 0.f, Fz * R.H), FVector(R.W * 0.5f, 0.5f, 0.8f), FQuat::Identity, DarkCol);
+					Det.Box(Pnt + Out * 5.f + FVector(0.f, 0.f, -R.H * 0.28f), FVector(2.2f, 1.5f, 2.2f), FQuat::Identity, IronCol);
+					{
+						const FLinearColor FrameCol = WithRough(P.Paint.Strake * 0.75f, 0.65f);
+						const float Fw = 5.f, Hw = R.W * 0.5f + 4.f + Fw, Hh2 = R.H * 0.5f + 4.f + Fw;
+						Det.Box(Pnt + Out * 3.f + FVector(0.f, 0.f, Hh2 - Fw * 0.5f), FVector(Hw, 3.f, Fw * 0.5f), FQuat::Identity, FrameCol);
+						Det.Box(Pnt + Out * 3.f + FVector(0.f, 0.f, -Hh2 + Fw * 0.5f), FVector(Hw, 3.f, Fw * 0.5f), FQuat::Identity, FrameCol);
+						for (float Sx : { -1.f, 1.f })
+							Det.Box(Pnt + Out * 3.f + FVector(Sx * (Hw - Fw * 0.5f), 0.f, 0.f), FVector(Fw * 0.5f, 3.f, Hh2), FQuat::Identity, FrameCol);
+					}
 					continue;
 				}
 				// dunkle Oeffnung, roter Rahmen innen, Deckel aufgeklappt
@@ -680,11 +692,11 @@ void UAntilliaShipGenerator::BuildFittings()
 	// zwischen den Batterien; kleine Schiffe ein Barkholz in Hoehe des Decks)
 	struct FWale { float Z0, Z1, T; };
 	TArray<FWale> Wales;
-	if (P.GunDecks == 0) Wales.Add({ DeckZ - 40.f, DeckZ - 8.f, 7.f * Sz });
+	if (P.GunDecks == 0) Wales.Add({ DeckZ - 40.f, DeckZ - 8.f, 9.f * Sz });
 	for (int32 k = 0; k < P.GunDecks; ++k)
 	{
 		const float Zp = GunRowZ(k), Hh = 64.f * (1.f - 0.12f * k) * 0.5f;
-		Wales.Add({ Zp - Hh - 75.f, Zp - Hh - 14.f, (k == 0 ? 11.f : 7.f) * Sz });
+		Wales.Add({ Zp - Hh - 75.f, Zp - Hh - 14.f, (k == 0 ? 16.f : 10.f) * Sz });
 	}
 	// Schandeck-Leiste unter der Reling (alle Schiffe)
 	const int32 NW = 110;
@@ -807,29 +819,61 @@ void UAntilliaShipGenerator::BuildFittings()
 			const FVector Tip = Root + Dir * Len;
 			Ft.Box((Root + Tip) * 0.5f, FVector(Len * 0.5f, 11.f * Sz, 11.f * Sz), Dir.Rotation().Quaternion(), Timber);
 			Ft.Box(Tip + FVector(0, 0, 2.f), FVector(13.f * Sz, 13.f * Sz, 13.f * Sz), FQuat::Identity, GoldCol); // Katzenkopf (oft geschnitzt)
-			// Anker: Ring unter dem Kranbalken, Schaft haengt an der Bordwand herab, Arme laengsschiffs, Stock quer
-			const FVector Ring = Tip - FVector(0, Side * 10.f, 35.f);
-			const FVector Crown = Ring - FVector(Shank * 0.15f, -Side * 0.f, Shank);
-			const FVector Hd = Ring - FVector(0, 0, Shank * 0.12f);
-			Ft.Tube(Ring + FVector(0, 0, 10.f), Ring - FVector(0, 0, 10.f), 9.f * Sz, 9.f * Sz, AnchorIron, 8);
-			Ft.Tube(Hd, Crown, 6.f * Sz, 8.f * Sz, AnchorIron, 8);
-			// Stock aus Holz (quer zu den Armen: zeigt von der Bordwand weg)
-			Ft.Box(Hd + FVector(0, Side * Shank * 0.3f, 0), FVector(9.f * Sz, Shank * 0.42f, 9.f * Sz), FQuat::Identity, Timber);
+			// Anker gekattet: Ring unter dem Katzenkopf, Stock laengsschiffs an der Bordwand, Arme quer dazu.
+			// Der Schaft haengt schraeg nach aussen, die innere Flunke liegt am Bug an (auf der Ankerplatte).
+			const FVector Tg = HP(Uc + 0.01f, Zc, Side) - HP(Uc - 0.01f, Zc, Side);
+			const FVector Out = (FVector(-Tg.Y, Tg.X, 0.f) * Side).GetSafeNormal();
+			const FVector Fwd = FVector::CrossProduct(FVector::UpVector, Out).GetSafeNormal() * Side;
+			const float ArmR = Shank * 0.36f;
+			const FVector Ring = Tip - FVector(0, 0, 32.f);
+			const FVector Crown = Ring - FVector(0, 0, Shank) + Out * (ArmR * 0.75f);
+			const FVector ShDir = (Crown - Ring).GetSafeNormal();
+			const FVector Hd = Ring + ShDir * (Shank * 0.1f);
+			// Ring (achteckig angenaehert) quer zum Stock
+			{
+				FVector Prev = Ring + Out * 11.f * Sz;
+				for (int32 k = 1; k <= 8; ++k)
+				{
+					const float A = (float)k / 8 * 2.f * PI;
+					const FVector Pt = Ring + (Out * FMath::Cos(A) + FVector::UpVector * FMath::Sin(A)) * 11.f * Sz;
+					Ft.Tube(Prev, Pt, 2.2f * Sz, 2.2f * Sz, AnchorIron, 5);
+					Prev = Pt;
+				}
+			}
+			Ft.Tube(Hd - ShDir * 14.f * Sz, Crown, 5.5f * Sz, 8.f * Sz, AnchorIron, 8);
+			// Holzstock: zwei Haelften, zur Mitte dicker, zu den Enden schlanker, mit vier eisernen Baendern
+			{
+				const float Sl = Shank * 0.48f;
+				const FLinearColor StockWood(0.24f, 0.17f, 0.11f, 0.85f);
+				for (float E : { 1.f, -1.f })
+					Ft.Tube(Hd, Hd + Fwd * (E * Sl), 10.f * Sz, 5.5f * Sz, StockWood, 6);
+				for (float Tb : { -0.75f, -0.25f, 0.25f, 0.75f })
+				{
+					const FVector Bc = Hd + Fwd * (Tb * Sl);
+					const float Rb = FMath::Lerp(10.f, 5.5f, FMath::Abs(Tb)) * Sz + 1.2f;
+					Ft.Tube(Bc - Fwd * 2.5f, Bc + Fwd * 2.5f, Rb, Rb, AnchorIron, 6);
+				}
+			}
+			// Arme im Bogen aus dem Kreuz, Flunken (Pfluegscharen) an den Enden
+			const FVector Side2 = FVector::CrossProduct(ShDir, Fwd).GetSafeNormal() * ((FVector::DotProduct(FVector::CrossProduct(ShDir, Fwd), Out) > 0.f) ? 1.f : -1.f);
 			for (float Arm : { 1.f, -1.f })
 			{
 				FVector Prev = Crown;
-				for (int32 k = 1; k <= 4; ++k)
+				for (int32 k = 1; k <= 5; ++k)
 				{
-					const float A = (float)k / 4 * 1.05f;
-					const FVector Pt = Crown + FVector(Arm * FMath::Sin(A) * Shank * 0.36f, 0.f, (1.f - FMath::Cos(A)) * Shank * 0.36f);
-					Ft.Tube(Prev, Pt, 7.f * Sz, 6.f * Sz, AnchorIron, 6);
+					const float A = (float)k / 5 * 1.05f;
+					const FVector Pt = Crown + Side2 * (Arm * FMath::Sin(A) * ArmR) - ShDir * ((1.f - FMath::Cos(A)) * ArmR);
+					Ft.Tube(Prev, Pt, 7.f * Sz, 5.5f * Sz, AnchorIron, 6);
 					Prev = Pt;
 				}
-				// Flunke (Pfluegschar)
-				Ft.Box(Prev + FVector(-Arm * 8.f, 0, -14.f), FVector(16.f * Sz, 3.f, 22.f * Sz), FRotator(Arm * -35.f, 0.f, 0.f).Quaternion(), AnchorIron);
+				// Flunke: flache Platte, zum Schaft hin geneigt
+				const FVector Fl0 = Prev + ShDir * (12.f * Sz) - Side2 * (Arm * 5.f);
+				const FVector Fz = (-ShDir * 0.8f + Side2 * Arm * 0.6f).GetSafeNormal();
+				const FQuat Fq = FRotationMatrix::MakeFromXZ(Fwd, Fz).ToQuat();
+				Ft.Box(Fl0, FVector(15.f * Sz, 2.5f, 20.f * Sz), Fq, AnchorIron);
 			}
 			// Kattlaeufer: Tau vom Katzenkopf zum Ring
-			Ft.Tube(Tip, Ring, 2.5f, 2.5f, RopeCol, 4);
+			Ft.Tube(Tip, Ring + FVector(0, 0, 11.f * Sz), 2.5f, 2.5f, RopeCol, 4);
 		}
 	}
 
@@ -1585,7 +1629,7 @@ void UAntilliaShipGenerator::BuildRigging()
 	for (int32 i = 0; i <= 20; ++i) RailMax = FMath::Max(RailMax, RailHeightAt(-1.f + i * 0.1f));
 
 	const float Rr = FMath::Clamp(0.0035f * B, 1.5f, 6.f);
-	const FLinearColor ChanCol = WithRough(P.Paint.Hull, 0.6f);
+	const FLinearColor ChanCol = WithRough(FLinearColor(FMath::Max(P.Paint.Hull.R, 0.05f), FMath::Max(P.Paint.Hull.G, 0.04f), FMath::Max(P.Paint.Hull.B, 0.03f)), 0.6f);
 
 	for (int32 m = 0; m < MastList.Num(); ++m)
 	{
@@ -1604,7 +1648,7 @@ void UAntilliaShipGenerator::BuildRigging()
 			const FVector Hull = HullPoint(this, U, Rail - 30.f, Side, L, RailMax, HB, RH, KD);
 			const float ChanY = Hull.Y + Side * 45.f;
 			// Rusten: kraeftiges Brett aussenbords, auf dem die Jungfern sitzen
-			Rg.Box(FVector(Mi.X - 0.02f * L, ChanY - Side * 18.f, Rail - 38.f), FVector(0.045f * L + 40.f, 30.f, 8.f), FQuat::Identity, ChanCol);
+			Rg.Box(FVector(Mi.X - 0.02f * L, ChanY - Side * 18.f, Rail - 38.f), FVector(0.045f * L + 40.f, 30.f, 12.f), FQuat::Identity, ChanCol);
 
 			// Jungfern (Deadeyes) paarweise mit Taljereep, darunter das Puettingeisen am Rumpf
 			const float DeR = FMath::Clamp(0.012f * B, 8.f, 18.f);
