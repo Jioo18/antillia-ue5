@@ -129,7 +129,8 @@ float UAntilliaShipGenerator::RailHeightAt(float U) const
 	float H = DeckZ + Bulwark;
 	H += SheerAt(U) * 1.25f;                                                      // Sprung (Reling etwas staerker als die Pforten)
 	// Fregatten haben eine fast durchgehende Reling (Gangways zwischen Achterdeck und Back)
-	const float CastleK = P.GunDecks == 1 ? 0.2f : 1.f;
+	// Schoner, Kutter und Briggs nach 1720 sind glattdecks: nur ein Hauch von Anstieg an den Enden
+	const float CastleK = P.GunDecks == 1 ? 0.2f : (P.GunDecks == 0 && P.Castle < 0.5f ? 0.1f : 1.f);
 	H += (80.f + P.Castle * 260.f) * CastleK * SmoothStep01(-0.42f, -0.75f, U);          // Achterdeck / Poop
 	H += (40.f + P.Castle * 140.f) * CastleK * SmoothStep01(0.55f, 0.8f, U);             // Back
 	return H;
@@ -204,7 +205,7 @@ TArray<float> UAntilliaShipGenerator::SternTierZ() const
 {
 	TArray<float> Tiers;
 	const float Sh = SheerAt(-1.f) * 0.8f;
-	if (P.GunDecks == 0) { Tiers.Add(DeckZ - 40.f); return Tiers; }
+	if (P.GunDecks == 0) { Tiers.Add(DeckZ + 20.f + Sh); return Tiers; } // kleine Heckfenster knapp unter dem Heckbord
 	// Fregatte: grosse Kajuete auf dem Batteriedeck, eine Fensterreihe knapp ueber den Pforten
 	// dazu eine kleinere Reihe im Schanzkleid des Achterdecks (wie bei Fregatten um 1780-1800 ueblich)
 	if (P.GunDecks == 1) { Tiers.Add(GunRowZ(0) + 25.f + Sh); Tiers.Add(RailHeightAt(-1.f) - 75.f); return Tiers; }
@@ -1485,7 +1486,9 @@ void UAntilliaShipGenerator::BuildFittings()
 		// Schanzkleid innen: Auflanger (Spantkoepfe) als senkrechte Stuetzen zwischen Deck und Reling
 		{
 			const FLinearColor Frame = WithRough(P.Paint.Trim * 0.75f, 0.7f);
-			for (float Uq = -0.93f; Uq < 0.93f; Uq += 0.032f)
+			// fester Abstand von etwa 65 cm (Spantabstand), nicht in Laengenanteilen: kleine Schiffe hatten sonst einen Lattenzaun
+			const float FrameDu = FMath::Max(0.02f, 65.f / (0.5f * L));
+			for (float Uq = -0.93f; Uq < 0.93f; Uq += FrameDu)
 			{
 				const float Dz = UpperDeckAt(Uq), Rl = RailHeightAt(Uq);
 				for (float Side : { 1.f, -1.f })
@@ -1918,7 +1921,9 @@ void UAntilliaShipGenerator::BuildStern()
 		{
 			const float Wb = (Half * 2.f + 30.f) / (Count + 2);
 			const float Y = -Half - 15.f + Wb * (w + 0.5f);
-			St.Box(FVector(SX(Tz - Hn * 0.5f, Y) - 22.f, Y, Tz - Hn * 0.5f - 12.f), FVector(22.f, Wb * 0.5f + 1.f, 6.f), FQuat::Identity, FrameCol);
+			// kleine Fahrzeuge: nur eine schmale Fensterbank statt eines Galeriebretts
+			const float Dp = P.GunDecks == 0 ? 5.f : 22.f, Th = P.GunDecks == 0 ? 3.5f : 6.f;
+			St.Box(FVector(SX(Tz - Hn * 0.5f, Y) - Dp, Y, Tz - Hn * 0.5f - (P.GunDecks == 0 ? 5.f : 12.f)), FVector(Dp, Wb * 0.5f + 1.f, Th), FQuat::Identity, FrameCol);
 		}
 		for (int32 w = 0; w < Count; ++w)
 		{
