@@ -1180,31 +1180,68 @@ void UAntilliaShipGenerator::BuildFittings()
 			{
 			auto At = [&](float S, float Fwd = 0.f) { return Foot + Up * (H * S) + FVector(H * Fwd, 0, 0); };
 			{
-				// Koerper als eine Folge von Ringen entlang der Achse (Saum, Rock, Huefte, Taille, Brust, Schultern, Hals, Kopf)
-				struct FRing { float S; float R; FLinearColor C; };
+				// Koerper als gelofteter Rumpf aus elliptischen Querschnitten: Breite, Tiefe und Vorversatz je Hoehe,
+				// zwischen den Stuetzstellen weich (Smoothstep) interpoliert. Gewand mit Faltenwurf, der Saum weht nach achtern.
 				const FLinearColor Hair(0.16f, 0.09f, 0.045f, 0.7f);
-				const FRing Rg[] = {
-					{ 0.00f, 0.150f, RobeW }, { 0.10f, 0.150f, RobeW }, { 0.25f, 0.128f, RobeW }, { 0.40f, 0.108f, RobeW },
-					{ 0.47f, 0.094f, RobeW }, { 0.47f, 0.096f, Gilt }, { 0.53f, 0.094f, Gilt }, { 0.53f, 0.092f, Robe },
-					{ 0.62f, 0.108f, Robe }, { 0.70f, 0.112f, Robe }, { 0.745f, 0.075f, Robe }, { 0.745f, 0.045f, Skin },
-					{ 0.79f, 0.040f, Skin }, { 0.81f, 0.058f, Skin }, { 0.86f, 0.068f, Skin }, { 0.91f, 0.062f, Skin },
-					{ 0.91f, 0.064f, Hair }, { 0.95f, 0.046f, Hair }, { 0.975f, 0.012f, Hair } };
-				for (int32 k = 0; k + 1 < UE_ARRAY_COUNT(Rg); ++k)
+				const FVector Fw = (FVector(1, 0, 0) - Up * FVector::DotProduct(FVector(1, 0, 0), Up)).GetSafeNormal();
+				const FVector Lt(0, 1, 0);
+				struct FKey { float S, W, D, Off; };
+				// Hoehe S (0 Saum .. 1 Scheitel), halbe Breite W, halbe Tiefe D, Vorversatz Off (Brust vor, Ruecken gerade)
+				const FKey Ks[] = {
+					{ 0.00f, 0.165f, 0.150f, -0.05f }, { 0.12f, 0.150f, 0.120f, -0.02f }, { 0.28f, 0.125f, 0.095f, 0.00f },
+					{ 0.42f, 0.112f, 0.080f, 0.00f }, { 0.50f, 0.098f, 0.070f, 0.005f }, { 0.60f, 0.110f, 0.085f, 0.02f },
+					{ 0.66f, 0.118f, 0.090f, 0.03f }, { 0.72f, 0.122f, 0.068f, 0.01f }, { 0.755f, 0.050f, 0.045f, 0.01f },
+					{ 0.79f, 0.040f, 0.040f, 0.015f }, { 0.82f, 0.052f, 0.060f, 0.02f }, { 0.87f, 0.060f, 0.068f, 0.02f },
+					{ 0.92f, 0.056f, 0.062f, 0.012f }, { 0.96f, 0.040f, 0.044f, 0.0f }, { 0.985f, 0.008f, 0.010f, -0.01f } };
+				const int32 NKey = UE_ARRAY_COUNT(Ks);
+				auto Eval = [&](float S) -> FKey
 				{
-					if (Rg[k].S == Rg[k + 1].S) continue;
-					Ft.Tube(At(Rg[k].S), At(Rg[k + 1].S), H * Rg[k].R, H * Rg[k + 1].R, Rg[k].C, 12);
-				}
-				// Haar faellt in den Nacken
-				Ft.Tube(At(0.90f, -0.05f), At(0.74f, -0.09f), H * 0.05f, H * 0.025f, Hair, 8);
-				// Gesicht: Nase nach vorn
-				Ft.Tube(At(0.875f, 0.055f), At(0.87f, 0.075f), H * 0.012f, H * 0.006f, Skin, 6);
-				// Gewandfalten: senkrechte Wuelste am Rock
-				for (int32 k = 0; k < 6; ++k)
+					for (int32 k = 0; k + 1 < NKey; ++k)
+						if (S <= Ks[k + 1].S)
+						{
+							const float A = FMath::SmoothStep(0.f, 1.f, (S - Ks[k].S) / FMath::Max(1e-4f, Ks[k + 1].S - Ks[k].S));
+							return { S, FMath::Lerp(Ks[k].W, Ks[k + 1].W, A), FMath::Lerp(Ks[k].D, Ks[k + 1].D, A), FMath::Lerp(Ks[k].Off, Ks[k + 1].Off, A) };
+						}
+					return Ks[NKey - 1];
+				};
+				// Farbzonen: weisses Gewand, goldene Schaerpe, farbiges Mieder, Haut, Haar
+				struct FZone { float S0, S1; FLinearColor C; };
+				const FZone Zs[] = { { 0.f, 0.47f, RobeW }, { 0.47f, 0.53f, Gilt }, { 0.53f, 0.745f, Robe }, { 0.745f, 0.905f, Skin }, { 0.905f, 0.985f, Hair } };
+				const int32 NA = 20;
+				for (const FZone& Z : Zs)
 				{
-					const float A = 2.f * PI * k / 6 + 0.3f;
-					const FVector Rd(FMath::Cos(A) * 0.6f, FMath::Sin(A), 0.f);
-					Ft.Tube(At(0.02f) + Rd * H * 0.145f, At(0.42f) + Rd * H * 0.1f, H * 0.018f, H * 0.012f, RobeW, 5);
+					const int32 NS = FMath::Max(2, FMath::RoundToInt((Z.S1 - Z.S0) / 0.02f));
+					const int32 Base = Ft.V.Num();
+					for (int32 s = 0; s <= NS; ++s)
+					{
+						const float S = FMath::Lerp(Z.S0, Z.S1, (float)s / NS);
+						const FKey K = Eval(S);
+						// Rock: Falten, nach unten tiefer; Saum nach achtern geweht
+						const float FoldA = S < 0.47f ? 0.075f * (1.f - S / 0.47f) : 0.f;
+						const float Sweep = S < 0.3f ? (0.3f - S) / 0.3f : 0.f;
+						const FVector C = At(S) + Fw * (H * K.Off) - Fw * (H * 0.10f * Sweep * Sweep);
+						for (int32 a = 0; a <= NA; ++a)
+						{
+							const float Th = 2.f * PI * a / NA;
+							const float Fold = 1.f + FoldA * FMath::Sin(Th * 7.f + S * 9.f);
+							const FVector Pt = C + (Fw * (FMath::Cos(Th) * K.D) + Lt * (FMath::Sin(Th) * K.W)) * H * Fold;
+							Ft.Add(Pt, Z.C);
+						}
+					}
+					for (int32 s = 0; s < NS; ++s)
+						for (int32 a = 0; a < NA; ++a)
+						{
+							const int32 A = Base + s * (NA + 1) + a;
+							Ft.Quad(A, A + 1, A + NA + 2, A + NA + 1);
+						}
 				}
+				// Haar: Knoten am Hinterkopf, Straehnen in den Nacken
+				Ft.Tube(At(0.93f) - Fw * H * 0.05f, At(0.93f) - Fw * H * 0.10f, H * 0.035f, H * 0.03f, Hair, 10);
+				for (float Sy : { -0.6f, 0.f, 0.6f })
+					Ft.Tube(At(0.90f) - Fw * H * 0.05f + Lt * (Sy * H * 0.03f), At(0.76f) - Fw * H * 0.07f + Lt * (Sy * H * 0.05f), H * 0.018f, H * 0.008f, Hair, 6);
+				// Gesicht: Nase, Kinn
+				Ft.Tube(At(0.875f) + Fw * H * 0.075f, At(0.865f) + Fw * H * 0.09f, H * 0.012f, H * 0.005f, Skin, 6);
+				Ft.Tube(At(0.835f) + Fw * H * 0.06f, At(0.83f) + Fw * H * 0.07f, H * 0.018f, H * 0.012f, Skin, 6);
 			}
 			for (float Side : { 1.f, -1.f })
 			{
@@ -1212,8 +1249,24 @@ void UAntilliaShipGenerator::BuildFittings()
 				const FVector Sh = At(0.75f) + FVector(0, Side * H * 0.11f, 0);
 				const FVector El = Sh + FVector(H * 0.08f, Side * H * 0.03f, -H * 0.17f);
 				const FVector Hd = Side > 0 ? El + FVector(H * 0.2f, -Side * H * 0.02f, H * 0.12f) : El + FVector(H * 0.07f, -Side * H * 0.09f, H * 0.06f);
-				Ft.Tube(Sh, El, H * 0.035f, H * 0.03f, Robe, 6);
-				Ft.Tube(El, Hd, H * 0.028f, H * 0.022f, Skin, 6);
+				// Arm als weiche Kurve: Oberarm im Aermel (Puffaermel an der Schulter), Unterarm nackt, Hand
+				{
+					FVector Prev = Sh;
+					const int32 NAm = 8;
+					for (int32 k = 1; k <= NAm; ++k)
+					{
+						const float T = (float)k / NAm, T0 = (float)(k - 1) / NAm;
+						const FVector Pt = Sh * (1.f - T) * (1.f - T) + El * 2.f * (1.f - T) * T + Hd * T * T;
+						const bool bSleeve = T <= 0.5f;
+						const float R0 = bSleeve ? H * FMath::Lerp(0.048f, 0.03f, T0 * 2.f) : H * FMath::Lerp(0.026f, 0.02f, (T0 - 0.5f) * 2.f);
+						const float R1 = bSleeve ? H * FMath::Lerp(0.048f, 0.03f, T * 2.f) : H * FMath::Lerp(0.026f, 0.02f, (T - 0.5f) * 2.f);
+						Ft.Tube(Prev, Pt, R0, R1, bSleeve ? Robe : Skin, 10);
+						Prev = Pt;
+					}
+					const FVector Hn = (Hd - El).GetSafeNormal();
+					Ft.Tube(Hd, Hd + Hn * H * 0.025f, H * 0.022f, H * 0.026f, Skin, 8);
+					Ft.Tube(Hd + Hn * H * 0.025f, Hd + Hn * H * 0.055f, H * 0.026f, H * 0.008f, Skin, 8);
+				}
 				if (Side > 0)
 				{
 					for (int32 k = 0; k < 8; ++k)
@@ -1239,20 +1292,47 @@ void UAntilliaShipGenerator::BuildFittings()
 					const FVector C1 = A + FVector((D2.X - A.X) * 0.35f, -Side * (FMath::Abs(A.Y) - KWh) * 0.25f, -0.06f * B - 30.f);
 					const FVector C2 = D2 + FVector(-(D2.X - A.X) * 0.25f, Side * KWh * 1.5f, -0.04f * B - 20.f);
 					FVector Prev = A;
-					const int32 NRl = 12;
+					const int32 NRl = 24;
+					TArray<FVector> RailPts;
+					RailPts.Add(A);
 					for (int32 k = 1; k <= NRl; ++k)
 					{
 						const float T = (float)k / NRl, Ti = 1.f - T;
 						const FVector Pt = A * Ti * Ti * Ti + C1 * 3.f * Ti * Ti * T + C2 * 3.f * Ti * T * T + D2 * T * T * T;
-						Ft.Tube(Prev, Pt, (r == 0 ? 5.5f : 4.5f) * Sz, (r == 0 ? 5.f : 4.f) * Sz, r == 0 ? Trail : KneeCol, 6);
+						RailPts.Add(Pt);
 						// Galionsstuetzen von der unteren Regel auf das Knie
-						if (r == 1 && (k == 3 || k == 6 || k == 9) && Pt.X > StemX(Pt.Z) + 20.f)
+						if (r == 1 && (k == 6 || k == 12 || k == 18) && Pt.X > StemX(Pt.Z) + 20.f)
 						{
 							const float Tk = FMath::Clamp((Pt.X - StemX(40.f)) / FMath::Max(1.f, KTop.X - StemX(40.f)), 0.f, 1.f);
 							FVector Kp = KneePoint(FMath::Max(Tk, 0.55f)); Kp.Y = Side * KWh * 0.6f;
 							Ft.Tube(Pt, FVector(Pt.X - 10.f, Kp.Y, FMath::Min(Kp.Z, Pt.Z - 20.f)), 4.f * Sz, 4.f * Sz, KneeCol, 5);
 						}
 						Prev = Pt;
+					}
+					// Regel als flaches, profiliertes Brett (hoch und schmal, oben gerundet), entlang der Kurve gelofted
+					{
+						const float Hr = (r == 0 ? 11.f : 9.f) * Sz, Tr = (r == 0 ? 3.5f : 3.f) * Sz;
+						const FVector2D Prof[] = { { -1.f, -1.f }, { 1.f, -1.f }, { 1.f, 0.45f }, { 0.75f, 0.85f }, { 0.f, 1.f }, { -0.75f, 0.85f }, { -1.f, 0.45f } };
+						const int32 NPf = UE_ARRAY_COUNT(Prof);
+						const FLinearColor RC = r == 0 ? Trail : KneeCol;
+						const int32 Base = Ft.V.Num();
+						for (int32 k = 0; k < RailPts.Num(); ++k)
+						{
+							const FVector Tg = (RailPts[FMath::Min(k + 1, RailPts.Num() - 1)] - RailPts[FMath::Max(k - 1, 0)]).GetSafeNormal();
+							const FVector Uq = (FVector::UpVector - Tg * FVector::DotProduct(FVector::UpVector, Tg)).GetSafeNormal();
+							const FVector Sq = FVector::CrossProduct(Tg, Uq);
+							for (int32 q = 0; q <= NPf; ++q)
+							{
+								const FVector2D& Pq = Prof[q % NPf];
+								Ft.Add(RailPts[k] + Sq * (Pq.X * Tr) + Uq * (Pq.Y * Hr), RC);
+							}
+						}
+						for (int32 k = 0; k + 1 < RailPts.Num(); ++k)
+							for (int32 q = 0; q < NPf; ++q)
+							{
+								const int32 A0 = Base + k * (NPf + 1) + q;
+								Ft.Quad(A0, A0 + NPf + 1, A0 + NPf + 2, A0 + 1);
+							}
 					}
 				}
 			}
