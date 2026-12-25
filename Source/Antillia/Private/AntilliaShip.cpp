@@ -256,6 +256,7 @@ void AAntilliaShip::ApplyClassStats()
 	Bp.GunDecks = Guns >= 50 ? C->Decks : (Guns >= 28 ? 1 : 0);
 	Bp.Castle = C->Rig == TEXT("galleon") ? 1.f : (Launched < 1720 ? 0.6f : 0.25f);
 	Bp.Year = Launched;
+	Bp.Style = ShipClass;
 	Bp.Paint = PaintForNation(Nation, Launched);
 	ApplyPaintChoice(Bp.Paint); // eigener Anstrich aus der Werft
 	AsWoodTint(PlankWood, Bp.Paint.Deck); // Deck im Holz der Beplankung
@@ -298,6 +299,7 @@ bool AAntilliaShip::YardBuildParams(const FYardOffer& O, FName Plank, FShipBuild
 	Bp.GunDecks = Guns >= 50 ? C->Decks : (Guns >= 28 ? 1 : 0);
 	Bp.Castle = C->Rig == TEXT("galleon") ? 1.f : (Year < 1720 ? 0.6f : 0.25f);
 	Bp.Year = Year;
+	Bp.Style = O.ShipClass;
 	Bp.Paint = PaintForNation(Nation, Year); // gebaut wird unter der eigenen Flagge
 	ApplyPaintChoice(Bp.Paint);
 	AsWoodTint(Plank, Bp.Paint.Deck);

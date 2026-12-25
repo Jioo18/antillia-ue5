@@ -55,7 +55,15 @@ void AAntilliaShip::StudioTest(APlayerController* PC)
 
 	if (Step == 0 && T > 4.f)
 	{
+		// ein historischer Entwurf (z. B. surprise) oder eine Klasse ohne Entwurf (z. B. cutter, fluyt)
 		ShipDesign = FName(*Design);
+		if (DesignTable && !DesignTable->FindRow<FShipDesignRow>(ShipDesign, TEXT("Studio"), false) && ShipTable && ShipTable->FindRow<FShipClassRow>(ShipDesign, TEXT("Studio"), false))
+		{
+			ShipClass = ShipDesign;
+			ShipDesign = NAME_None;
+			Nation = TEXT("ENG");
+			Launched = 1780;
+		}
 		bAlwaysGenerate = true;
 		ApplyClassStats();
 		bAnchored = true;
@@ -96,7 +104,7 @@ void AAntilliaShip::StudioTest(APlayerController* PC)
 	else if (Step == 15)
 	{
 		Place({ TEXT("fahrt"), FVector(0.55f, 1.6f, 0.30f), FVector(0.f, 0.f, 0.30f), 55.f });
-		if (T > 36.f) ++Step;
+		if (T > 36.f) { ++Step; if (FParse::Param(FCommandLine::Get(), TEXT("AntilliaStudioQuick"))) PC->ConsoleCommand(TEXT("quit")); } // schnell: nur Standbilder und Fahrt
 	}
 	else if (Step == 16)
 	{

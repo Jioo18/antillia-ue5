@@ -55,6 +55,8 @@ struct FShipBuildParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Castle = 0.3f;
 	/** Stapellauf: Stilmerkmale nach Epoche (z. B. ab 1800 geschlossene Heckgalerien) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Year = 1780;
+	/** Klasse (z. B. fluyt, galleon, cutter): klassentypische Rumpf- und Ausstattungsmerkmale */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Style;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FShipPaint Paint;
 	/** Flagge der Nation (Heckflagge) und Wimpel am Grossmast */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) TObjectPtr<UTexture2D> FlagTexture;
