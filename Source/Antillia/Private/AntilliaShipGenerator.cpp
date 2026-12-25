@@ -1702,9 +1702,74 @@ void UAntilliaShipGenerator::BuildSpars()
 			Seg(0.f, 0.43f, R, R * 0.85f, 10);
 			Seg(0.37f, 0.73f, R * 0.62f, R * 0.5f, 8);
 			Seg(0.69f, 1.f, R * 0.36f, R * 0.22f, 6);
-			// Mars (Plattform) und Saling
-			if (Brk > 0.41f) Sp.Box(MastPt(0.40f), FVector(0.11f * B * H / HMain + 20.f, 0.15f * B * H / HMain + 25.f, 6.f), FQuat::Identity, SparCol);
-			if (Brk > 0.72f) Sp.Box(MastPt(0.71f), FVector(0.05f * B, 0.08f * B * H / HMain + 15.f, 4.f), FQuat::Identity, SparCol);
+			// Mars: D-foermige Plattform (vorn rund, achtern gerade) mit Rand, darunter Langsalinge und Quersalinge,
+			// Puettingswanten vom Marsrand schraeg zum Mast; Eselshaupt am Topp jedes Untermasts und der Marsstenge
+			if (Brk > 0.41f)
+			{
+				const FVector Tc = MastPt(0.40f);
+				const float Hx = 0.11f * B * H / HMain + 20.f, Hy = 0.15f * B * H / HMain + 25.f;
+				const FLinearColor TopCol = WithRough(FLinearColor(0.20f, 0.14f, 0.09f), 0.7f);
+				// Umriss: achtern gerade Kante, vorn Halbellipse
+				TArray<FVector> Ol;
+				const int32 NO = 14;
+				Ol.Add(Tc + FVector(-Hx, -Hy, 0.f));
+				for (int32 k = 0; k <= NO; ++k)
+				{
+					const float A = -PI * 0.5f + PI * k / NO;
+					Ol.Add(Tc + FVector(-Hx * 0.2f + FMath::Cos(A) * Hx * 1.2f, FMath::Sin(A) * Hy, 0.f));
+				}
+				Ol.Add(Tc + FVector(-Hx, Hy, 0.f));
+				const float Th = 5.f;
+				const int32 B0 = Sp.V.Num();
+				Sp.Add(Tc + FVector(0, 0, Th), TopCol); Sp.Add(Tc - FVector(0, 0, Th), TopCol);
+				for (const FVector& O : Ol) { Sp.Add(O + FVector(0, 0, Th), TopCol); Sp.Add(O - FVector(0, 0, Th), TopCol); }
+				const int32 NOl = Ol.Num();
+				for (int32 k = 0; k < NOl; ++k)
+				{
+					const int32 k2 = (k + 1) % NOl;
+					const int32 Ta = B0 + 2 + k * 2, Tb = B0 + 2 + k2 * 2;
+					Sp.Tri(B0, Ta, Tb);          // Deckflaeche
+					Sp.Tri(B0 + 1, Tb + 1, Ta + 1); // Unterseite
+					Sp.Quad(Ta, Ta + 1, Tb + 1, Tb);     // Kante
+				}
+				// Marsrand (Leiste) rundum, Marsgelaender achtern
+				for (int32 k = 0; k < NOl; ++k) Sp.Tube(Ol[k] + FVector(0, 0, Th + 2.f), Ol[(k + 1) % NOl] + FVector(0, 0, Th + 2.f), 3.f, 3.f, TopCol, 5);
+				for (float Yr : { -0.9f, -0.3f, 0.3f, 0.9f })
+					Sp.Tube(Tc + FVector(-Hx, Yr * Hy, Th), Tc + FVector(-Hx, Yr * Hy, Th + 70.f), 2.2f, 2.f, IronCol, 5);
+				Sp.Tube(Tc + FVector(-Hx, -0.95f * Hy, Th + 70.f), Tc + FVector(-Hx, 0.95f * Hy, Th + 70.f), 2.5f, 2.5f, IronCol, 5);
+				// Langsalinge und Quersalinge unter der Plattform
+				for (float Ys : { -1.f, 1.f })
+					Sp.Box(Tc + FVector(0.f, Ys * R * 1.1f, -Th - 7.f), FVector(Hx * 1.05f, 4.f, 7.f), FQuat::Identity, TopCol);
+				for (float Xs : { -0.6f, 0.15f, 0.8f })
+					Sp.Box(Tc + FVector(Xs * Hx, 0.f, -Th - 16.f), FVector(4.f, Hy * 0.92f, 4.f), FQuat::Identity, TopCol);
+				// Puettingswanten: vom Marsrand an jeder Seite schraeg einwaerts zum Mast (Puettingsstab)
+				const FVector Stave = MastPt(0.34f);
+				for (float Ys : { -1.f, 1.f })
+					for (int32 k = 0; k < 4; ++k)
+					{
+						const float Xo = -Hx * 0.7f + k * Hx * 0.45f;
+						Sp.Tube(Tc + FVector(Xo, Ys * Hy * 0.97f, -Th), Stave + FVector(Xo * 0.3f, Ys * R * 1.3f, 0.f), 1.6f, 1.6f, RopeCol, 4);
+					}
+				Sp.Tube(Stave + FVector(-Hx * 0.3f, -R * 1.3f, 0.f), Stave + FVector(-Hx * 0.3f, R * 1.3f, 0.f), 2.f, 2.f, RopeCol, 4);
+			}
+			// Eselshaupt: Block am Topp des Untermasts, der die Marsstenge fuehrt
+			if (Brk > 0.44f)
+				Sp.Box(MastPt(0.43f) + FVector(R * 0.35f, 0.f, R * 0.25f), FVector(R * 1.35f, R * 0.95f, R * 0.32f), FQuat::Identity, WithRough(FLinearColor(0.12f, 0.085f, 0.05f), 0.6f));
+			// Saling der Marsstenge: Lang- und Quersalinge, Eselshaupt am Stengetopp
+			if (Brk > 0.72f)
+			{
+				const FVector Cc = MastPt(0.71f);
+				const float Sy = 0.08f * B * H / HMain + 15.f;
+				for (float Ys : { -1.f, 1.f })
+					Sp.Box(Cc + FVector(0.f, Ys * R * 0.6f, 0.f), FVector(0.05f * B, 3.f, 4.f), FQuat::Identity, SparCol);
+				for (float Xs : { -0.5f, 0.5f })
+					Sp.Box(Cc + FVector(Xs * 0.05f * B, 0.f, 5.f), FVector(3.f, Sy, 3.f), FQuat::Identity, SparCol);
+				if (Brk > 0.74f)
+					Sp.Box(MastPt(0.73f) + FVector(R * 0.25f, 0.f, R * 0.2f), FVector(R * 0.9f, R * 0.6f, R * 0.22f), FQuat::Identity, WithRough(FLinearColor(0.12f, 0.085f, 0.05f), 0.6f));
+			}
+			// Flaggenknopf (Truck) auf dem Bramstengetopp
+			if (Brk >= 1.f)
+				Sp.Tube(MastPt(1.f), MastPt(1.f) + FVector(0, 0, R * 0.35f), R * 0.38f, R * 0.38f, SparCol, 8);
 		}
 		else
 		{
@@ -1974,7 +2039,13 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 					const float Belly = Fill * 0.14f * (TopHalf + BotHalf) * (1.f - Tu * Tu) * FMath::Sin(Tv * PI * 0.75f);
 					const float Roach = Tv * Tv * Tv * 0.07f * Height * (1.f - Tu * Tu); // Unterliek nach oben geschnitten
 					FVector Lp(Belly, Tu * Half * (1.f - 0.04f * FMath::Sin(Tv * PI)), -Tv * Height + Roach);
-					FVector Lf(10.f + 8.f * FMath::Sin(Tu * 9.f), Tu * TopHalf * 0.92f, -25.f - Tv * 18.f);
+					// beschlagen: Tuch als Wulst oben auf der Rah aufgetucht, in der Mitte (Bucht) dicker, zu den Nocken duenner
+					const float RfMax = FMath::Clamp(0.03f * Height, 12.f, 40.f);
+					const float Rf = RfMax * (0.4f + 0.6f * (1.f - Tu * Tu)) * (1.f + 0.06f * FMath::Sin(Tu * 23.f));
+					const float ThF = -PI * 0.5f + Tv * 2.f * PI * 0.92f;
+					const float YardDx = Mi.Radius * 1.3f - 0.032f * B * 1.3f;
+					const float RyR = FMath::Max(Mi.Radius * 0.45f, 3.f) * (1.f - 0.45f * FMath::Abs(Tu));
+					FVector Lf(YardDx + 4.f + FMath::Cos(ThF) * Rf * 0.9f, Tu * TopHalf * 0.9f, RyR + Rf * 0.85f + FMath::Sin(ThF) * Rf);
 					const FRotator Rot(0.f, CurBrace, 0.f);
 					const FVector Pivot(Mi.X + 0.032f * B * 1.3f, 0.f, TopZ);
 					SetG.Add(Pivot + Rot.RotateVector(Lp));
@@ -1992,6 +2063,32 @@ void UAntilliaShipGenerator::BuildSailGeometry(bool bCreate)
 				const float Rr0 = FMath::Max(Mi.Radius * 0.45f, 3.f), Rr1 = FMath::Max(Mi.Radius * 0.25f, 2.f);
 				Yd.Tube(YPivot + YRot.RotateVector(FVector(Off, -YHalf, 0.f)), YPivot + YRot.RotateVector(FVector(Off, 0.f, 0.f)), Rr1, Rr0, SparCol, 6);
 				Yd.Tube(YPivot + YRot.RotateVector(FVector(Off, 0.f, 0.f)), YPivot + YRot.RotateVector(FVector(Off, YHalf, 0.f)), Rr0, Rr1, SparCol, 6);
+			}
+			// Fusspferde: unter der Rah durchhaengende Taue von der Nock bis zur Mitte, mit Steigbuegeln
+			{
+				const FRotator YRot(0.f, CurBrace, 0.f);
+				const FVector YPivot(Mi.X, 0.f, TopZ);
+				const float Off = Mi.Radius * 1.3f + 8.f;
+				const float YHalf = Mi.YardHalf[y] * B * Sc;
+				const float Sag = FMath::Clamp(0.09f * YHalf, 35.f, 95.f);
+				for (float S : { -1.f, 1.f })
+				{
+					FVector Prev = YPivot + YRot.RotateVector(FVector(Off, S * YHalf * 0.96f, -6.f));
+					const int32 NF = 8;
+					for (int32 k = 1; k <= NF; ++k)
+					{
+						const float T = (float)k / NF;
+						const float Yy = S * YHalf * 0.96f * (1.f - T) + S * 15.f * T;
+						const FVector Pt = YPivot + YRot.RotateVector(FVector(Off + 10.f * FMath::Sin(T * PI), Yy, -6.f - Sag * FMath::Sin(T * PI)));
+						Yd.Tube(Prev, Pt, 1.4f, 1.4f, RopeCol, 4);
+						if (k % 2 == 0 && k < NF)
+						{
+							const FVector Ya = YPivot + YRot.RotateVector(FVector(Mi.Radius * 1.3f, Yy, 0.f));
+							Yd.Tube(Ya, Pt, 1.f, 1.f, RopeCol, 3);
+						}
+						Prev = Pt;
+					}
+				}
 			}
 		}
 
