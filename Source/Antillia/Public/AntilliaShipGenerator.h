@@ -149,6 +149,8 @@ private:
 	/** Hoehe, in der der Bugspriet ueber den Vorsteven geht */
 	float BowspritStemZ() const;
 	float StemX(float Z) const;
+	/** Flaggenstock am Heck: Fuss und Spitze */
+	void FlagStaff(FVector& OutFoot, FVector& OutTop) const;
 	void BuildFittings();
 
 	void BuildHull();

@@ -144,6 +144,15 @@ float UAntilliaShipGenerator::GunRowZ(int32 K) const
 static FVector HullPoint(const UAntilliaShipGenerator* G, float U, float Z, float Side, float L, float RailMax,
 	TFunctionRef<float(float, float)> HalfBeam, TFunctionRef<float(float)> Rail, TFunctionRef<float(float)> Keel);
 
+void UAntilliaShipGenerator::FlagStaff(FVector& OutFoot, FVector& OutTop) const
+{
+	const float Rz = RailHeightAt(-1.f);
+	const float BackX = -L * 0.5f - 0.035f * L; // Ueberhang des Spiegels an der Taffrail
+	const float StaffH = FMath::Clamp(0.32f * B, 220.f, 620.f);
+	OutFoot = FVector(BackX + 25.f, P.Guns >= 20 ? -55.f : 0.f, Rz - 20.f); // neben der Hecklaterne
+	OutTop = OutFoot + FVector(-0.26f, 0.f, 0.966f) * StaffH; // 15 Grad nach achtern
+}
+
 float UAntilliaShipGenerator::StemX(float Z) const
 {
 	auto HB = [this](float U, float Zq) { return HalfBeamAt(U, Zq); };
@@ -317,7 +326,7 @@ void UAntilliaShipGenerator::BuildFlags(bool bCreate)
 	const float DownWind = FMath::DegreesToRadians(CurWindRel + 180.f);
 	const FVector Dir(FMath::Cos(DownWind), FMath::Sin(DownWind), 0.f);
 	const float Droop = 0.12f * (1.f - FMath::Clamp(FMath::Abs(CurFill), 0.f, 1.f));
-	const int32 NU = 12, NV = 6;
+	const int32 NU = 24, NV = 10;
 
 	auto MakeCloth = [&](FBuf& Bf, const FVector& Hoist, float Wf, float Hf, float TipScale)
 	{
@@ -329,7 +338,9 @@ void UAntilliaShipGenerator::BuildFlags(bool bCreate)
 				const float Tu = (float)u / NU, Tv = (float)v / NV;
 				const float Hh = Hf * FMath::Lerp(1.f, TipScale, Tu);
 				const FVector Pt = Hoist + Dir * (Tu * Wf) + FVector(0.f, 0.f, -(Tv - 0.5f) * Hh - Hf * 0.5f - Droop * Tu * Wf);
-				Bf.Add(Pt, White, FVector2D(Tu, Tv));
+				// ruhende Falten im Tuch (die Bewegung selbst kommt aus dem Material M_Flag)
+				const FVector Side3 = FVector::CrossProduct(Dir, FVector::UpVector);
+				Bf.Add(Pt + Side3 * (FMath::Sin(Tu * PI * 2.2f + Tv * 0.8f) * 0.12f * Hf * Tu), White, FVector2D(Tu, Tv));
 			}
 		for (int32 v = 0; v < NV; ++v)
 			for (int32 u = 0; u < NU; ++u)
@@ -339,15 +350,14 @@ void UAntilliaShipGenerator::BuildFlags(bool bCreate)
 			}
 	};
 
-	// Heckflagge: Flaggenstock am Heckspiegel
+	// Heckflagge am Flaggenstock (der Stock selbst gehoert zu den Beschlaegen, BuildFittings)
 	FBuf Fl;
 	{
-		const float Rz = RailHeightAt(-1.f);
-		const float StaffH = FMath::Clamp(0.35f * B, 250.f, 700.f);
-		const FVector Foot(-L * 0.5f - 0.02f * L, 0.f, Rz);
-		const float Wf = FMath::Clamp(0.6f * B, 220.f, 1100.f);
-		Fl.Tube(Foot, Foot + FVector(0, 0, StaffH), 5.f, 3.5f, SparCol, 6);
-		MakeCloth(Fl, Foot + FVector(0, 0, StaffH), Wf, Wf * 0.5f, 1.f);
+		FVector Foot, Top;
+		FlagStaff(Foot, Top);
+		// Groesse nach Flaggenlisten der Zeit, aber kleiner als die riesigen Gefechtsflaggen: Breite ~0.42 der Schiffsbreite
+		const float Wf = FMath::Clamp(0.42f * B, 180.f, 720.f);
+		MakeCloth(Fl, Top - (Top - Foot).GetSafeNormal() * 6.f, Wf, Wf * 0.5f, 1.f);
 	}
 	// Wimpel: am Topp des Grossmastes
 	FBuf Pn;
@@ -862,6 +872,15 @@ void UAntilliaShipGenerator::BuildFittings()
 			const float W = T < 0.5f ? Wb : FMath::Lerp(Wb, Wb * 0.3f, (T - 0.5f) / 0.5f);
 			Ft.Box(FVector(Xs - W * 0.4f, 0.f, Z), FVector(W * 0.4f + 3.f, Th + 1.5f, 4.f), FQuat::Identity, Z < 25.f ? BottomCol * 0.75f : IronCol);
 		}
+	}
+
+	// --- Flaggenstock an der Taffrail, nach achtern geneigt, mit vergoldetem Flaggenknopf ---
+	{
+		FVector Foot, Top;
+		FlagStaff(Foot, Top);
+		const FVector Sd = (Top - Foot).GetSafeNormal();
+		Ft.Tube(Foot, Top, 6.f, 3.5f, SparCol, 8);
+		Ft.Tube(Top, Top + Sd * 10.f, 7.f, 7.f, GoldCol, 8);
 	}
 
 	// --- Hecklaternen: Fregatten eine, Linienschiffe drei; achteckig, verglast, mit Kuppel und Knauf ---
