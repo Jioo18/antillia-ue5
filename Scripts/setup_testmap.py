@@ -728,6 +728,64 @@ def make_fx_materials():
     log("Gefechtseffekt-Materialien erstellt (M_Smoke, M_MuzzleFlash, M_Spray, M_Splinter)")
 
 
+def make_foam_material():
+    """Schaum der Bugwelle und des Kielwassers: durchscheinend, Deckkraft = Vertex-Alpha mal zwei bewegte
+    Rauschlagen in Weltkoordinaten (Schaum reisst auf und treibt), weich am Wasser ausgeblendet."""
+    mat, path = _fresh_material("M_Foam")
+    mat.set_editor_property("used_with_instanced_static_meshes", False)
+    # Durchscheinend war im Test ueber dem Wasser unsichtbar: maskiert mit zeitlichem Dither (wie die Segel)
+    mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_MASKED)
+    mat.set_editor_property("two_sided", True)
+    E = unreal
+    def node(cls, x, y, **props):
+        n = MEL.create_material_expression(mat, cls, x, y)
+        for k, v in props.items():
+            n.set_editor_property(k, v)
+        return n
+    vc = node(E.MaterialExpressionVertexColor, -900, 0)
+    wp = node(E.MaterialExpressionWorldPosition, -1400, 200)
+    tm = node(E.MaterialExpressionTime, -1400, 350)
+    def layer(scale, speed, y):
+        drift = node(E.MaterialExpressionMultiply, -1250, y + 60)
+        drift.set_editor_property("const_b", speed)
+        MEL.connect_material_expressions(tm, "", drift, "A")
+        ad = node(E.MaterialExpressionAdd, -1100, y)
+        MEL.connect_material_expressions(wp, "", ad, "A")
+        MEL.connect_material_expressions(drift, "", ad, "B")
+        n = node(E.MaterialExpressionNoise, -950, y, scale=scale, levels=3, output_min=-0.2, output_max=1.3)
+        MEL.connect_material_expressions(ad, "", n, "Position")
+        return n
+    n1 = layer(0.006, 35.0, 200)
+    n2 = layer(0.02, -60.0, 400)
+    nm = node(E.MaterialExpressionMultiply, -750, 300)
+    MEL.connect_material_expressions(n1, "", nm, "A")
+    MEL.connect_material_expressions(n2, "", nm, "B")
+    nsat = node(E.MaterialExpressionSaturate, -620, 300)
+    MEL.connect_material_expressions(nm, "", nsat, "")
+    # Schaum nie ganz durchsichtig: Rauschen nur zwischen 45 und 100 % Deckkraft
+    ns = node(E.MaterialExpressionLinearInterpolate, -520, 300, const_a=0.45, const_b=1.0)
+    MEL.connect_material_expressions(nsat, "", ns, "Alpha")
+    op = node(E.MaterialExpressionMultiply, -480, 150)
+    MEL.connect_material_expressions(vc, "A", op, "A")
+    MEL.connect_material_expressions(ns, "", op, "B")
+    fn = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA")
+    if fn:
+        dith = node(E.MaterialExpressionMaterialFunctionCall, -300, 150)
+        dith.set_editor_property("material_function", fn)
+        MEL.connect_material_expressions(op, "", dith, "Alpha Threshold")
+        MEL.connect_material_property(dith, "", E.MaterialProperty.MP_OPACITY_MASK)
+    else:
+        MEL.connect_material_property(op, "", E.MaterialProperty.MP_OPACITY_MASK)
+    col = node(E.MaterialExpressionConstant3Vector, -300, -100)
+    col.set_editor_property("constant", unreal.LinearColor(0.86, 0.9, 0.92, 1.0))
+    MEL.connect_material_property(col, "", E.MaterialProperty.MP_BASE_COLOR)
+    r = node(E.MaterialExpressionConstant, -300, 0, r=0.55)
+    MEL.connect_material_property(r, "", E.MaterialProperty.MP_ROUGHNESS)
+    MEL.recompile_material(mat)
+    unreal.EditorAssetLibrary.save_asset(path)
+    log("Material /Game/Materials/M_Foam erstellt (Bugwelle, Kielwasser)")
+
+
 def make_materials():
     try:
         make_material("M_ShipWood")
@@ -735,6 +793,7 @@ def make_materials():
         import_flags()
         make_flag_material()
         make_hull_material()
+        make_foam_material()
         make_terrain_material()
     except Exception as e:
         unreal.log_error("[Antillia] Materialien: %s" % e)

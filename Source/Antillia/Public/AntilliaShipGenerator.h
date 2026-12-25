@@ -73,6 +73,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> WoodMaterial;
 	/** Rumpf mit Plankengaengen und Maserung (optional, sonst WoodMaterial) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> HullMaterial;
+	/** Schaum der Bugwelle und des Kielwassers (durchscheinend, Vertex-Alpha = Deckkraft) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> FoamMaterial;
 	/** Segeltuch: zweiseitig, durchscheinend */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Antillia|Werft") TObjectPtr<UMaterialInterface> SailMaterial;
 	/** Flaggentuch: weht per Material (Parameter FlagTex) */
@@ -88,6 +90,8 @@ public:
 	 * @param SetAmount 0 = aufgegeit, 0.65 = Gefechtssegel (ohne Untersegel), 1 = volle Segel
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Antillia|Werft") void UpdateSails(float BraceDeg, float Fill, float SetAmount, float WindRelDeg = 180.f);
+	/** Bugwelle, Schaum entlang der Bordwand, auseinanderlaufende Wellenarme und Kielwasser nach Fahrt (Knoten) */
+	void UpdateWake(float Knots);
 
 	/** Hoehe des Oberdecks ueber der Wasserlinie (cm), fuer Kamera und Effekte */
 	UFUNCTION(BlueprintPure, Category = "Antillia|Werft") float GetDeckHeight() const { return DeckZ; }
@@ -183,6 +187,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FlagMID;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PennantMID;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LadderMesh;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> WakeMesh;
+	float BuiltWakeKn = -1.f;
 	void BuildFlags(bool bCreate);
 	int32 SailVertexCount = 0;
 	int32 YardVertexCount = 0;

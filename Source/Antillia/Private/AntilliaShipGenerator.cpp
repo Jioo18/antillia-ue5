@@ -2770,3 +2770,118 @@ void UAntilliaShipGenerator::SetMastStump(int32 Index, float Frac)
 	BuildSailGeometry(true);
 	BuildFlags(true);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Bugwelle und Kielwasser: eigenes Mesh am Schiffsursprung (rollt und stampft nicht mit), Schaum ueber das Material
+// ---------------------------------------------------------------------------------------------
+
+void UAntilliaShipGenerator::UpdateWake(float Knots)
+{
+	if (!FoamMaterial || MastList.Num() == 0) return;
+	AActor* Own = GetOwner();
+	if (!WakeMesh && Own && Own->GetRootComponent())
+	{
+		WakeMesh = NewObject<UProceduralMeshComponent>(Own, TEXT("Bugwelle"));
+		WakeMesh->SetupAttachment(Own->GetRootComponent());
+		WakeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		WakeMesh->SetCastShadow(false);
+		if (GetWorld()) WakeMesh->RegisterComponent();
+	}
+	if (!WakeMesh) return;
+	// nur Laengs- und Querversatz uebernehmen, Hoehe auf der Wasserlinie
+	if (Own && Own->GetRootComponent())
+	{
+		const FTransform Rel = GetComponentTransform().GetRelativeTransform(Own->GetRootComponent()->GetComponentTransform());
+		WakeMesh->SetRelativeLocationAndRotation(Rel.GetLocation() + FVector(0.f, 0.f, 10.f), FRotator(0.f, Rel.Rotator().Yaw, 0.f)); // hebt und senkt sich mit der Welle am Schiff
+	}
+	const float Kn = FMath::Max(0.f, Knots);
+	if (FMath::Abs(Kn - BuiltWakeKn) < 0.25f) return;
+	BuiltWakeKn = Kn;
+	if (Kn < 0.6f) { WakeMesh->ClearAllMeshSections(); return; }
+
+	auto HB = [this](float U, float Z) { return HalfBeamAt(U, Z); };
+	auto RH = [this](float U) { return RailHeightAt(U); };
+	auto KD = [this](float U) { return KeelDepthAt(U); };
+	float RailMax = 0.f;
+	for (int32 i = 0; i <= 20; ++i) RailMax = FMath::Max(RailMax, RailHeightAt(-1.f + i * 0.1f));
+	auto HP = [&](float U, float Z, float Side) { return HullPoint(this, U, Z, Side, L, RailMax, HB, RH, KD); };
+
+	FBuf W;
+	const float S = FMath::Clamp(FMath::Sqrt(Kn / 10.f), 0.f, 1.15f);
+	auto Col = [](float A) { return FLinearColor(1.f, 1.f, 1.f, FMath::Clamp(A, 0.f, 1.f)); };
+	auto Grid = [&](int32 NA, int32 NB, TFunctionRef<FVector(float, float)> Pos, TFunctionRef<float(float, float)> Alpha, bool bFlip)
+	{
+		const int32 Base = W.V.Num();
+		for (int32 a = 0; a <= NA; ++a)
+			for (int32 b = 0; b <= NB; ++b)
+			{
+				const float Ta = (float)a / NA, Tb = (float)b / NB;
+				const FVector P0 = Pos(Ta, Tb);
+				W.Add(P0, Col(Alpha(Ta, Tb)), FVector2D(P0.X / 400.f, P0.Y / 400.f));
+			}
+		for (int32 a = 0; a < NA; ++a)
+			for (int32 b = 0; b < NB; ++b)
+			{
+				const int32 A0 = Base + a * (NB + 1) + b;
+				if (bFlip) W.Quad(A0, A0 + 1, A0 + NB + 2, A0 + NB + 1);
+				else W.Quad(A0, A0 + NB + 1, A0 + NB + 2, A0 + 1);
+			}
+	};
+	const float Hb = S * (0.035f * L + 70.f);       // Hoehe der Bugwelle an der Bordwand
+	const float Tan = FMath::Tan(FMath::DegreesToRadians(19.5f)); // Kelvin-Winkel der Wellenarme
+	const float XBow = HP(1.f, 0.f, 1.f).X, XStern = HP(-1.f, 0.f, 1.f).X;
+	for (float Side : { 1.f, -1.f })
+	{
+		// a) Bugwelle: an der Bordwand aufgeworfenes Wasser, vorn am hoechsten, nach achtern flacher, oben brechend
+		Grid(24, 10, [&](float Ta, float Tb)
+		{
+			const float U = FMath::Lerp(1.f, 0.45f, Ta);
+			const float Hh = Hb * FMath::Sin(FMath::Min(1.f, Ta * 3.f + 0.15f) * PI * 0.5f) * FMath::Pow(1.f - Ta, 0.8f);
+			const FVector Hp = HP(U, 0.f, Side);
+			const FVector Tg = HP(FMath::Min(U + 0.01f, 1.f), 0.f, Side) - HP(U - 0.01f, 0.f, Side);
+			const FVector N = (FVector(-Tg.Y, Tg.X, 0.f) * Side).GetSafeNormal();
+			// Profil: an der Wand hoch, Kamm kippt nach aussen
+			// Profil quer zur Bordwand: an der Wand aufgestaut, Kamm bei 35 %, dann auslaufend bis zur Wasserflaeche
+			const float Out = 6.f + Tb * (Hh * 3.5f + 90.f * S) * (1.f - 0.5f * Ta);
+			const float Prof = Tb < 0.35f ? FMath::Lerp(0.7f, 1.f, FMath::Sin(Tb / 0.35f * PI * 0.5f)) : FMath::Square(FMath::Cos((Tb - 0.35f) / 0.65f * PI * 0.5f));
+			const float Zw = -4.f + Prof * Hh;
+			// an der Bordwand in Hoehe Zw (der Bug weitet sich nach oben aus), davon nach aussen
+			const FVector Hz = HP(U, FMath::Max(Zw, 0.f), Side);
+			return FVector(Hz.X, Hz.Y, 0.f) + FVector(Hp.X - Hp.X, 0.f, 0.f) + N * Out + FVector(0, 0, Zw);
+		}, [&](float Ta, float Tb) { return S * 1.6f * (1.f - Ta * 0.7f) * (Tb < 0.45f ? 1.f : FMath::Square(1.f - (Tb - 0.45f) / 0.55f)); }, Side < 0.f);
+		// a2) Gischt am Vorsteven: aufgeworfener, nach aussen fliegender Spruehschleier, nur bei guter Fahrt
+		if (Kn > 4.f)
+		{
+			const float Sp = FMath::Clamp((Kn - 4.f) / 6.f, 0.f, 1.f);
+			Grid(10, 6, [&](float Ta, float Tb)
+			{
+				const float U = FMath::Lerp(0.99f, 0.82f, Ta);
+				const FVector Hp = HP(U, Hb * 0.6f, Side);
+				const FVector Tg = HP(FMath::Min(U + 0.01f, 1.f), 0.f, Side) - HP(U - 0.01f, 0.f, Side);
+				const FVector N = (FVector(-Tg.Y, Tg.X, 0.f) * Side).GetSafeNormal();
+				const float Fly = Tb * (Hb * 1.6f + 60.f) * Sp * (1.f - 0.5f * Ta);
+				return Hp + N * (10.f + Fly * 1.2f) + FVector(-Fly * 0.3f, 0.f, Fly * 0.8f - Tb * Tb * Fly * 0.9f);
+			}, [&](float Ta, float Tb) { return Sp * 0.9f * (1.f - Ta) * (1.f - Tb) * FMath::Min(1.f, Tb * 6.f + 0.3f); }, Side < 0.f);
+		}
+		// b) Schaum auf dem Wasser entlang der Bordwand und die auseinanderlaufenden Wellenarme bis weit achteraus
+		Grid(28, 4, [&](float Ta, float Tb)
+		{
+			const float X = FMath::Lerp(XBow, XStern - 1.4f * L, Ta);
+			const float U = FMath::Clamp(X / (L * 0.5f), -1.f, 1.f);
+			const float Yh = X > XStern ? HP(U, 0.f, 1.f).Y + 4.f : 0.f;
+			const float Ya = (XBow - X) * Tan * 0.8f;
+			const float Wd = S * (0.05f * B + 40.f) * (1.f + 1.5f * Ta);
+			const float Yin = FMath::Max(Yh, Ya - Wd * 1.6f), Yout = FMath::Max(Yh + Wd * 0.6f, Ya + Wd);
+			return FVector(X, Side * FMath::Lerp(Yin, Yout, Tb), 4.f + 3.f * (1.f - Ta));
+		}, [&](float Ta, float Tb) { return S * 1.5f * FMath::Pow(1.f - Ta, 1.3f) * FMath::Sin(Tb * PI) * (Ta < 0.05f ? Ta / 0.05f : 1.f); }, Side > 0.f);
+	}
+	// c) Kielwasser hinter dem Heck: verwirbelter Streifen, der sich verbreitert und verblasst
+	Grid(24, 6, [&](float Ta, float Tb)
+	{
+		const float X = FMath::Lerp(XStern + 0.08f * L, XStern - 1.8f * L, Ta);
+		const float Wd = FMath::Lerp(0.35f * B, 1.3f * B, FMath::Sqrt(Ta));
+		return FVector(X, FMath::Lerp(-Wd, Wd, Tb), 5.f);
+	}, [&](float Ta, float Tb) { return S * 1.5f * FMath::Pow(1.f - Ta, 1.2f) * FMath::Pow(FMath::Sin(Tb * PI), 1.5f) * (Ta < 0.04f ? Ta / 0.04f : 1.f); }, true);
+
+	W.Commit(WakeMesh, 0, FoamMaterial);
+}

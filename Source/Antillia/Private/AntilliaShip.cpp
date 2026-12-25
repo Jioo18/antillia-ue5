@@ -237,6 +237,7 @@ void AAntilliaShip::ApplyClassStats()
 	}
 	if (!Generator->WoodMaterial) Generator->WoodMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipWood.M_ShipWood"));
 	if (!Generator->HullMaterial) Generator->HullMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ShipHull.M_ShipHull"));
+	if (!Generator->FoamMaterial) Generator->FoamMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Foam.M_Foam"));
 	// Segeltuch mit Bahnen, Naehten und Reffbaendern; das alte M_Sail (nur Farbe) nur noch als Rueckfall
 	if (!Generator->SailMaterial || Generator->SailMaterial->GetName() == TEXT("M_Sail"))
 	{
@@ -793,6 +794,7 @@ void AAntilliaShip::Tick(float DeltaSeconds)
 		const float Fill = FMath::Abs(Rel) < 35.f ? -0.3f : FMath::Clamp(GetPointOfSailFactor() * WindFactor, 0.15f, 1.f);
 		const float SetAmount = Sails == ESailSetting::Full ? 1.f : (Sails == ESailSetting::Battle ? 0.65f : 0.f);
 		Generator->UpdateSails(Brace, Fill, SetAmount, Rel);
+		Generator->UpdateWake(SpeedKnots);
 		// Stueckpforten: auf See zu, im Gefecht offen mit ausgerannten Kanonen
 		Generator->SetPortsOpen(IsBattleMode() || bStudioPortsOpen);
 		Generator->SetSternName(ShipName.ToString());

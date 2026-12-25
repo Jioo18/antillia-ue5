@@ -96,6 +96,17 @@ void AAntilliaShip::StudioTest(APlayerController* PC)
 	else if (Step == 15)
 	{
 		Place({ TEXT("fahrt"), FVector(0.55f, 1.6f, 0.30f), FVector(0.f, 0.f, 0.30f), 55.f });
-		if (T > 36.f) { ++Step; PC->ConsoleCommand(TEXT("quit")); }
+		if (T > 36.f) ++Step;
+	}
+	else if (Step == 16)
+	{
+		// Bugwelle und Kielwasser bei voller Fahrt: tief von vorn seitlich
+		Place({ TEXT("wasser"), FVector(0.95f, 0.85f, 0.10f), FVector(0.25f, 0.f, 0.02f), 50.f });
+		if (T > 70.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("studio_%s_%s_wasser"), *Design, *Tag), false, false); ++Step; }
+	}
+	else if (Step == 17)
+	{
+		Place({ TEXT("wasser"), FVector(0.95f, 0.85f, 0.10f), FVector(0.25f, 0.f, 0.02f), 50.f });
+		if (T > 72.f) { ++Step; PC->ConsoleCommand(TEXT("quit")); }
 	}
 }
