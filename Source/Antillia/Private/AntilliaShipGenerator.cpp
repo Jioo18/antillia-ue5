@@ -144,10 +144,22 @@ float UAntilliaShipGenerator::GunRowZ(int32 K) const
 static FVector HullPoint(const UAntilliaShipGenerator* G, float U, float Z, float Side, float L, float RailMax,
 	TFunctionRef<float(float, float)> HalfBeam, TFunctionRef<float(float)> Rail, TFunctionRef<float(float)> Keel);
 
+float UAntilliaShipGenerator::SternSurfaceX(float Z, float Y) const
+{
+	auto HB = [this](float U, float Zz) { return HalfBeamAt(U, Zz); };
+	auto RH = [this](float U) { return RailHeightAt(U); };
+	auto KD = [this](float U) { return KeelDepthAt(U); };
+	float RailMax = 0.f;
+	for (int32 i = 0; i <= 20; ++i) RailMax = FMath::Max(RailMax, RailHeightAt(-1.f + i * 0.1f));
+	const FVector E = HullPoint(this, -1.f, Z, 1.f, L, RailMax, HB, RH, KD);
+	const float T = E.Y > 1.f ? FMath::Clamp(Y / E.Y, -1.f, 1.f) : 0.f;
+	return E.X - SternBulge() * (1.f - T * T);
+}
+
 void UAntilliaShipGenerator::FlagStaff(FVector& OutFoot, FVector& OutTop) const
 {
 	const float Rz = RailHeightAt(-1.f);
-	const float BackX = -L * 0.5f - 0.035f * L; // Ueberhang des Spiegels an der Taffrail
+	const float BackX = -L * 0.5f - 0.05f * L * FMath::Pow(FMath::Max(0.f, RailHeightAt(-1.f)) / FMath::Max(1.f, RailHeightAt(-1.f)), 0.8f); // Ueberhang des Spiegels an der Taffrail
 	const float StaffH = FMath::Clamp(0.32f * B, 220.f, 620.f);
 	OutFoot = FVector(BackX + 25.f, P.Guns >= 20 ? -55.f : 0.f, Rz - 20.f); // neben der Hecklaterne
 	OutTop = OutFoot + FVector(-0.26f, 0.f, 0.966f) * StaffH; // 15 Grad nach achtern
@@ -273,7 +285,8 @@ static FVector HullPoint(const UAntilliaShipGenerator* G, float U, float Z, floa
 	float X = U * L * 0.5f;
 	// Steven fallen nach vorn aus, Heckspiegel haengt ueber
 	X += FMath::Max(0.f, U - 0.5f) / 0.5f * (Zc + Keel(1.f) + 50.f) / (RailMax + 300.f) * 0.05f * L;
-	X -= FMath::Max(0.f, -U - 0.8f) / 0.2f * FMath::Max(0.f, Zc) / RailMax * 0.035f * L;
+	// Heck: unten die eingezogene Gillung (Counter), oben der Spiegel mit kraeftigem Ueberhang (gewoelbt statt gerade)
+	X -= FMath::Max(0.f, -U - 0.8f) / 0.2f * FMath::Pow(FMath::Max(0.f, Zc) / RailMax, 0.8f) * 0.05f * L;
 	return FVector(X, Side * HalfBeam(U, Zc), Zc);
 }
 
@@ -659,7 +672,7 @@ void UAntilliaShipGenerator::SetSternName(const FString& Name)
 	const float Z = (Tiers.Num() ? Tiers[0] : DeckZ) - Hn * 0.5f - (P.Guns >= 20 ? 48.f : 26.f);
 	// Das Namensbrett sitzt (wie die Fenster) in der Flucht der untersten Fensterreihe, nicht auf dem schraegen Spiegel darunter
 	const FVector Edge = HullPoint(this, -1.f, (Tiers.Num() && P.Guns >= 20) ? Tiers[0] : Z, 1.f, L, RailMax, HB, RH, KD);
-	SternNameText->SetRelativeLocation(FVector(Edge.X - 7.f, 0.f, Z));
+	SternNameText->SetRelativeLocation(FVector(Edge.X - SternBulge() - 7.f, 0.f, Z));
 	SternNameText->SetRelativeRotation(FRotator(0.f, 180.f, 0.f));
 	SternNameText->SetWorldSize(FMath::Clamp(0.028f * B, 13.f, 30.f));
 	SternNameText->SetText(FText::FromString(N));
@@ -1062,7 +1075,11 @@ void UAntilliaShipGenerator::BuildFittings()
 					TArray<int32>& Col = G.AddDefaulted_GetRef();
 					for (const FRowG& R : Rows)
 					{
-						const FVector Hp = HP(U, R.Z, Side) - FVector(0, Side * 2.f, 0);
+						// Fuss und Dach laufen auch in der Seitenansicht rund zusammen (kein Kasten)
+						const float Um0 = (Ua + Ub) * 0.5f;
+						const float Wr = FMath::Lerp(0.25f, 1.f, FMath::Sqrt(FMath::Clamp(R.K, 0.f, 1.f)));
+						const float Ur = Um0 + (U - Um0) * Wr;
+						const FVector Hp = HP(Ur, R.Z, Side) - FVector(0, Side * 2.f, 0);
 						Col.Add(Ft.Add(Hp + FVector(0, Side * Dep * Bell(U) * R.K, 0), R.C));
 					}
 				}
@@ -1317,31 +1334,33 @@ void UAntilliaShipGenerator::BuildStern()
 		}
 		if (Zc < Z1) AddSpan(Zc, Z1, HullCol);
 	}
-	TArray<int32> Lft, Rgt;
-	for (const FTr& R : Rws)
+	// Spiegelflaeche querschiffs gewoelbt (Round-up, nach den Bauvorschriften etwa 1/24 der Breite):
+	// jede Farbstufe ein eigenes Gitter (harte Farbkanten), NY Spalten quer, Unterteilung alle ~25 cm in der Hoehe
+	const int32 NY = 16;
+	auto SP = [&](float Z, float T) -> FVector
 	{
-		const FVector Pr = HullPoint(this, U, R.Z, 1.f, L, RailMax, HB, RH, KD);
-		Rgt.Add(St.Add(Pr, R.C));
-		Lft.Add(St.Add(FVector(Pr.X, -Pr.Y, Pr.Z), R.C));
-	}
-	// Zwischenstufen fuer die Woelbung des Spiegels
-	for (int32 j = 0; j + 1 < Rws.Num(); ++j)
+		const FVector E = HullPoint(this, U, Z, 1.f, L, RailMax, HB, RH, KD);
+		return FVector(E.X - SternBulge() * (1.f - T * T), T * E.Y, E.Z);
+	};
+	auto SX = [&](float Z, float Y) { return SternSurfaceX(Z, Y); };
+	for (int32 j = 0; j + 1 < Rws.Num(); j += 2)
 	{
-		const int32 Sub = FMath::Max(1, FMath::RoundToInt((Rws[j + 1].Z - Rws[j].Z) / 25.f));
-		int32 PL = Lft[j], PR = Rgt[j];
-		for (int32 s = 1; s <= Sub; ++s)
+		const float Za = Rws[j].Z, Zb2 = Rws[j + 1].Z;
+		if (Zb2 <= Za) continue;
+		const int32 Sub = FMath::Max(1, FMath::RoundToInt((Zb2 - Za) / 25.f));
+		const int32 Base = St.V.Num();
+		for (int32 s = 0; s <= Sub; ++s)
 		{
-			int32 NL, NR2;
-			if (s == Sub) { NL = Lft[j + 1]; NR2 = Rgt[j + 1]; if (Rws[j + 1].C != Rws[j].C) { const FVector Pq = HullPoint(this, U, Rws[j + 1].Z, 1.f, L, RailMax, HB, RH, KD); NR2 = St.Add(Pq, Rws[j].C); NL = St.Add(FVector(Pq.X, -Pq.Y, Pq.Z), Rws[j].C); } }
-			else
-			{
-				const float Z = FMath::Lerp(Rws[j].Z, Rws[j + 1].Z, (float)s / Sub);
-				const FVector Pq = HullPoint(this, U, Z, 1.f, L, RailMax, HB, RH, KD);
-				NR2 = St.Add(Pq, Rws[j].C); NL = St.Add(FVector(Pq.X, -Pq.Y, Pq.Z), Rws[j].C);
-			}
-			St.Quad(PL, NL, NR2, PR);
-			PL = NL; PR = NR2;
+			const float Z = FMath::Lerp(Za, Zb2, (float)s / Sub);
+			for (int32 c = 0; c <= NY; ++c)
+				St.Add(SP(Z, -1.f + 2.f * c / NY), Rws[j].C);
 		}
+		for (int32 s = 0; s < Sub; ++s)
+			for (int32 c = 0; c < NY; ++c)
+			{
+				const int32 A = Base + s * (NY + 1) + c;
+				St.Quad(A, A + NY + 1, A + NY + 2, A + 1);
+			}
 	}
 
 	// Fensterreihen (Galerien): pro Deck oberhalb der untersten Batterie
@@ -1355,17 +1374,29 @@ void UAntilliaShipGenerator::BuildStern()
 		const int32 Count = FMath::Clamp(FMath::RoundToInt(Half * 2.f / 95.f), 2, 9);
 		const float Wn = Half * 2.f / Count;
 		const float Hn = P.GunDecks == 0 ? 45.f : 85.f;
-		// Balkon / Galeriebrett
-		St.Box(FVector(Edge.X - 22.f, 0.f, Tz - Hn * 0.5f - 12.f), FVector(22.f, Half + 15.f, 6.f), FQuat::Identity, FrameCol);
+		// Balkon / Galeriebrett: folgt der Woelbung in Stuecken
+		for (int32 w = 0; w < Count + 2; ++w)
+		{
+			const float Wb = (Half * 2.f + 30.f) / (Count + 2);
+			const float Y = -Half - 15.f + Wb * (w + 0.5f);
+			St.Box(FVector(SX(Tz - Hn * 0.5f, Y) - 22.f, Y, Tz - Hn * 0.5f - 12.f), FVector(22.f, Wb * 0.5f + 1.f, 6.f), FQuat::Identity, FrameCol);
+		}
 		for (int32 w = 0; w < Count; ++w)
 		{
 			const float Y = -Half + Wn * (w + 0.5f);
-			St.Box(FVector(Edge.X - 4.f, Y, Tz), FVector(2.f, Wn * 0.5f - 2.f, Hn * 0.5f), FQuat::Identity, FrameCol);
-			St.Box(FVector(Edge.X - 6.f, Y, Tz), FVector(1.5f, Wn * 0.5f - 9.f, Hn * 0.5f - 7.f), FQuat::Identity, GlassCol);
+			St.Box(FVector(SX(Tz, Y) - 4.f, Y, Tz), FVector(2.f, Wn * 0.5f - 2.f, Hn * 0.5f), FQuat::Identity, FrameCol);
+			St.Box(FVector(SX(Tz, Y) - 6.f, Y, Tz), FVector(1.5f, Wn * 0.5f - 9.f, Hn * 0.5f - 7.f), FQuat::Identity, GlassCol);
 		}
 	}
-	// Zierleiste oben
-	St.Box(FVector(HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD).X - 6.f, 0.f, Z1 - 12.f), FVector(4.f, HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD).Y, 12.f), FQuat::Identity, GoldCol);
+	// Zierleiste oben (in Stuecken entlang der Woelbung)
+	{
+		const FVector Te = HullPoint(this, U, Z1, 1.f, L, RailMax, HB, RH, KD);
+		for (int32 c = 0; c < NY; ++c)
+		{
+			const float Y = Te.Y * (-1.f + (2.f * c + 1.f) / NY);
+			St.Box(FVector(SX(Z1 - 12.f, Y) - 6.f, Y, Z1 - 12.f), FVector(4.f, Te.Y / NY + 1.f, 12.f), FQuat::Identity, GoldCol);
+		}
+	}
 
 	// --- Schnitzwerk am Heck (Fregatten und Linienschiffe) ---
 	// Nach Riss und Modellen um 1760-1805: Pilaster zwischen den Fenstern, Balustraden an den Galerien,
@@ -1389,8 +1420,19 @@ void UAntilliaShipGenerator::BuildStern()
 			for (int32 w = 0; w <= Count; ++w)
 			{
 				const float Y = -Half + Wn * w;
-				St.Tube(FVector(Edge.X - 9.f, Y, Tz - Hn * 0.5f), FVector(Edge.X - 9.f, Y, Tz + Hn * 0.5f), 5.f, 4.f, Carve, 6);
-				St.Box(FVector(Edge.X - 10.f, Y, Tz + Hn * 0.5f + 4.f), FVector(6.f, 8.f, 4.f), FQuat::Identity, Carve);
+				const float Xp = SX(Tz, Y);
+					const float Pz0 = Tz - Hn * 0.5f, Pz1 = Tz + Hn * 0.5f;
+					// profilierter Pilaster: Sockel (Plinthe + Wulst), schlanker Schaft mit Kanneluren, Kapitell mit Deckplatte und Voluten
+					St.Box(FVector(Xp - 7.f, Y, Pz0 + 3.f), FVector(6.f, 8.f, 3.f), FQuat::Identity, Carve);
+					St.Tube(FVector(Xp - 8.f, Y, Pz0 + 6.f), FVector(Xp - 8.f, Y, Pz0 + 10.f), 6.5f, 5.5f, Carve, 10);
+					St.Tube(FVector(Xp - 8.f, Y, Pz0 + 10.f), FVector(Xp - 8.f, Y, Pz1 - 10.f), 4.6f, 3.9f, Carve, 10);
+					for (float Fy : { -2.6f, 0.f, 2.6f })
+						St.Box(FVector(Xp - 12.9f, Y + Fy, Tz), FVector(0.6f, 0.5f, Hn * 0.5f - 13.f), FQuat::Identity, WithRough(Carve * 0.7f, 0.5f));
+					St.Tube(FVector(Xp - 8.f, Y, Pz1 - 10.f), FVector(Xp - 8.f, Y, Pz1 - 3.f), 4.f, 6.5f, Carve, 10);
+					St.Box(FVector(Xp - 9.f, Y, Pz1 + 1.f), FVector(7.f, 9.f, 3.f), FQuat::Identity, Carve);
+					for (float Vs : { -1.f, 1.f })
+						St.Tube(FVector(Xp - 13.f, Y + Vs * 6.f, Pz1 - 4.f), FVector(Xp - 15.f, Y + Vs * 6.f, Pz1 - 4.f), 2.8f, 2.8f, Carve, 8);
+
 			}
 			// Balustrade der offenen Galerie (Linienschiffe): kleine Docken auf dem Galeriebrett
 			if (P.Guns >= 60)
@@ -1399,9 +1441,13 @@ void UAntilliaShipGenerator::BuildStern()
 				for (int32 b = 0; b <= NB; ++b)
 				{
 					const float Y = -Half - 10.f + (Half * 2.f + 20.f) * b / NB;
-					St.Tube(FVector(Edge.X - 40.f, Y, Tz - Hn * 0.5f - 6.f), FVector(Edge.X - 40.f, Y, Tz - Hn * 0.5f + 34.f), 3.2f, 2.2f, Carve, 5);
+					St.Tube(FVector(SX(Tz, Y) - 40.f, Y, Tz - Hn * 0.5f - 6.f), FVector(SX(Tz, Y) - 40.f, Y, Tz - Hn * 0.5f + 34.f), 3.2f, 2.2f, Carve, 5);
 				}
-				St.Box(FVector(Edge.X - 40.f, 0.f, Tz - Hn * 0.5f + 36.f), FVector(4.f, Half + 12.f, 3.f), FQuat::Identity, Carve);
+				for (int32 b = 0; b < NB; ++b)
+				{
+					const float Ya = -Half - 10.f + (Half * 2.f + 20.f) * b / NB, Yb = -Half - 10.f + (Half * 2.f + 20.f) * (b + 1) / NB;
+					St.Tube(FVector(SX(Tz, Ya) - 40.f, Ya, Tz - Hn * 0.5f + 36.f), FVector(SX(Tz, Yb) - 40.f, Yb, Tz - Hn * 0.5f + 36.f), 3.5f, 3.5f, Carve, 6);
+				}
 			}
 			// Gesims mit Rankenwerk unter jeder Fensterreihe
 			const int32 NS = FMath::RoundToInt(Half * 2.f / 24.f);
@@ -1409,13 +1455,13 @@ void UAntilliaShipGenerator::BuildStern()
 			{
 				const float Y = -Half + (Half * 2.f) * (k + 0.5f) / NS;
 				const FQuat Q(FVector(1, 0, 0), (k % 2 ? 0.5f : -0.5f));
-				St.Box(FVector(Edge.X - 3.f, Y, Tz - Hn * 0.5f - 22.f), FVector(3.f, 9.f, 3.5f), Q, Carve);
+				St.Box(FVector(SX(Tz - Hn * 0.5f - 22.f, Y) - 3.f, Y, Tz - Hn * 0.5f - 22.f), FVector(3.f, 9.f, 3.5f), Q, Carve);
 			}
 			// Namensbrett unter der untersten Reihe
 			if (TierIdx == 0)
 			{
-				St.Box(FVector(Edge.X - 4.5f, 0.f, Tz - Hn * 0.5f - 48.f), FVector(1.5f, Half * 0.55f, 13.f), FQuat::Identity, Board); // dunkles Brett vor dem goldenen Rahmen
-				St.Box(FVector(Edge.X - 2.5f, 0.f, Tz - Hn * 0.5f - 48.f), FVector(2.f, Half * 0.58f, 15.f), FQuat::Identity, Carve);
+				St.Box(FVector(SX(Tz, 0.f) - 4.5f, 0.f, Tz - Hn * 0.5f - 48.f), FVector(1.5f, Half * 0.55f, 13.f), FQuat::Identity, Board); // dunkles Brett vor dem goldenen Rahmen
+				St.Box(FVector(SX(Tz, 0.f) - 2.5f, 0.f, Tz - Hn * 0.5f - 48.f), FVector(2.f, Half * 0.58f, 15.f), FQuat::Identity, Carve);
 			}
 			++TierIdx;
 		}
@@ -1433,6 +1479,36 @@ void UAntilliaShipGenerator::BuildStern()
 			St.Tube(FMath::Lerp(FigA, FigB, 0.85f), FigB, 7.f, 8.f * Ornate + 4.f, Carve, 8);                        // Kopf mit Kapitell
 		}
 
+		// Rankenfries unter der Taffrail: laufende Welle mit Blattwerk, als Relief aus der Spiegelflaeche
+		{
+			const float Fz = Z1 - 38.f;
+			const float Hw = TopEdge.Y * 0.86f;
+			const float Per = 46.f + 10.f * Ornate;
+			const int32 NF = FMath::Max(8, FMath::RoundToInt(Hw * 2.f / 6.f));
+			FVector Prev;
+			for (int32 k = 0; k <= NF; ++k)
+			{
+				const float Y = -Hw + Hw * 2.f * k / NF;
+				const FVector Pt(SX(Fz, Y) - 3.f, Y, Fz + FMath::Sin(Y / Per * 2.f * PI) * 8.f);
+				if (k > 0) St.Tube(Prev, Pt, 2.4f, 2.4f, Carve, 5);
+				Prev = Pt;
+			}
+			// Blaetter und Spiralen in jedem Wellental/-berg
+			for (float Y = -Hw + Per * 0.25f; Y < Hw; Y += Per * 0.5f)
+			{
+				const float Sg = FMath::Sin(Y / Per * 2.f * PI) > 0.f ? 1.f : -1.f;
+				const FVector C0(SX(Fz, Y) - 3.f, Y, Fz + Sg * 8.f);
+				for (int32 k = 0; k < 5; ++k)
+				{
+					const float A0 = k * 1.1f, Rr = 7.f - k * 1.1f;
+					const FVector Pa = C0 + FVector(-0.5f * k, FMath::Cos(A0) * Rr + Per * 0.12f, -Sg * (FMath::Sin(A0) * Rr + 6.f));
+					const FVector Pb = C0 + FVector(-0.5f * k, FMath::Cos(A0 + 1.1f) * (Rr - 1.1f) + Per * 0.12f, -Sg * (FMath::Sin(A0 + 1.1f) * (Rr - 1.1f) + 6.f));
+					St.Tube(Pa, Pb, 1.8f, 1.5f, Carve, 5);
+				}
+				St.Box(C0 + FVector(-1.f, -Per * 0.1f, Sg * 3.f), FVector(1.5f, 6.f, 2.2f), FQuat(FVector(1, 0, 0), Sg * 0.6f), Carve);
+			}
+		}
+
 		// Heckkrone: Bogen ueber der Taffrail mit Wappenschild in der Mitte
 		const float CrownH = (35.f + 45.f * Ornate);
 		const int32 NC = 14;
@@ -1442,17 +1518,17 @@ void UAntilliaShipGenerator::BuildStern()
 			const float T = (float)k / NC;
 			const float Y = FMath::Lerp(-TopEdge.Y * 0.9f, TopEdge.Y * 0.9f, T);
 			const float Zc = Z1 + FMath::Sin(T * PI) * CrownH;
-			Arc.Add(FVector(TopEdge.X - 4.f, Y, Zc));
+			Arc.Add(FVector(SX(Z1, Y) - 4.f, Y, Zc));
 		}
 		for (int32 k = 0; k < NC; ++k) St.Tube(Arc[k], Arc[k + 1], 5.f, 5.f, Carve, 6);
 		// Fuellung der Krone in Rumpffarbe
 		for (int32 k = 1; k < NC; ++k)
 		{
 			const float Hk = Arc[k].Z - Z1;
-			St.Box(FVector(TopEdge.X - 2.f, Arc[k].Y, Z1 + Hk * 0.5f), FVector(2.f, TopEdge.Y * 0.9f / NC + 1.f, Hk * 0.5f), FQuat::Identity, Board);
+			St.Box(FVector(SX(Z1, Arc[k].Y) - 2.f, Arc[k].Y, Z1 + Hk * 0.5f), FVector(2.f, TopEdge.Y * 0.9f / NC + 1.f, Hk * 0.5f), FQuat::Identity, Board);
 		}
 		// Wappen: ovaler Schild mit Rand, darueber eine Krone, links und rechts Rankenvoluten
-		const FVector Crest(TopEdge.X - 8.f, 0.f, Z1 + CrownH * 0.55f);
+		const FVector Crest(SX(Z1, 0.f) - 8.f, 0.f, Z1 + CrownH * 0.55f);
 		const float CR = 16.f + 14.f * Ornate;
 		St.Tube(Crest + FVector(0, 0, 0), Crest + FVector(-4.f, 0, 0), CR, CR, Carve, 14);
 		St.Tube(Crest + FVector(-4.f, 0, 0), Crest + FVector(-7.f, 0, 0), CR * 0.78f, CR * 0.78f, WithRough(P.Paint.Trim, 0.5f), 14);

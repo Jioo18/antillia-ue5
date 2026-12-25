@@ -151,6 +151,9 @@ private:
 	float StemX(float Z) const;
 	/** Flaggenstock am Heck: Fuss und Spitze */
 	void FlagStaff(FVector& OutFoot, FVector& OutTop) const;
+	/** Heckspiegel: X der (querschiffs gewoelbten) Spiegelflaeche in Hoehe Z, querab Y */
+	float SternSurfaceX(float Z, float Y) const;
+	float SternBulge() const { return FMath::Clamp(0.035f * B, 12.f, 70.f); }
 	void BuildFittings();
 
 	void BuildHull();
