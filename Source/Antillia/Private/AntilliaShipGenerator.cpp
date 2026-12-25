@@ -1507,7 +1507,9 @@ void UAntilliaShipGenerator::BuildFittings()
 		{
 			const float Ua = -0.995f, Ub = -0.80f;
 			const float Hn = 85.f;
-			const FLinearColor GalCol = WithRough(P.Paint.Hull, 0.55f);
+			// Koerper im Farbton der Barkholzbaender (bei den Briten Ocker), Baender zwischen den Fensterreihen im Rumpfton
+			const FLinearColor GalCol = WithRough(P.Paint.Strake * 0.85f, 0.5f);
+			const FLinearColor BandCol = WithRough(P.Paint.Hull, 0.4f);
 			const FLinearColor FrameC = WithRough(P.Paint.Strake, 0.5f);
 			const FLinearColor Gilt = WithRough(GoldCol, 0.4f);
 			const float ZTop = SternTiers.Last() + Hn * 0.5f + 22.f;
@@ -1516,20 +1518,25 @@ void UAntilliaShipGenerator::BuildFittings()
 			// Hoehenprofil: (Z, Auswoelbung 0..1, Farbe); gleiche Z hintereinander ergeben harte Farbkanten
 			struct FRowG { float Z; float K; FLinearColor C; };
 			TArray<FRowG> Rows;
-			const float DropH = 90.f, RoofH = 45.f;
-			for (int32 s = 0; s <= 5; ++s) { const float t = 1.f - s / 5.f; Rows.Add({ ZBot - DropH * t, FMath::Pow(1.f - t, 1.4f), s == 5 ? Gilt : GalCol }); }
+			// Fuss als geschnitzter Zapfen (konkav einlaufend), Dach als Kuppel
+			const float DropH = FMath::Clamp(0.09f * B, 90.f, 150.f), RoofH = FMath::Clamp(0.06f * B, 50.f, 95.f);
+			for (int32 s = 0; s <= 8; ++s) { const float t = 1.f - s / 8.f; Rows.Add({ ZBot - DropH * t, FMath::Sin(PI * 0.5f * FMath::Pow(1.f - t, 1.6f)), (s == 3 || s == 8) ? Gilt : BandCol }); }
 			Rows.Add({ ZBot + 10.f, 1.f, Gilt });
 			Rows.Add({ ZBot + 10.f, 1.f, GalCol });
 			for (int32 t = 0; t < SternTiers.Num() - 1; ++t)
 			{
 				const float Zm = (SternTiers[t] + SternTiers[t + 1]) * 0.5f;
-				Rows.Add({ Zm - 8.f, 1.f, GalCol }); Rows.Add({ Zm - 8.f, 1.06f, Gilt }); Rows.Add({ Zm + 8.f, 1.06f, Gilt }); Rows.Add({ Zm + 8.f, 1.f, GalCol });
+				Rows.Add({ Zm - 12.f, 1.f, GalCol }); Rows.Add({ Zm - 12.f, 1.f, BandCol }); Rows.Add({ Zm - 5.f, 1.07f, Gilt }); Rows.Add({ Zm + 5.f, 1.07f, Gilt }); Rows.Add({ Zm + 12.f, 1.f, BandCol }); Rows.Add({ Zm + 12.f, 1.f, GalCol });
 			}
 			Rows.Add({ ZTop - 10.f, 1.f, GalCol });
 			Rows.Add({ ZTop - 10.f, 1.f, Gilt });
-			for (int32 s = 0; s <= 4; ++s) { const float t = s / 4.f; Rows.Add({ ZTop + RoofH * t, FMath::Pow(1.f - t, 0.6f) * (1.f + 0.08f * (1.f - t)), s == 0 ? Gilt : GalCol }); }
+			Rows.Add({ ZTop + 4.f, 1.1f, Gilt });
+			for (int32 s = 0; s <= 7; ++s) { const float t = s / 7.f; Rows.Add({ ZTop + 8.f + RoofH * FMath::Sin(t * PI * 0.5f), FMath::Cos(t * PI * 0.5f) * 1.04f, BandCol }); }
 			const int32 NX = 10;
-			auto Bell = [&](float U) { const float a = (U - Ua) / (Ub - Ua); return FMath::Pow(FMath::Sin(PI * FMath::Clamp(a, 0.f, 1.f)), 0.6f); };
+			// in der Draufsicht nach achtern am tiefsten, nach vorn weich auslaufend (kein Linsenkasten)
+			auto Bell = [&](float U) { const float a = FMath::Clamp((U - Ua) / (Ub - Ua), 0.f, 1.f); return FMath::Sin(PI * FMath::Pow(a, 0.65f)); };
+			// Koerper auch senkrecht leicht bauchig
+			auto Belly = [&](float Z) { const float t = (Z - ZBot) / FMath::Max(1.f, ZTop - ZBot); return (t > 0.f && t < 1.f) ? 1.f + 0.12f * FMath::Sin(PI * t) : 1.f; };
 			for (float Side : { 1.f, -1.f })
 			{
 				TArray<TArray<int32>> G;
@@ -1541,10 +1548,10 @@ void UAntilliaShipGenerator::BuildFittings()
 					{
 						// Fuss und Dach laufen auch in der Seitenansicht rund zusammen (kein Kasten)
 						const float Um0 = (Ua + Ub) * 0.5f;
-						const float Wr = FMath::Lerp(0.25f, 1.f, FMath::Sqrt(FMath::Clamp(R.K, 0.f, 1.f)));
+						const float Wr = FMath::Lerp(0.2f, 1.f, FMath::Sqrt(FMath::Clamp(R.K, 0.f, 1.f)));
 						const float Ur = Um0 + (U - Um0) * Wr;
 						const FVector Hp = HP(Ur, R.Z, Side) - FVector(0, Side * 2.f, 0);
-						Col.Add(Ft.Add(Hp + FVector(0, Side * Dep * Bell(U) * R.K, 0), R.C));
+						Col.Add(Ft.Add(Hp + FVector(0, Side * Dep * Bell(U) * R.K * Belly(R.Z), 0), R.C));
 					}
 				}
 				for (int32 i = 0; i < NX; ++i)
@@ -1559,7 +1566,7 @@ void UAntilliaShipGenerator::BuildFittings()
 					for (int32 w = 0; w < 3; ++w)
 					{
 						const float Uw = FMath::Lerp(Ua, Ub, (w + 1.f) / 4.f);
-						const FVector Hp = HP(Uw, Tz, Side) + FVector(0, Side * (Dep * Bell(Uw) + 1.f), 0);
+						const FVector Hp = HP(Uw, Tz, Side) + FVector(0, Side * (Dep * Bell(Uw) * Belly(Tz) + 1.f), 0);
 						const float Wl = (Ub - Ua) * L * 0.5f / 4.f;
 						Ft.Box(Hp, FVector(Wl * 0.42f, 1.5f, Hn * 0.4f), FQuat::Identity, FrameC);
 						Ft.Box(Hp + FVector(0, Side * 1.5f, 0), FVector(Wl * 0.34f, 1.5f, Hn * 0.33f), FQuat::Identity, GlassCol);
@@ -1568,7 +1575,7 @@ void UAntilliaShipGenerator::BuildFittings()
 						if (w < 2)
 						{
 							const float Up = FMath::Lerp(Ua, Ub, (w + 1.5f) / 4.f);
-							const FVector Pp = HP(Up, Tz, Side) + FVector(0, Side * (Dep * Bell(Up) + 2.f), 0);
+							const FVector Pp = HP(Up, Tz, Side) + FVector(0, Side * (Dep * Bell(Up) * Belly(Tz) + 2.f), 0);
 							Ft.Tube(Pp - FVector(0, 0, Hn * 0.48f), Pp + FVector(0, 0, Hn * 0.48f), 3.5f, 2.8f, Gilt, 6);
 						}
 					}
@@ -1577,6 +1584,23 @@ void UAntilliaShipGenerator::BuildFittings()
 				const float Um = (Ua + Ub) * 0.5f;
 				const FVector Tip = HP(Um, ZBot - DropH, Side);
 				Ft.Tube(Tip + FVector(0, Side * 4.f, 4.f), Tip + FVector(0, Side * 4.f, -26.f), 7.f, 1.f, Gilt, 8);
+				// vergoldeter Knauf auf der Kuppel und eine geschnitzte Ranke (Volute) am Kuppelfuss
+				const FVector Dome = HP(Um, ZTop + 8.f + RoofH, Side) + FVector(0, Side * Dep * 0.12f, 0);
+				Ft.Tube(Dome - FVector(0, 0, 6.f), Dome + FVector(0, 0, 10.f), 6.f, 9.f, Gilt, 8);
+				Ft.Tube(Dome + FVector(0, 0, 10.f), Dome + FVector(0, 0, 24.f), 9.f, 1.f, Gilt, 8);
+				for (int32 v = 0; v < 2; ++v)
+				{
+					const float Uv = FMath::Lerp(Ua, Ub, v == 0 ? 0.18f : 0.82f);
+					const FVector C0 = HP(Uv, ZTop + 6.f, Side) + FVector(0, Side * (Dep * Bell(Uv) * 1.08f + 2.f), 0);
+					FVector Prev = C0;
+					for (int32 k = 1; k <= 10; ++k)
+					{
+						const float A = k * 0.6f, Rv = 14.f * (1.f - k / 12.f);
+						const FVector Pt = C0 + FVector((v == 0 ? 1.f : -1.f) * Rv * FMath::Sin(A), 0, Rv * (1.f - FMath::Cos(A)));
+						Ft.Tube(Prev, Pt, 3.f, 3.f, Gilt, 5);
+						Prev = Pt;
+					}
+				}
 			}
 		}
 		// --- Galion: Knie mit Schegg, Galionsfigur, Galionsregeling, Galionsgraeting, Klueesen ---
@@ -1924,8 +1948,9 @@ void UAntilliaShipGenerator::BuildStern()
 			const float Wb = (Half * 2.f + 30.f) / (Count + 2);
 			const float Y = -Half - 15.f + Wb * (w + 0.5f);
 			// kleine Fahrzeuge: nur eine schmale Fensterbank statt eines Galeriebretts
-			const float Dp = P.GunDecks == 0 ? 5.f : 22.f, Th = P.GunDecks == 0 ? 3.5f : 6.f;
-			St.Box(FVector(SX(Tz - Hn * 0.5f, Y) - Dp, Y, Tz - Hn * 0.5f - (P.GunDecks == 0 ? 5.f : 12.f)), FVector(Dp, Wb * 0.5f + 1.f, Th), FQuat::Identity, FrameCol);
+			const bool bSill = P.GunDecks == 0 || (P.Guns >= 60 && ClosedGalleries()); // geschlossene Galerie: Fenster buendig, nur Fensterbank
+			const float Dp = bSill ? 6.f : 22.f, Th = bSill ? 4.f : 6.f;
+			St.Box(FVector(SX(Tz - Hn * 0.5f, Y) - Dp, Y, Tz - Hn * 0.5f - (bSill ? 5.f : 12.f)), FVector(Dp, Wb * 0.5f + 1.f, Th), FQuat::Identity, FrameCol);
 		}
 		for (int32 w = 0; w < Count; ++w)
 		{
@@ -1981,7 +2006,7 @@ void UAntilliaShipGenerator::BuildStern()
 
 			}
 			// Balustrade der offenen Galerie (Linienschiffe): kleine Docken auf dem Galeriebrett
-			if (P.Guns >= 60)
+			if (P.Guns >= 60 && !ClosedGalleries())
 			{
 				const int32 NB = FMath::RoundToInt(Half * 2.f / 18.f);
 				for (int32 b = 0; b <= NB; ++b)
@@ -2804,8 +2829,13 @@ void UAntilliaShipGenerator::UpdateWake(float Knots)
 		WakeMesh->SetRelativeLocationAndRotation(Rel.GetLocation() + FVector(0.f, 0.f, 10.f), FRotator(0.f, Rel.Rotator().Yaw, 0.f)); // hebt und senkt sich mit der Welle am Schiff
 	}
 	const float Kn = FMath::Max(0.f, Knots);
-	if (FMath::Abs(Kn - BuiltWakeKn) < 0.25f) return;
+	// Nah an der Kamera (Stufe 0) bewegt sich die Welle: Kaemme und Gischt alle 0,05 s neu, sonst nur bei Fahrtaenderung
+	SinceWake += GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f;
+	const bool bAnim = LODLevel == 0 && Kn > 2.f;
+	if (bAnim ? SinceWake < 0.05f : FMath::Abs(Kn - BuiltWakeKn) < 0.25f) return;
+	SinceWake = 0.f;
 	BuiltWakeKn = Kn;
+	const float TNow = bAnim && GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
 	if (Kn < 0.6f) { WakeMesh->ClearAllMeshSections(); return; }
 
 	auto HB = [this](float U, float Z) { return HalfBeamAt(U, Z); };
@@ -2845,19 +2875,23 @@ void UAntilliaShipGenerator::UpdateWake(float Knots)
 		Grid(24, 10, [&](float Ta, float Tb)
 		{
 			const float U = FMath::Lerp(1.f, 0.45f, Ta);
-			const float Hh = Hb * FMath::Sin(FMath::Min(1.f, Ta * 3.f + 0.15f) * PI * 0.5f) * FMath::Pow(1.f - Ta, 0.8f);
+			// unregelmaessige Kaemme: zwei gegeneinander laufende Wellen entlang der Bordwand
+			const float Irr = 1.f + 0.22f * FMath::Sin(Ta * 31.f + TNow * 2.3f) * FMath::Sin(Ta * 11.f - TNow * 1.1f + 0.7f * Side);
+			const float Hh = Irr * Hb * FMath::Sin(FMath::Min(1.f, Ta * 3.f + 0.15f) * PI * 0.5f) * FMath::Pow(1.f - Ta, 0.8f);
 			const FVector Hp = HP(U, 0.f, Side);
 			const FVector Tg = HP(FMath::Min(U + 0.01f, 1.f), 0.f, Side) - HP(U - 0.01f, 0.f, Side);
 			const FVector N = (FVector(-Tg.Y, Tg.X, 0.f) * Side).GetSafeNormal();
 			// Profil: an der Wand hoch, Kamm kippt nach aussen
 			// Profil quer zur Bordwand: an der Wand aufgestaut, Kamm bei 35 %, dann auslaufend bis zur Wasserflaeche
 			const float Out = 6.f + Tb * (Hh * 3.5f + 90.f * S) * (1.f - 0.5f * Ta);
-			const float Prof = Tb < 0.35f ? FMath::Lerp(0.7f, 1.f, FMath::Sin(Tb / 0.35f * PI * 0.5f)) : FMath::Square(FMath::Cos((Tb - 0.35f) / 0.65f * PI * 0.5f));
+			// steiler Kamm: an der Wand aufgestaut, spitz bei 35 %, Rueckseite schnell fallend; der Kamm kippt etwas nach aussen ueber (bricht)
+			const float Prof = Tb < 0.35f ? FMath::Lerp(0.65f, 1.f, FMath::Pow(FMath::Sin(Tb / 0.35f * PI * 0.5f), 3.f)) : FMath::Pow(FMath::Cos((Tb - 0.35f) / 0.65f * PI * 0.5f), 3.f);
 			const float Zw = -4.f + Prof * Hh;
 			// an der Bordwand in Hoehe Zw (der Bug weitet sich nach oben aus), davon nach aussen
 			const FVector Hz = HP(U, FMath::Max(Zw, 0.f), Side);
-			return FVector(Hz.X, Hz.Y, 0.f) + FVector(Hp.X - Hp.X, 0.f, 0.f) + N * Out + FVector(0, 0, Zw);
-		}, [&](float Ta, float Tb) { return S * 1.6f * (1.f - Ta * 0.7f) * (Tb < 0.45f ? 1.f : FMath::Square(1.f - (Tb - 0.45f) / 0.55f)); }, Side < 0.f);
+			const float Curl = FMath::Exp(-FMath::Square((Tb - 0.38f) / 0.06f)) * Hh * 0.35f;
+			return FVector(Hz.X, Hz.Y, 0.f) + N * (Out + Curl) + FVector(0, 0, Zw);
+		}, [&](float Ta, float Tb) { const float Crest = FMath::Exp(-FMath::Square((Tb - 0.36f) / 0.1f)); return S * 1.7f * (1.f - Ta * 0.7f) * (Tb < 0.45f ? 0.55f + 0.45f * FMath::Max(Crest, 1.f - Tb / 0.15f) : 0.6f * FMath::Square(1.f - (Tb - 0.45f) / 0.55f)); }, Side < 0.f);
 		// a2) Gischt am Vorsteven: aufgeworfener, nach aussen fliegender Spruehschleier, nur bei guter Fahrt
 		if (Kn > 4.f)
 		{
@@ -2872,13 +2906,48 @@ void UAntilliaShipGenerator::UpdateWake(float Knots)
 				return Hp + N * (10.f + Fly * 1.2f) + FVector(-Fly * 0.3f, 0.f, Fly * 0.8f - Tb * Tb * Fly * 0.9f);
 			}, [&](float Ta, float Tb) { return Sp * 0.9f * (1.f - Ta) * (1.f - Tb) * FMath::Min(1.f, Tb * 6.f + 0.3f); }, Side < 0.f);
 		}
+		// a3) Spritzer: kleine Tropfenwolken fliegen vom Vorsteven nach aussen und oben und fallen zurueck (ballistisch, zeitversetzt)
+		if (Kn > 3.f && bAnim)
+		{
+			const float Sp = FMath::Clamp((Kn - 3.f) / 7.f, 0.f, 1.f);
+			const int32 NP = FMath::RoundToInt(20.f + 50.f * Sp);
+			FRandomStream Rs(Side > 0.f ? 7 : 11);
+			for (int32 i = 0; i < NP; ++i)
+			{
+				const float U0 = Rs.FRandRange(0.78f, 0.99f), Ph0 = Rs.FRand(), Vo = Rs.FRandRange(0.6f, 1.4f), Vu = Rs.FRandRange(0.6f, 1.3f), Sz0 = Rs.FRandRange(6.f, 16.f);
+				const float Ph = FMath::Frac(TNow * 1.4f * Vu + Ph0);
+				const FVector Hp = HP(U0, Hb * 0.5f, Side);
+				const FVector Tg = HP(FMath::Min(U0 + 0.01f, 1.f), 0.f, Side) - HP(U0 - 0.01f, 0.f, Side);
+				const FVector N = (FVector(-Tg.Y, Tg.X, 0.f) * Side).GetSafeNormal();
+				const float Reach = (Hb * 2.2f + 80.f) * Sp;
+				const FVector Pc = Hp + N * (15.f + Reach * Vo * Ph) + FVector(-Reach * 0.4f * Ph, 0.f, Reach * Vu * (1.4f * Ph - 1.4f * Ph * Ph));
+				const float Sz = Sz0 * (1.f + 1.5f * Ph) * (0.5f + 0.5f * S);
+				const FLinearColor Ca = Col(Sp * 1.3f * (1.f - Ph) * FMath::Min(1.f, Ph * 8.f));
+				// zwei gekreuzte Flaechen, damit die Tropfen aus jeder Richtung zu sehen sind
+				for (int32 q = 0; q < 2; ++q)
+				{
+					const FVector Ax = q == 0 ? FVector(Sz, 0, 0) : FVector(0, Sz, 0), Az(0, 0, Sz);
+					const int32 B0 = W.Add(Pc - Ax - Az, Ca, FVector2D(0, 0)), B1 = W.Add(Pc + Ax - Az, Ca, FVector2D(1, 0));
+					const int32 B2 = W.Add(Pc + Ax + Az, Ca, FVector2D(1, 1)), B3 = W.Add(Pc - Ax + Az, Ca, FVector2D(0, 1));
+					W.Quad(B0, B1, B2, B3);
+				}
+			}
+		}
+		// a4) Kamm der divergierenden Kelvin-Welle: schmales helles Band unter 19,5 Grad mit gefiederten Querkaemmen
+		Grid(48, 2, [&](float Ta, float Tb)
+		{
+			const float X = FMath::Lerp(XBow - 0.02f * L, XStern - 1.6f * L, Ta);
+			const float Ya = (XBow - X) * Tan + 0.5f * B * FMath::Min(1.f, Ta * 6.f);
+			const float Wd = (0.015f * L + 25.f) * (1.f + Ta);
+			return FVector(X, Side * (Ya + (Tb - 0.5f) * Wd), 6.f);
+		}, [&](float Ta, float Tb) { return S * 1.3f * FMath::Pow(1.f - Ta, 1.1f) * FMath::Sin(Tb * PI) * (0.5f + 0.5f * FMath::Sin(Ta * 70.f - TNow * 1.5f)) * FMath::Min(1.f, Ta * 12.f); }, Side > 0.f);
 		// b) Schaum auf dem Wasser entlang der Bordwand und die auseinanderlaufenden Wellenarme bis weit achteraus
 		Grid(28, 4, [&](float Ta, float Tb)
 		{
 			const float X = FMath::Lerp(XBow, XStern - 1.4f * L, Ta);
 			const float U = FMath::Clamp(X / (L * 0.5f), -1.f, 1.f);
 			const float Yh = X > XStern ? HP(U, 0.f, 1.f).Y + 4.f : 0.f;
-			const float Ya = (XBow - X) * Tan * 0.8f;
+			const float Ya = (XBow - X) * Tan * 0.9f;
 			const float Wd = S * (0.05f * B + 40.f) * (1.f + 1.5f * Ta);
 			const float Yin = FMath::Max(Yh, Ya - Wd * 1.6f), Yout = FMath::Max(Yh + Wd * 0.6f, Ya + Wd);
 			return FVector(X, Side * FMath::Lerp(Yin, Yout, Tb), 4.f + 3.f * (1.f - Ta));

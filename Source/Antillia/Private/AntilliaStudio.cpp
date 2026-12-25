@@ -118,6 +118,22 @@ void AAntilliaShip::StudioTest(APlayerController* PC)
 	else if (Step == 19)
 	{
 		Place({ TEXT("fern"), FVector(4.f, 14.f, 2.f), FVector(0.f, 0.f, 0.3f), 30.f });
-		if (T > 78.f) { ++Step; PC->ConsoleCommand(TEXT("quit")); }
+		if (T > 78.f) { ++Step; bStudioLuff = true; }
+	}
+	else if (Step == 20)
+	{
+		// killende Segel (Wind genau von vorn): Flattern an Lieken und Bauch pruefen
+		Place({ TEXT("killen"), FVector(0.55f, 1.6f, 0.30f), FVector(0.f, 0.f, 0.45f), 55.f });
+		if (T > 84.f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("studio_%s_%s_killen"), *Design, *Tag), false, false); ++Step; }
+	}
+	else if (Step == 21)
+	{
+		Place({ TEXT("killen"), FVector(0.55f, 1.6f, 0.30f), FVector(0.f, 0.f, 0.45f), 55.f });
+		if (T > 84.4f) { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("studio_%s_%s_killen2"), *Design, *Tag), false, false); ++Step; }
+	}
+	else if (Step == 22)
+	{
+		Place({ TEXT("killen"), FVector(0.55f, 1.6f, 0.30f), FVector(0.f, 0.f, 0.45f), 55.f });
+		if (T > 86.f) { ++Step; PC->ConsoleCommand(TEXT("quit")); }
 	}
 }

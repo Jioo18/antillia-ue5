@@ -655,6 +655,8 @@ public:
 	int32 PortFrameSel = 0, PortPlankSel = 0;
 	int32 YardTestStep = 0;
 	bool bStudioPortsOpen = false;
+	/** Studio: Segel killen lassen (Wind von vorn), um das Flattern im Bild zu pruefen */
+	bool bStudioLuff = false;
 	void OnPortButton(FName Id, int32 Arg, class AAntilliaPort* Port);
 	bool IsPortSubmenuOpen() const { return bLogOpen || bHomeOpen || bPaintOpen || bFlagOpen || bYardOpen || bRepairOpen || bTavernOpen; }
 	/** Linksklick auf eine Schaltflaeche des HUD */

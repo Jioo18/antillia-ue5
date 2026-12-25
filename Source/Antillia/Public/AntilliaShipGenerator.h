@@ -53,6 +53,8 @@ struct FShipBuildParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Rig = TEXT("gaff");
 	/** Hohe Achterkastelle (Galeone, fruehe Schiffe) 0..1 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float Castle = 0.3f;
+	/** Stapellauf: Stilmerkmale nach Epoche (z. B. ab 1800 geschlossene Heckgalerien) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Year = 1780;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FShipPaint Paint;
 	/** Flagge der Nation (Heckflagge) und Wimpel am Grossmast */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) TObjectPtr<UTexture2D> FlagTexture;
@@ -160,6 +162,8 @@ private:
 	void FlagStaff(FVector& OutFoot, FVector& OutTop) const;
 	/** Heckspiegel: X der (querschiffs gewoelbten) Spiegelflaeche in Hoehe Z, querab Y */
 	float SternSurfaceX(float Z, float Y) const;
+	/** Geschlossene Heckgalerien: ab etwa 1800 ueblich; Erstraten werden im Zustand ihrer letzten Umbauten gezeigt (Victory 1803) */
+	bool ClosedGalleries() const { return P.Year >= 1800 || (P.Guns >= 100 && P.Year >= 1760); }
 	float SternBulge() const { return FMath::Clamp(0.035f * B, 12.f, 70.f); }
 	/** Fregatten (ein Batteriedeck): offene Kuhl zwischen Achterdeck und Back, Hauptbatterie auf dem Deck darunter */
 	static constexpr float WaistU0 = -0.12f;
@@ -192,6 +196,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> LadderMesh;
 	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> WakeMesh;
 	float BuiltWakeKn = -1.f;
+	float SinceWake = 0.f;
 	int32 LODLevel = 0;
 	void BuildFlags(bool bCreate);
 	int32 SailVertexCount = 0;

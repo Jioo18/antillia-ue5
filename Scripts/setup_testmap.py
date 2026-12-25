@@ -453,8 +453,9 @@ def make_hull_material():
     # 2) Ausbleichen der Farbe in der Sonne, grossflaechig fleckig
     fade = noise_at(c3(-1500, 1150, 0.004, 0.004, 0.004), -1300, 1150, 1.0, 0.0, 1.0, levels=2)
     # 3) abgeplatzte Farbe: seltene kleine Flecken, darunter graues, verwittertes Holz
-    chipn = noise_at(c3(-1500, 1300, 0.09, 0.09, 0.09), -1300, 1300, 1.0, 0.0, 1.0, levels=2)
-    chs = node(E.MaterialExpressionSubtract, -1100, 1300, const_b=0.78)
+    # groessere, seltene Flecken: feine Flecken mittelten sich aus der Entfernung zu einem grauen Schleier
+    chipn = noise_at(c3(-1500, 1300, 0.02, 0.02, 0.02), -1300, 1300, 1.0, 0.0, 1.0, levels=2)
+    chs = node(E.MaterialExpressionSubtract, -1100, 1300, const_b=0.87)
     MEL.connect_material_expressions(chipn, "", chs, "A")
     chm = node(E.MaterialExpressionMultiply, -980, 1300, const_b=14.0)
     MEL.connect_material_expressions(chs, "", chm, "A")
@@ -536,12 +537,37 @@ def make_hull_material():
     MEL.connect_material_expressions(salt_a, "", salt_s, "A")
     salt_c = c3(400, 2250, 0.30, 0.29, 0.26)
     c5 = lerp(c4, salt_c, salt_s, 850, 1000)
-    MEL.connect_material_property(c5, "", E.MaterialProperty.MP_BASE_COLOR)
+    # 6) Geteertes Schwarz: dunkle Anstriche (Lampenschwarz mit Teer/Leinoel) glaenzen und spiegeln den Himmel,
+    #    statt in der Sonne mittelgrau zu wirken. Maske aus der Helligkeit der Vertex-Farbe, nicht auf Abplatzern und Salz.
+    vlum = node(E.MaterialExpressionDotProduct, -400, 2400)
+    MEL.connect_material_expressions(vc, "RGB", vlum, "A")
+    MEL.connect_material_expressions(c3(-600, 2450, 0.333, 0.333, 0.333), "", vlum, "B")
+    tsub = node(E.MaterialExpressionSubtract, -260, 2400, const_a=0.06)
+    MEL.connect_material_expressions(vlum, "", tsub, "B")
+    tmul = node(E.MaterialExpressionMultiply, -140, 2400, const_b=30.0)
+    MEL.connect_material_expressions(tsub, "", tmul, "A")
+    tar0 = node(E.MaterialExpressionSaturate, -20, 2400)
+    MEL.connect_material_expressions(tmul, "", tar0, "")
+    nchip = node(E.MaterialExpressionOneMinus, -20, 2500)
+    MEL.connect_material_expressions(chip2, "", nchip, "")
+    nsalt = node(E.MaterialExpressionOneMinus, -20, 2600)
+    MEL.connect_material_expressions(salt_s, "", nsalt, "")
+    tar1 = mul(tar0, nchip, 120, 2450)
+    tar = mul(tar1, nsalt, 240, 2500)
+    tdark = node(E.MaterialExpressionLinearInterpolate, 400, 2450, const_a=1.0, const_b=0.4)
+    MEL.connect_material_expressions(tar, "", tdark, "Alpha")
+    c6 = mul(c5, tdark, 1000, 1000)
+    MEL.connect_material_property(c6, "", E.MaterialProperty.MP_BASE_COLOR)
 
     # Rauheit: Kupfer glaenzt, Patina, Salz und Abplatzer stumpf
     r1 = lerp(rough_add, node(E.MaterialExpressionConstant, 700, 1300, r=0.95), chip2, 850, 1250)
     r2 = lerp(r1, node(E.MaterialExpressionConstant, 850, 1450, r=0.9), pat_sat, 1000, 1300)
-    MEL.connect_material_property(r2, "", E.MaterialProperty.MP_ROUGHNESS)
+    # Glanz, aber gedaempft: der helle Tropenhimmel spiegelte sich sonst flaechig hellgrau in der senkrechten Bordwand
+    r3 = lerp(r2, node(E.MaterialExpressionConstant, 1000, 1450, r=0.42), tar, 1150, 1300)
+    MEL.connect_material_property(r3, "", E.MaterialProperty.MP_ROUGHNESS)
+    spec = node(E.MaterialExpressionLinearInterpolate, 1150, 1400, const_a=0.5, const_b=0.22)
+    MEL.connect_material_expressions(tar, "", spec, "Alpha")
+    MEL.connect_material_property(spec, "", E.MaterialProperty.MP_SPECULAR)
     # Metall: Kupfer (ohne Patina) leicht metallisch
     om_p = node(E.MaterialExpressionOneMinus, 850, 1550)
     MEL.connect_material_expressions(pat_sat, "", om_p, "")
@@ -573,7 +599,10 @@ def make_hull_material():
     MEL.connect_material_expressions(one, "", ap2, "B")
     nn = node(E.MaterialExpressionNormalize, 1540, 1750)
     MEL.connect_material_expressions(ap2, "", nn, "")
-    MEL.connect_material_property(nn, "", E.MaterialProperty.MP_NORMAL)
+    # Aus: die Tangenten des prozeduralen Rumpfs kippten die Normale zum Himmel, der schwarze Rumpf wirkte
+    # dadurch in der Sonne grau wie eine waagerechte Flaeche. Die Fugen bleiben als Farbe sichtbar.
+    if os.environ.get("ANTILLIA_HULL_NORMAL", "0") == "1":
+        MEL.connect_material_property(nn, "", E.MaterialProperty.MP_NORMAL)
     log("Plankenfugen als Relief (Tangentenraum)")
     MEL.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
