@@ -538,24 +538,32 @@ def make_hull_material():
     met_s = node(E.MaterialExpressionMultiply, 1120, 1550, const_b=0.6)
     MEL.connect_material_expressions(met, "", met_s, "A")
     MEL.connect_material_property(met_s, "", E.MaterialProperty.MP_METALLIC)
-    # Fugen als Relief: Hoehe aus dem Fugenmuster, Normale ueber die Engine-Funktion PerturbNormalLQ
-    fn = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions03/Procedurals/PerturbNormalLQ")
-    if fn:
-        hs = node(E.MaterialExpressionMultiply, 700, 1700, const_b=1.2)
-        MEL.connect_material_expressions(shade, "", hs, "A")
-        pn = node(E.MaterialExpressionMaterialFunctionCall, 850, 1700)
-        pn.set_editor_property("material_function", fn)
-        try:
-            log("PerturbNormalLQ Eingaenge: %s" % MEL.get_material_expression_input_names(pn))
-        except Exception:
-            pass
-        if not MEL.connect_material_expressions(hs, "", pn, "Bump"):
-            log("PerturbNormalLQ: Eingang Bump nicht verbunden")
-        mat.set_editor_property("tangent_space_normal", False)
-        MEL.connect_material_property(pn, "", E.MaterialProperty.MP_NORMAL)
-        log("Plankenfugen als Relief (PerturbNormalLQ)")
-    else:
-        log("PerturbNormalLQ nicht gefunden: Fugen ohne Relief")
+    # Fugen als Relief: Normale im Tangentenraum aus dem Fugenprofil (Gangnaehte laufen laengs, V quer dazu).
+    # Neben jeder Naht kippt die Normale zur Naht hin: n = (0, s * (1 - seam) * 0.55, 1), s = Seite der Naht.
+    # (Eine Bildschirm-Ableitung wie PerturbNormalLQ machte das zweiseitige Deck schwarz.)
+    hv = node(E.MaterialExpressionSubtract, 700, 1700, const_a=0.5)
+    MEL.connect_material_expressions(fv, "", hv, "B")
+    hv2 = node(E.MaterialExpressionMultiply, 820, 1700, const_b=100.0)
+    MEL.connect_material_expressions(hv, "", hv2, "A")
+    sgn = node(E.MaterialExpressionClamp, 940, 1700, min_default=-1.0, max_default=1.0)
+    MEL.connect_material_expressions(hv2, "", sgn, "")
+    oms = node(E.MaterialExpressionOneMinus, 820, 1800)
+    MEL.connect_material_expressions(seam, "", oms, "")
+    tilt = mul(sgn, oms, 1060, 1750)
+    tilt2 = node(E.MaterialExpressionMultiply, 1180, 1750, const_b=0.55)
+    MEL.connect_material_expressions(tilt, "", tilt2, "A")
+    zero = node(E.MaterialExpressionConstant, 1180, 1650, r=0.0)
+    one = node(E.MaterialExpressionConstant, 1180, 1850, r=1.0)
+    ap1 = node(E.MaterialExpressionAppendVector, 1300, 1700)
+    MEL.connect_material_expressions(zero, "", ap1, "A")
+    MEL.connect_material_expressions(tilt2, "", ap1, "B")
+    ap2 = node(E.MaterialExpressionAppendVector, 1420, 1750)
+    MEL.connect_material_expressions(ap1, "", ap2, "A")
+    MEL.connect_material_expressions(one, "", ap2, "B")
+    nn = node(E.MaterialExpressionNormalize, 1540, 1750)
+    MEL.connect_material_expressions(ap2, "", nn, "")
+    MEL.connect_material_property(nn, "", E.MaterialProperty.MP_NORMAL)
+    log("Plankenfugen als Relief (Tangentenraum)")
     MEL.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
     log("Material %s erstellt (Plankengaenge, Maserung)" % path)
