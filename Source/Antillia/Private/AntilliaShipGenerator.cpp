@@ -172,7 +172,8 @@ FVector UAntilliaShipGenerator::KneePoint(float T) const
 	const float Hk = FMath::Clamp(0.06f * L, 120.f, 420.f) * (P.GunDecks == 0 ? 0.6f : 1.f);
 	const FVector P0(StemX(40.f) + 8.f, 0.f, 40.f);
 	const FVector P2(StemX(Zh) + Hk, 0.f, Zh);
-	const FVector P1(P0.X + Hk * 0.85f, 0.f, FMath::Lerp(P0.Z, Zh, 0.35f));
+	// hohl geschwungen: unten dicht am Vorsteven, oben weit nach vorn unter die Figur
+	const FVector P1(P0.X + Hk * 0.18f, 0.f, FMath::Lerp(P0.Z, Zh, 0.78f));
 	return FMath::Lerp(FMath::Lerp(P0, P1, T), FMath::Lerp(P1, P2, T), T);
 }
 
@@ -676,7 +677,7 @@ void UAntilliaShipGenerator::BuildFittings()
 		Wales.Add({ Zp - Hh - 75.f, Zp - Hh - 14.f, (k == 0 ? 11.f : 7.f) * Sz });
 	}
 	// Schandeck-Leiste unter der Reling (alle Schiffe)
-	const int32 NW = 48;
+	const int32 NW = 110;
 	for (const FWale& W : Wales)
 	{
 		for (float Side : { 1.f, -1.f })
@@ -684,12 +685,15 @@ void UAntilliaShipGenerator::BuildFittings()
 			TArray<int32> I0, I1, O0, O1;
 			for (int32 i = 0; i <= NW; ++i)
 			{
-				const float U = FMath::Lerp(-0.985f, 0.985f, (float)i / NW);
+				const float Tt = (float)i / NW;
+				const float U = FMath::Lerp(-0.985f + 1.98f * Tt, -0.985f * FMath::Cos(PI * Tt) + 0.005f * Tt, 0.55f);
 				const float Sh = SheerAt(U);
 				const FVector A = HP(U, W.Z0 + Sh, Side), Bv = HP(U, W.Z1 + Sh, Side);
 				// Leiste verjuengt sich zu Bug und Heck
 				const float Tk = W.T * FMath::Lerp(1.f, 0.4f, FMath::Pow(FMath::Abs(U), 6.f));
-				const FVector N(0.f, Side, 0.f);
+				// Normale der Bordwand im Grundriss (am runden Bug zeigt sie nach vorn, nicht zur Seite)
+				const FVector Tg = HP(FMath::Min(U + 0.004f, 1.f), W.Z0 + Sh, Side) - HP(U - 0.004f, W.Z0 + Sh, Side);
+				const FVector N = (FVector(-Tg.Y, Tg.X, 0.f) * Side).GetSafeNormal();
 				I0.Add(Ft.Add(A, HullCol, FVector2D(A.X / 200.f, 0.f)));
 				I1.Add(Ft.Add(Bv, HullCol, FVector2D(A.X / 200.f, 0.2f)));
 				O0.Add(Ft.Add(A + N * Tk, HullCol, FVector2D(A.X / 200.f, 0.05f)));

@@ -130,7 +130,28 @@ def make_material(name, sail=False):
         mul = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -300, 0)
         MEL.connect_material_expressions(vc, "RGB", mul, "A")
         MEL.connect_material_expressions(noise, "", mul, "B")
-        MEL.connect_material_property(mul, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        # Alterung wie am Rumpf: nie reines Schwarz (Lampenschwarz), senkrechte Laufspuren, Abrieb
+        floor_c = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -300, 200)
+        floor_c.set_editor_property("constant", unreal.LinearColor(0.022, 0.019, 0.016, 1.0))
+        mx = MEL.create_material_expression(mat, unreal.MaterialExpressionMax, -150, 100)
+        MEL.connect_material_expressions(mul, "", mx, "A")
+        MEL.connect_material_expressions(floor_c, "", mx, "B")
+        lp = MEL.create_material_expression(mat, unreal.MaterialExpressionLocalPosition, -900, 300)
+        sv = MEL.create_material_expression(mat, unreal.MaterialExpressionConstant3Vector, -900, 420)
+        sv.set_editor_property("constant", unreal.LinearColor(0.05, 0.05, 0.004, 1.0))
+        st = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, -750, 350)
+        MEL.connect_material_expressions(lp, "", st, "A")
+        MEL.connect_material_expressions(sv, "", st, "B")
+        streak = MEL.create_material_expression(mat, unreal.MaterialExpressionNoise, -600, 350)
+        streak.set_editor_property("scale", 1.0)
+        streak.set_editor_property("levels", 3)
+        streak.set_editor_property("output_min", 0.72)
+        streak.set_editor_property("output_max", 1.05)
+        MEL.connect_material_expressions(st, "", streak, "Position")
+        m2 = MEL.create_material_expression(mat, unreal.MaterialExpressionMultiply, 0, 100)
+        MEL.connect_material_expressions(mx, "", m2, "A")
+        MEL.connect_material_expressions(streak, "", m2, "B")
+        MEL.connect_material_property(m2, "", unreal.MaterialProperty.MP_BASE_COLOR)
         MEL.connect_material_property(vc, "A", unreal.MaterialProperty.MP_ROUGHNESS)
     MEL.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
@@ -363,14 +384,156 @@ def make_hull_material():
     g2 = mul(grain, plank_var, -850, 500)
     g3 = mul(g2, shade, 150, 200)
     col = mul(vc, g3, 300, 0, ai="RGB")
-    MEL.connect_material_property(col, "", E.MaterialProperty.MP_BASE_COLOR)
     # Fugen und Maserung etwas rauer
     rough_add = node(E.MaterialExpressionLinearInterpolate, 300, 200, const_b=1.0)
     MEL.connect_material_expressions(vc, "A", rough_add, "A")
     inv = node(E.MaterialExpressionOneMinus, 150, 300)
     MEL.connect_material_expressions(shade, "", inv, "")
     MEL.connect_material_expressions(inv, "", rough_add, "Alpha")
-    MEL.connect_material_property(rough_add, "", E.MaterialProperty.MP_ROUGHNESS)
+    # ---- Alterung (Detailproduktion): alles im Material, keine Bildtexturen noetig ----
+    # Ortsangaben im Rumpf-Raum: Z = 0 ist die Wasserlinie, X laengs, Y quer
+    lp = node(E.MaterialExpressionLocalPosition, -1800, 900)
+    lz = node(E.MaterialExpressionComponentMask, -1650, 900, r=False, g=False, b=True, a=False)
+    MEL.connect_material_expressions(lp, "", lz, "")
+    def c3(x, y, r, g, b):
+        n = node(E.MaterialExpressionConstant3Vector, x, y)
+        n.set_editor_property("constant", unreal.LinearColor(r, g, b, 1.0))
+        return n
+    def noise_at(scale_vec, x, y, scale, lo, hi, levels=3):
+        st = node(E.MaterialExpressionMultiply, x - 150, y)
+        MEL.connect_material_expressions(lp, "", st, "A")
+        MEL.connect_material_expressions(scale_vec, "", st, "B")
+        n = node(E.MaterialExpressionNoise, x, y, scale=scale, levels=levels, output_min=lo, output_max=hi)
+        MEL.connect_material_expressions(st, "", n, "Position")
+        return n
+    def band(zc, half, x, y):
+        # 1 bei Hoehe zc, 0 ab +-half
+        sub = node(E.MaterialExpressionSubtract, x, y, const_b=zc)
+        MEL.connect_material_expressions(lz, "", sub, "A")
+        ab = node(E.MaterialExpressionAbs, x + 120, y)
+        MEL.connect_material_expressions(sub, "", ab, "")
+        dv = node(E.MaterialExpressionMultiply, x + 240, y, const_b=1.0 / half)
+        MEL.connect_material_expressions(ab, "", dv, "A")
+        om = node(E.MaterialExpressionOneMinus, x + 360, y)
+        MEL.connect_material_expressions(dv, "", om, "")
+        sat = node(E.MaterialExpressionSaturate, x + 480, y)
+        MEL.connect_material_expressions(om, "", sat, "")
+        return sat
+    def lerp(a, b, alpha, x, y, ai="", bi=""):
+        l = node(E.MaterialExpressionLinearInterpolate, x, y)
+        MEL.connect_material_expressions(a, ai, l, "A")
+        MEL.connect_material_expressions(b, bi, l, "B")
+        MEL.connect_material_expressions(alpha, "", l, "Alpha")
+        return l
+
+    # 1) Laufspuren: senkrecht gestrecktes Rauschen (Regen, Salzwasser, Rost der Puettings) dunkelt die Farbe
+    streak = noise_at(c3(-1500, 1000, 0.05, 0.05, 0.004), -1300, 1000, 1.0, 0.66, 1.06)
+    # 2) Ausbleichen der Farbe in der Sonne, grossflaechig fleckig
+    fade = noise_at(c3(-1500, 1150, 0.004, 0.004, 0.004), -1300, 1150, 1.0, 0.0, 1.0, levels=2)
+    # 3) abgeplatzte Farbe: seltene kleine Flecken, darunter graues, verwittertes Holz
+    chipn = noise_at(c3(-1500, 1300, 0.09, 0.09, 0.09), -1300, 1300, 1.0, 0.0, 1.0, levels=2)
+    chs = node(E.MaterialExpressionSubtract, -1100, 1300, const_b=0.78)
+    MEL.connect_material_expressions(chipn, "", chs, "A")
+    chm = node(E.MaterialExpressionMultiply, -980, 1300, const_b=14.0)
+    MEL.connect_material_expressions(chs, "", chm, "A")
+    chip = node(E.MaterialExpressionSaturate, -860, 1300)
+    MEL.connect_material_expressions(chm, "", chip, "")
+    # nur ueber Wasser abplatzen
+    above = node(E.MaterialExpressionSaturate, -980, 1450)
+    zdiv = node(E.MaterialExpressionMultiply, -1100, 1450, const_b=0.02)
+    MEL.connect_material_expressions(lz, "", zdiv, "A")
+    MEL.connect_material_expressions(zdiv, "", above, "")
+    chip2 = mul(chip, above, -740, 1350)
+
+    base = col  # Farbe mit Plankenfugen und Maserung
+    # Lampenschwarz statt Schwarz: Farbe nie unter ein leicht braeunliches Dunkelgrau
+    floor_c = c3(-200, 700, 0.022, 0.019, 0.016)
+    mx = node(E.MaterialExpressionMax, 0, 650)
+    MEL.connect_material_expressions(base, "", mx, "A")
+    MEL.connect_material_expressions(floor_c, "", mx, "B")
+    # Ausbleichen: bis 30 % heller und grauer
+    bleach_t = c3(-200, 800, 0.10, 0.095, 0.085)
+    bl_add = node(E.MaterialExpressionAdd, 120, 760)
+    MEL.connect_material_expressions(mx, "", bl_add, "A")
+    MEL.connect_material_expressions(bleach_t, "", bl_add, "B")
+    fade_s = node(E.MaterialExpressionMultiply, 0, 900, const_b=0.5)
+    MEL.connect_material_expressions(fade, "", fade_s, "A")
+    fade_a = mul(fade_s, above, 120, 900)
+    c1 = lerp(mx, bl_add, fade_a, 260, 700)
+    c2 = mul(c1, streak, 400, 700)
+    # Abplatzer: verwittertes Holz
+    old_wood = c3(260, 950, 0.16, 0.12, 0.085)
+    c3_ = lerp(c2, old_wood, chip2, 540, 750)
+
+    # 4) Kupfer: wo die Vertex-Farbe kupferrot ist, gruen-tuerkise Patina in Flecken und dunkle Plattenraender
+    vr = node(E.MaterialExpressionComponentMask, -400, 1600, r=True, g=False, b=False, a=False)
+    vg = node(E.MaterialExpressionComponentMask, -400, 1700, r=False, g=True, b=False, a=False)
+    MEL.connect_material_expressions(vc, "RGB", vr, "")
+    MEL.connect_material_expressions(vc, "RGB", vg, "")
+    vg2 = node(E.MaterialExpressionMultiply, -280, 1700, const_b=1.9)
+    MEL.connect_material_expressions(vg, "", vg2, "A")
+    cs = node(E.MaterialExpressionSubtract, -160, 1650)
+    MEL.connect_material_expressions(vr, "", cs, "A")
+    MEL.connect_material_expressions(vg2, "", cs, "B")
+    csm = node(E.MaterialExpressionMultiply, -40, 1650, const_b=6.0)
+    MEL.connect_material_expressions(cs, "", csm, "A")
+    copper = node(E.MaterialExpressionSaturate, 80, 1650)
+    MEL.connect_material_expressions(csm, "", copper, "")
+    pat_n = noise_at(c3(-1500, 1800, 0.012, 0.012, 0.03), -1300, 1800, 1.0, 0.0, 1.0, levels=3)
+    pat_s = node(E.MaterialExpressionMultiply, 80, 1800, const_b=0.75)
+    MEL.connect_material_expressions(pat_n, "", pat_s, "A")
+    # nahe der Wasserlinie (Luftkontakt) staerker
+    wl = band(10.0, 70.0, -400, 1900)
+    pat_wl = node(E.MaterialExpressionAdd, 220, 1850)
+    MEL.connect_material_expressions(pat_s, "", pat_wl, "A")
+    wl_s = node(E.MaterialExpressionMultiply, 140, 1950, const_b=0.35)
+    MEL.connect_material_expressions(wl, "", wl_s, "A")
+    MEL.connect_material_expressions(wl_s, "", pat_wl, "B")
+    pat_a = mul(pat_wl, copper, 360, 1800)
+    pat_sat = node(E.MaterialExpressionSaturate, 480, 1800)
+    MEL.connect_material_expressions(pat_a, "", pat_sat, "")
+    patina = c3(400, 1950, 0.10, 0.26, 0.21)
+    c4 = lerp(c3_, patina, pat_sat, 700, 900)
+
+    # 5) Salzrand und Schmutz knapp ueber der Wasserlinie
+    salt = band(40.0, 30.0, -400, 2100)
+    salt_n = noise_at(c3(-1500, 2200, 0.03, 0.03, 0.08), -1300, 2200, 1.0, 0.0, 1.0, levels=2)
+    salt_a = mul(salt, salt_n, 260, 2150)
+    salt_s = node(E.MaterialExpressionMultiply, 400, 2150, const_b=0.35)
+    MEL.connect_material_expressions(salt_a, "", salt_s, "A")
+    salt_c = c3(400, 2250, 0.30, 0.29, 0.26)
+    c5 = lerp(c4, salt_c, salt_s, 850, 1000)
+    MEL.connect_material_property(c5, "", E.MaterialProperty.MP_BASE_COLOR)
+
+    # Rauheit: Kupfer glaenzt, Patina, Salz und Abplatzer stumpf
+    r1 = lerp(rough_add, node(E.MaterialExpressionConstant, 700, 1300, r=0.95), chip2, 850, 1250)
+    r2 = lerp(r1, node(E.MaterialExpressionConstant, 850, 1450, r=0.9), pat_sat, 1000, 1300)
+    MEL.connect_material_property(r2, "", E.MaterialProperty.MP_ROUGHNESS)
+    # Metall: Kupfer (ohne Patina) leicht metallisch
+    om_p = node(E.MaterialExpressionOneMinus, 850, 1550)
+    MEL.connect_material_expressions(pat_sat, "", om_p, "")
+    met = mul(copper, om_p, 1000, 1550)
+    met_s = node(E.MaterialExpressionMultiply, 1120, 1550, const_b=0.6)
+    MEL.connect_material_expressions(met, "", met_s, "A")
+    MEL.connect_material_property(met_s, "", E.MaterialProperty.MP_METALLIC)
+    # Fugen als Relief: Hoehe aus dem Fugenmuster, Normale ueber die Engine-Funktion PerturbNormalLQ
+    fn = unreal.load_asset("/Engine/Functions/Engine_MaterialFunctions03/Procedurals/PerturbNormalLQ")
+    if fn:
+        hs = node(E.MaterialExpressionMultiply, 700, 1700, const_b=1.2)
+        MEL.connect_material_expressions(shade, "", hs, "A")
+        pn = node(E.MaterialExpressionMaterialFunctionCall, 850, 1700)
+        pn.set_editor_property("material_function", fn)
+        try:
+            log("PerturbNormalLQ Eingaenge: %s" % MEL.get_material_expression_input_names(pn))
+        except Exception:
+            pass
+        if not MEL.connect_material_expressions(hs, "", pn, "Bump"):
+            log("PerturbNormalLQ: Eingang Bump nicht verbunden")
+        mat.set_editor_property("tangent_space_normal", False)
+        MEL.connect_material_property(pn, "", E.MaterialProperty.MP_NORMAL)
+        log("Plankenfugen als Relief (PerturbNormalLQ)")
+    else:
+        log("PerturbNormalLQ nicht gefunden: Fugen ohne Relief")
     MEL.recompile_material(mat)
     unreal.EditorAssetLibrary.save_asset(path)
     log("Material %s erstellt (Plankengaenge, Maserung)" % path)
