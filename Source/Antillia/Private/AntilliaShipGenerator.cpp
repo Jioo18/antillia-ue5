@@ -308,9 +308,9 @@ void UAntilliaShipGenerator::BuildShip(const FShipBuildParams& InParams)
 
 	BuildHull();
 	BuildGuns();
-	BuildFittings();
 	BuildStern();
 	BuildSpars();
+	BuildFittings(); // nach den Masten: Nagelbaenke stehen an den Mastfuessen
 	BuildRigging();
 	BuildSailGeometry(true);
 
@@ -588,6 +588,55 @@ void UAntilliaShipGenerator::BuildGuns()
 					const FVector Sc = HullPoint(this, U + 0.03f, Zr - R.H * 0.5f - 30.f, Side, L, RailMax, HB, RH, KD);
 					Det.Box(Sc + Out * 1.5f, FVector(5.f, 1.5f, 3.5f), FQuat::Identity, DarkCol);
 					Det.Box(Sc + Out * 1.f + FVector(0, 0, -8.f), FVector(8.f, 1.f, 9.f), FQuat::Identity, FLinearColor(0.20f, 0.20f, 0.21f, 0.5f));
+				}
+				// Geschuetze auf dem Oberdeck (Achterdeck/Back) stehen sichtbar: Lafette mit Wangen, Achsen und Blockraedern,
+				// Rohr (auf See eingeholt hinter dem Deckel), Brooktau zur Bordwand und zwei Seitentaljen
+				if (R.Z >= DeckZ)
+				{
+					const FLinearColor CarCol(0.32f, 0.10f, 0.06f, 0.7f); // rot gestrichene Lafette
+					const FLinearColor GunIronD(0.018f, 0.018f, 0.02f, 0.72f);
+					const float Dk = RailHeightAt(U) - 110.f;
+					const float Lc = R.Bore * 13.f, Wc = R.Bore * 2.6f;
+					const float Run = bPortsOpen ? 18.f : 55.f;
+					const FVector Front(Pnt.X, Pnt.Y - Side * (16.f + Run), Dk);
+					const FVector Fx(1.f, 0.f, 0.f);
+					const float AxisZ = Zr - 3.f;
+					for (float Xs : { -1.f, 1.f })
+					{
+						// Wange in zwei Stufen (vorn hoch, achtern niedriger)
+						const FVector Wf = Front + Fx * (Xs * Wc) - Out * (Lc * 0.25f);
+						Det.Box(Wf + FVector(0, 0, (AxisZ - Dk) * 0.5f), FVector(2.5f, Lc * 0.25f, (AxisZ - Dk) * 0.5f), FQuat::Identity, CarCol);
+						const FVector Wb = Front + Fx * (Xs * Wc) - Out * (Lc * 0.72f);
+						Det.Box(Wb + FVector(0, 0, (AxisZ - Dk) * 0.35f), FVector(2.5f, Lc * 0.22f, (AxisZ - Dk) * 0.35f), FQuat::Identity, CarCol);
+						// Blockraeder vorn und achtern
+						for (float Tw : { 0.12f, 0.85f })
+						{
+							const FVector Wh = Front + Fx * (Xs * (Wc + 4.f)) - Out * (Lc * Tw) + FVector(0, 0, R.Bore * 1.7f);
+							Det.Tube(Wh - Fx * 2.5f, Wh + Fx * 2.5f, R.Bore * 1.7f, R.Bore * 1.7f, CarCol, 10);
+						}
+					}
+					for (float Tw : { 0.12f, 0.85f })
+						Det.Box(Front - Out * (Lc * Tw) + FVector(0, 0, R.Bore * 1.7f), FVector(Wc + 6.f, 4.f, 3.5f), FQuat::Identity, CarCol);
+					// Rohr: bei offener Pforte schliesst das Aussenrohr an, sonst ganz innen
+					const FVector Br = Front - Out * (Lc * 0.92f) + FVector(0, 0, AxisZ - Dk);
+					const FVector Mz = bPortsOpen ? (Pnt - Out * 30.f + FVector(0, 0, -3.f)) : (Front + Out * 10.f + FVector(0, 0, AxisZ - Dk));
+					const float Rb2 = R.Bore * 2.0f;
+					Det.Tube(Br, Mz, Rb2 * 1.05f, bPortsOpen ? Rb2 : Rb2 * 0.7f, GunIronD, 10);
+					Det.Tube(Br, Br - Out * 5.f, Rb2 * 1.05f, Rb2 * 0.6f, GunIronD, 10);
+					Det.Tube(Br - Out * 5.f, Br - Out * 11.f, R.Bore * 0.7f, R.Bore * 0.9f, GunIronD, 8); // Traube
+					if (!bPortsOpen) Det.Tube(Mz, Mz + Out * 0.5f, Rb2 * 0.7f, R.Bore * 0.75f, GunIronD, 10);
+					// Brooktau von zwei Ringbolzen an der Bordwand um die Traube; Seitentaljen zur Wange
+					const FVector Inner(Pnt.X, Pnt.Y - Side * 14.f, AxisZ - 10.f);
+					for (float Xs : { -1.f, 1.f })
+					{
+						const FVector Rb3 = Inner + Fx * (Xs * (R.W * 0.5f + 18.f));
+						Det.Tube(Rb3, Br - Out * 9.f + FVector(0, 0, -2.f), 1.6f, 1.6f, RopeCol, 4);
+						const FVector Tk = Inner + Fx * (Xs * (R.W * 0.5f + 34.f)) + FVector(0, 0, -12.f);
+						const FVector Tc2 = Front + Fx * (Xs * (Wc + 3.f)) - Out * (Lc * 0.2f) + FVector(0, 0, (AxisZ - Dk) * 0.6f);
+						Det.Tube(Tk, Tc2, 1.2f, 1.2f, RopeCol, 4);
+						Det.Tube(Tk + FVector(0, 0, 3.f), Tc2 + FVector(0, 0, 3.f), 1.2f, 1.2f, RopeCol, 4);
+						Det.Box(FMath::Lerp(Tk, Tc2, 0.25f), FVector(3.f, 3.f, 4.f), FQuat::Identity, CarCol * 0.6f); // Block
+					}
 				}
 				if (!bPortsOpen)
 				{
@@ -977,52 +1026,288 @@ void UAntilliaShipGenerator::BuildFittings()
 		const FLinearColor BoatCol(0.20f, 0.12f, 0.06f, 0.7f);
 		auto DeckAt = [this](float Uq) { return RailHeightAt(Uq) - 110.f; };
 
-		// Graetings und Luken zwischen den Masten
-		for (float Ug : { 0.32f, 0.14f, -0.22f, -0.4f })
+		// Scheibe (Deckel fuer Rohre): Mitte und Ring, CCW um die Normale
+		auto Disc = [&](const FVector& Ctr, const FVector& Nrm, float Rd, const FLinearColor& Col, int32 Sides)
 		{
-			const float Wg = FMath::Min(0.09f * B, HalfBeamAt(Ug, DeckAt(Ug)) * 0.5f);
-			Ft.Box(FVector(Ug * L * 0.5f, 0.f, DeckAt(Ug) + 12.f), FVector(0.025f * L, Wg, 12.f), FQuat::Identity, Grating);
+			const FVector Upv = FMath::Abs(Nrm.Z) < 0.95f ? FVector::UpVector : FVector::ForwardVector;
+			const FVector Ua = FVector::CrossProduct(Nrm, Upv).GetSafeNormal();
+			const FVector Wa = FVector::CrossProduct(Nrm, Ua).GetSafeNormal();
+			const int32 C0 = Ft.Add(Ctr, Col);
+			const int32 R0 = Ft.V.Num();
+			for (int32 s = 0; s <= Sides; ++s)
+			{
+				const float A = 2.f * PI * s / Sides;
+				Ft.Add(Ctr + (Ua * FMath::Cos(A) + Wa * FMath::Sin(A)) * Rd, Col);
+			}
+			for (int32 s = 0; s < Sides; ++s) Ft.Tri(C0, R0 + s, R0 + s + 1);
+		};
+		const FLinearColor DeckWood(0.30f, 0.21f, 0.13f, 0.75f);
+		const FLinearColor Coaming(0.22f, 0.15f, 0.09f, 0.7f);
+		const FLinearColor Tarp(0.14f, 0.13f, 0.10f, 0.9f);
+
+		// Graetings und Luken: Suell (Rahmen) aus dicken Bohlen, darin ein Lattenrost aus gekreuzten Leisten
+		// ueber dunklem Raum, oder ein Lukendeckel aus Planken mit Ringbolzen
+		auto MakeHatch = [&](float Ug, float Hx, float Hy, bool bGrating)
+		{
+			const float Dz = DeckAt(Ug);
+			const FVector C(Ug * L * 0.5f, 0.f, Dz);
+			const float Hc = 24.f, Tc = 8.f;
+			Ft.Box(C + FVector(Hx - Tc * 0.5f, 0, Hc * 0.5f), FVector(Tc * 0.5f, Hy, Hc * 0.5f), FQuat::Identity, Coaming);
+			Ft.Box(C + FVector(-Hx + Tc * 0.5f, 0, Hc * 0.5f), FVector(Tc * 0.5f, Hy, Hc * 0.5f), FQuat::Identity, Coaming);
+			Ft.Box(C + FVector(0, Hy - Tc * 0.5f, Hc * 0.5f), FVector(Hx - Tc, Tc * 0.5f, Hc * 0.5f), FQuat::Identity, Coaming);
+			Ft.Box(C + FVector(0, -Hy + Tc * 0.5f, Hc * 0.5f), FVector(Hx - Tc, Tc * 0.5f, Hc * 0.5f), FQuat::Identity, Coaming);
+			const float Ix = Hx - Tc, Iy = Hy - Tc;
+			if (bGrating)
+			{
+				// leicht gewoelbt (Mitte hoeher), dunkler Raum darunter
+				Ft.Box(C + FVector(0, 0, 4.f), FVector(Ix, Iy, 2.f), FQuat::Identity, DarkCol);
+				const float Pitch = 11.f;
+				for (float X = -Ix + Pitch * 0.5f; X < Ix; X += Pitch)
+					Ft.Box(C + FVector(X, 0, Hc - 4.f), FVector(1.8f, Iy, 2.2f), FQuat::Identity, DeckWood);
+				for (float Y = -Iy + Pitch * 0.5f; Y < Iy; Y += Pitch)
+					Ft.Box(C + FVector(0, Y, Hc - 1.f), FVector(Ix, 1.8f, 1.2f), FQuat::Identity, DeckWood);
+			}
+			else
+			{
+				// Lukendeckel: Planken mit Fugen, zwei Ringbolzen, darueber eine geteerte Persenning an den Raendern
+				Ft.Box(C + FVector(0, 0, Hc - 2.f), FVector(Ix, Iy, 3.f), FQuat::Identity, DeckWood);
+				for (float X = -Ix + 22.f; X < Ix; X += 22.f)
+					Ft.Box(C + FVector(X, 0, Hc + 1.1f), FVector(0.6f, Iy, 0.2f), FQuat::Identity, Coaming);
+				for (float Ys : { -0.5f, 0.5f })
+					Ft.Tube(C + FVector(0, Ys * Iy, Hc + 1.f), C + FVector(0, Ys * Iy, Hc + 3.f), 4.f, 4.f, IronCol, 8);
+				for (float Ys : { -1.f, 1.f })
+					Ft.Box(C + FVector(0, Ys * (Hy + 1.f), Hc * 0.6f), FVector(Hx, 1.f, Hc * 0.45f), FQuat::Identity, Tarp);
+			}
+		};
+		{
+			const float Wg = FMath::Min(0.085f * B, 140.f);
+			MakeHatch(0.42f, 0.022f * L, Wg, true);
+			MakeHatch(0.26f, 0.026f * L, Wg, false);
+			MakeHatch(0.10f, 0.028f * L, Wg * 1.1f, true);
+			MakeHatch(-0.14f, 0.026f * L, Wg, true);
+			MakeHatch(-0.44f, 0.02f * L, Wg * 0.85f, true);
 		}
-		// Gangspill
+
+		// Gangspill: Fuss mit Pallring, Trommel mit Klampen (Whelps), Spillkopf mit Spakenloechern, Deckel
 		{
 			const float Uc = -0.3f;
 			const FVector Cb(Uc * L * 0.5f, 0.f, DeckAt(Uc));
-			Ft.Tube(Cb, Cb + FVector(0, 0, 95.f), 0.035f * B, 0.03f * B, SparCol, 10);
-			Ft.Box(Cb + FVector(0, 0, 80.f), FVector(0.06f * B, 6.f, 4.f), FQuat::Identity, SparCol);
-			Ft.Box(Cb + FVector(0, 0, 80.f), FVector(6.f, 0.06f * B, 4.f), FQuat::Identity, SparCol);
+			const float Rs = FMath::Clamp(0.032f * B, 22.f, 60.f);
+			Ft.Tube(Cb, Cb + FVector(0, 0, 8.f), Rs * 1.9f, Rs * 1.9f, Coaming, 20);           // Pallring
+			Disc(Cb + FVector(0, 0, 8.f), FVector::UpVector, Rs * 1.9f, Coaming, 20);
+			Ft.Tube(Cb + FVector(0, 0, 8.f), Cb + FVector(0, 0, 70.f), Rs * 1.05f, Rs * 0.85f, SparCol, 16); // Trommel
+			for (int32 k = 0; k < 8; ++k)
+			{
+				const float A = 2.f * PI * k / 8;
+				const FVector Rd(FMath::Cos(A), FMath::Sin(A), 0.f);
+				const FQuat Q = FRotator(0.f, FMath::RadiansToDegrees(A), 0.f).Quaternion();
+				Ft.Box(Cb + Rd * (Rs * 1.15f) + FVector(0, 0, 38.f), FVector(Rs * 0.25f, 3.f, 28.f), Q, SparCol); // Klampe
+				// Pallen am Fuss
+				Ft.Box(Cb + Rd * (Rs * 1.5f) + FVector(0, 0, 11.f), FVector(Rs * 0.2f, 2.5f, 3.f), Q, IronCol);
+			}
+			Ft.Tube(Cb + FVector(0, 0, 70.f), Cb + FVector(0, 0, 74.f), Rs * 0.85f, Rs * 1.5f, SparCol, 16);
+			Ft.Tube(Cb + FVector(0, 0, 74.f), Cb + FVector(0, 0, 96.f), Rs * 1.5f, Rs * 1.5f, SparCol, 16); // Spillkopf
+			Disc(Cb + FVector(0, 0, 96.f), FVector::UpVector, Rs * 1.5f, SparCol, 16);
+			Ft.Tube(Cb + FVector(0, 0, 96.f), Cb + FVector(0, 0, 98.f), Rs * 0.5f, Rs * 0.5f, IronCol, 12);
+			for (int32 k = 0; k < 12; ++k)
+			{
+				const float A = 2.f * PI * (k + 0.5f) / 12;
+				const FVector Rd(FMath::Cos(A), FMath::Sin(A), 0.f);
+				Ft.Box(Cb + Rd * (Rs * 1.5f + 0.5f) + FVector(0, 0, 85.f), FVector(1.f, 4.f, 4.f), FRotator(0.f, FMath::RadiansToDegrees(A), 0.f).Quaternion(), DarkCol);
+			}
 		}
-		// Steuerrad
+
+		// Doppeltes Steuerrad auf zwei Boecken, Speichen mit gedrechselten Griffen, Trommel mit Steuerreep;
+		// davor das Kompasshaus (Binnacle) mit Lampe
 		{
 			const float Uw = -0.68f;
-			const FVector Wc(Uw * L * 0.5f, 0.f, DeckAt(Uw) + 110.f);
-			Ft.Box(Wc - FVector(0, 0, 60.f), FVector(10.f, 25.f, 50.f), FQuat::Identity, SparCol);
-			const int32 Seg = 12;
-			for (int32 k = 0; k < Seg; ++k)
+			const float Dz = DeckAt(Uw);
+			const float Rw = FMath::Clamp(0.06f * B + 25.f, 60.f, 110.f);
+			const FVector Ax(Uw * L * 0.5f, 0.f, Dz + Rw + 28.f);
+			for (float Ys : { -1.f, 1.f })
 			{
-				const float A0 = 2.f * PI * k / Seg, A1 = 2.f * PI * (k + 1) / Seg;
-				Ft.Tube(Wc + FVector(12.f, 0.f, 0.f) + FVector(0, FMath::Cos(A0), FMath::Sin(A0)) * 75.f,
-					Wc + FVector(12.f, 0.f, 0.f) + FVector(0, FMath::Cos(A1), FMath::Sin(A1)) * 75.f, 4.f, 4.f, SparCol, 4);
-				if (k % 2 == 0) Ft.Tube(Wc + FVector(12.f, 0, 0), Wc + FVector(12.f, 0, 0) + FVector(0, FMath::Cos(A0), FMath::Sin(A0)) * 95.f, 2.5f, 2.f, SparCol, 4);
+				// Bock: zwei schraege Stuetzen und ein Querholz
+				const FVector Top = Ax + FVector(0, Ys * 42.f, 0);
+				Ft.Box(Top + FVector(0, 0, -(Rw + 28.f) * 0.5f), FVector(9.f, 5.f, (Rw + 28.f) * 0.5f + 4.f), FQuat::Identity, SparCol);
+				Ft.Box(FVector(Top.X, Top.Y, Dz + 6.f), FVector(28.f, 6.f, 6.f), FQuat::Identity, SparCol);
+			}
+			Ft.Tube(Ax + FVector(0, -48.f, 0), Ax + FVector(0, 48.f, 0), 12.f, 12.f, SparCol, 12); // Trommel
+			for (int32 w = -1; w <= 1; w += 2)
+			{
+				const FVector Hc = Ax + FVector(0, w * 58.f, 0);
+				Ft.Tube(Hc - FVector(0, 5.f, 0), Hc + FVector(0, 5.f, 0), 9.f, 9.f, SparCol, 10); // Nabe
+				const int32 Seg = 20;
+				for (int32 k = 0; k < Seg; ++k)
+				{
+					const float A0 = 2.f * PI * k / Seg, A1 = 2.f * PI * (k + 1) / Seg;
+					Ft.Tube(Hc + FVector(FMath::Cos(A0), 0, FMath::Sin(A0)) * Rw * 0.8f, Hc + FVector(FMath::Cos(A1), 0, FMath::Sin(A1)) * Rw * 0.8f, 3.5f, 3.5f, SparCol, 5);
+				}
+				for (int32 k = 0; k < 10; ++k)
+				{
+					const float A = 2.f * PI * k / 10;
+					const FVector Dr(FMath::Cos(A), 0, FMath::Sin(A));
+					Ft.Tube(Hc + Dr * 8.f, Hc + Dr * Rw * 0.8f, 2.6f, 2.2f, SparCol, 6);
+					Ft.Tube(Hc + Dr * Rw * 0.8f, Hc + Dr * Rw * 0.9f, 2.2f, 3.2f, SparCol, 6); // Griff
+					Ft.Tube(Hc + Dr * Rw * 0.9f, Hc + Dr * Rw * 1.02f, 3.2f, 1.8f, SparCol, 6);
+				}
+			}
+			// Steuerreep von der Trommel abwaerts durchs Deck
+			for (float Ys : { -20.f, 20.f })
+				Ft.Tube(Ax + FVector(0, Ys, -11.f), FVector(Ax.X, Ys, Dz), 1.4f, 1.4f, RopeCol, 4);
+			// Kompasshaus vor dem Rad: Kasten mit zwei Faechern, Glasdeckel, Lampe dazwischen
+			const FVector Bn(Ax.X + Rw + 55.f, 0.f, Dz);
+			Ft.Box(Bn + FVector(0, 0, 50.f), FVector(22.f, 40.f, 50.f), FQuat::Identity, Coaming);
+			Ft.Box(Bn + FVector(0, 0, 102.f), FVector(23.f, 41.f, 3.f), FQuat::Identity, SparCol);
+			for (float Ys : { -20.f, 20.f })
+				Ft.Box(Bn + FVector(-23.f, Ys, 70.f), FVector(1.f, 14.f, 14.f), FQuat::Identity, GlassCol);
+			Ft.Tube(Bn + FVector(0, 0, 105.f), Bn + FVector(0, 0, 125.f), 6.f, 4.f, IronCol, 8);
+			Ft.Tube(Bn + FVector(0, 0, 125.f), Bn + FVector(0, 0, 132.f), 4.f, 1.f, IronCol, 8);
+		}
+
+		// Schiffsglocke im Glockenstuhl an der Back, Kombuesenschornstein mit Kappe davor
+		if (P.Guns >= 10)
+		{
+			const float Ub = 0.50f;
+			const float Dz = DeckAt(Ub);
+			const FVector Bf(Ub * L * 0.5f, 0.f, Dz);
+			for (float Ys : { -1.f, 1.f })
+				Ft.Box(Bf + FVector(0, Ys * 35.f, 70.f), FVector(6.f, 6.f, 70.f), FQuat::Identity, SparCol);
+			Ft.Box(Bf + FVector(0, 0, 143.f), FVector(14.f, 50.f, 4.f), FQuat::Identity, SparCol);
+			Ft.Box(Bf + FVector(0, 0, 152.f), FVector(10.f, 44.f, 5.f), FQuat::Identity, GoldCol);
+			const FLinearColor Bronze(0.55f, 0.38f, 0.16f, 0.3f);
+			Ft.Tube(Bf + FVector(0, 0, 138.f), Bf + FVector(0, 0, 130.f), 3.f, 7.f, Bronze, 12);
+			Ft.Tube(Bf + FVector(0, 0, 130.f), Bf + FVector(0, 0, 112.f), 7.f, 10.f, Bronze, 12);
+			Ft.Tube(Bf + FVector(0, 0, 112.f), Bf + FVector(0, 0, 108.f), 10.f, 12.5f, Bronze, 12);
+			Ft.Tube(Bf + FVector(0, 0, 112.f), Bf + FVector(0, 0, 100.f), 1.2f, 1.2f, RopeCol, 4); // Kloeppelreep
+			// Kombuesenschornstein (Eisen), oben mit drehbarer Kappe, Oeffnung nach achtern
+			const float Uk = 0.40f;
+			const FVector Kc(Uk * L * 0.5f, 0.32f * HalfBeamAt(Uk, DeckAt(Uk)), DeckAt(Uk));
+			Ft.Box(Kc + FVector(0, 0, 8.f), FVector(30.f, 30.f, 8.f), FQuat::Identity, IronCol);
+			Ft.Tube(Kc + FVector(0, 0, 16.f), Kc + FVector(0, 0, 130.f), 16.f, 15.f, IronCol, 12);
+			Ft.Tube(Kc + FVector(0, 0, 130.f), Kc + FVector(-14.f, 0, 152.f), 15.f, 15.f, IronCol, 12);
+			Ft.Tube(Kc + FVector(-14.f, 0, 152.f), Kc + FVector(-34.f, 0, 156.f), 15.f, 17.f, IronCol, 12);
+			Disc(Kc + FVector(-34.f, 0, 156.f), FVector(-0.98f, 0, 0.2f).GetSafeNormal(), 16.f, DarkCol, 12);
+		}
+
+		// Nagelbaenke: um jeden Mastfuss ein Rahmen auf Stuetzen mit Koffeenageln; Nagelleisten innen am Schanzkleid
+		for (const FMastInfo& Mi : MastList)
+		{
+			const float Um = Mi.X / (L * 0.5f);
+			const FVector Mc(Mi.X, 0.f, DeckAt(Um));
+			const float Rm = Mi.Radius;
+			const float Hx = Rm + 35.f, Hy = Rm + 55.f, Hz = 72.f;
+			for (float Xs : { -1.f, 1.f })
+				for (float Ys : { -1.f, 1.f })
+					Ft.Tube(Mc + FVector(Xs * Hx, Ys * Hy, 0.f), Mc + FVector(Xs * Hx, Ys * Hy, Hz), 4.5f, 4.f, SparCol, 8);
+			// Querbalken vor dem Mast, Laengsbalken seitlich (achtern offen)
+			Ft.Box(Mc + FVector(Hx, 0, Hz), FVector(5.f, Hy + 6.f, 4.f), FQuat::Identity, SparCol);
+			for (float Ys : { -1.f, 1.f })
+			{
+				Ft.Box(Mc + FVector(0, Ys * Hy, Hz), FVector(Hx + 6.f, 5.f, 4.f), FQuat::Identity, SparCol);
+				for (int32 k = 0; k < 5; ++k)
+				{
+					const FVector Pn = Mc + FVector(-Hx + 12.f + k * (2.f * Hx - 24.f) / 4.f, Ys * Hy, Hz);
+					Ft.Tube(Pn - FVector(0, 0, 10.f), Pn + FVector(0, 0, 4.f), 1.6f, 1.6f, SparCol, 5);
+					Ft.Tube(Pn + FVector(0, 0, 4.f), Pn + FVector(0, 0, 14.f), 2.6f, 1.6f, SparCol, 6);
+				}
 			}
 		}
-		// Beiboote mittschiffs (groessere Schiffe)
+		for (float Side : { 1.f, -1.f })
+			for (const FMastInfo& Mi : MastList)
+			{
+				// Nagelleiste innen am Schanzkleid neben den Wanten
+				const float Um = Mi.X / (L * 0.5f) - 0.03f;
+				const float Dz = DeckAt(Um);
+				const FVector In = HP(Um, Dz + 70.f, Side) - FVector(0, Side * 22.f, 0);
+				Ft.Box(In, FVector(0.05f * L, 5.f, 4.f), FQuat::Identity, SparCol);
+				for (int32 k = 0; k < 6; ++k)
+				{
+					const FVector Pn = In + FVector(-0.05f * L + 10.f + k * (0.1f * L - 20.f) / 5.f, -Side * 1.f, 0);
+					Ft.Tube(Pn - FVector(0, 0, 9.f), Pn + FVector(0, 0, 13.f), 1.6f, 2.2f, SparCol, 5);
+				}
+			}
+
+		// Beiboote auf den Bootsbalken quer ueber der Kuhl: geklinkerte Boote als geloftete Schale mit Duchten
 		if (P.Guns >= 18)
 		{
-			const int32 NB = P.Guns >= 60 ? 2 : 1;
-			for (int32 bI = 0; bI < NB; ++bI)
+			const FLinearColor BoatOut(0.75f, 0.72f, 0.64f, 0.75f);  // weiss/natur gestrichen
+			const FLinearColor BoatIn(0.36f, 0.25f, 0.15f, 0.75f);
+			const FLinearColor BoatRim(0.08f, 0.06f, 0.05f, 0.7f);
+			const float Ub = 0.27f; // zwischen Fock- und Grossmast
+			const float Dz = DeckAt(Ub);
+			const float BLn = FMath::Clamp(0.17f * L, 500.f, 1100.f);
+			const float BBm = BLn * 0.27f * 0.5f, BDp = BLn * 0.1f;
+			const float Zb = DeckAt(Ub) + 95.f;
+			// Bootsbalken (zwei) quer, auf Stuetzen
+			for (float Xs : { -0.3f, 0.3f })
 			{
-				const float Ub = 0.18f - bI * 0.14f;
-				const FVector Bc(Ub * L * 0.5f, (bI - (NB - 1) * 0.5f) * 0.2f * B, DeckAt(Ub) + 75.f);
-				const float BL = FMath::Clamp(0.1f * L, 450.f, 1000.f);
-				Ft.Box(Bc, FVector(BL * 0.5f, 0.07f * B + 40.f, 35.f), FQuat::Identity, BoatCol);
-				Ft.Box(Bc + FVector(0, 0, 30.f), FVector(BL * 0.44f, 0.06f * B + 30.f, 8.f), FQuat::Identity, Grating);
-				Ft.Box(Bc + FVector(BL * 0.5f + 40.f, 0, 0), FVector(40.f, 0.035f * B + 20.f, 25.f), FQuat::Identity, BoatCol);
+				const float X = Ub * L * 0.5f + Xs * BLn;
+				const float Hb = HalfBeamAt((X) / (L * 0.5f), Dz);
+				Ft.Box(FVector(X, 0.f, Zb - 8.f), FVector(9.f, Hb - 10.f, 8.f), FQuat::Identity, SparCol);
+				for (float Ys : { -0.45f, 0.45f })
+					Ft.Tube(FVector(X, Ys * Hb, Dz), FVector(X, Ys * Hb, Zb - 16.f), 6.f, 5.f, SparCol, 8);
+			}
+			const int32 NBt = P.Guns >= 60 ? 2 : 1;
+			for (int32 bI = 0; bI < NBt; ++bI)
+			{
+				const FVector Bc(Ub * L * 0.5f, (bI - (NBt - 1) * 0.5f) * (2.4f * BBm), Zb);
+				const int32 NSb = 14, NPb = 9;
+				auto BoatPt = [&](float T, float Sq, float Shrink) -> FVector
+				{
+					// T 0 Heck .. 1 Bug, Sq -1 (Bb Dollbord) .. 0 (Kiel) .. +1 (Stb Dollbord)
+					const float Xb = (T - 0.5f) * BLn;
+					const float Half = BBm * FMath::Pow(FMath::Max(0.f, 1.f - FMath::Pow(FMath::Abs(2.f * T - 1.1f) / 1.1f, 2.2f)), 0.55f) + (T < 0.1f ? BBm * 0.25f * (0.1f - T) / 0.1f : 0.f);
+					const float Sheer = BDp * 0.25f * FMath::Square(2.f * T - 1.f);
+					const float A = Sq * PI * 0.5f;
+					const float Yb = FMath::Sin(A) * Half * Shrink;
+					const float Zz = -FMath::Cos(A) * BDp * Shrink * (0.35f + 0.65f * FMath::Sqrt(FMath::Max(0.f, Half / BBm))) + Sheer;
+					return Bc + FVector(Xb, Yb, Zz);
+				};
+				for (int32 Shell = 0; Shell < 2; ++Shell)
+				{
+					const int32 Base = Ft.V.Num();
+					for (int32 i = 0; i <= NSb; ++i)
+						for (int32 j = 0; j <= NPb; ++j)
+						{
+							const float T = (float)i / NSb, Sq = -1.f + 2.f * j / NPb;
+							// Klinkergaenge: jede zweite Reihe etwas heller
+							const FLinearColor Cc = Shell == 0 ? (j % 2 ? BoatOut : BoatOut * 0.92f) : BoatIn;
+							Ft.Add(BoatPt(T, Sq, Shell == 0 ? 1.f : 0.95f), Cc);
+						}
+					for (int32 i = 0; i < NSb; ++i)
+						for (int32 j = 0; j < NPb; ++j)
+						{
+							const int32 A0 = Base + i * (NPb + 1) + j;
+							if (Shell == 0) Ft.Quad(A0, A0 + NPb + 1, A0 + NPb + 2, A0 + 1);
+							else Ft.Quad(A0, A0 + 1, A0 + NPb + 2, A0 + NPb + 1);
+						}
+				}
+				// Dollbord und Duchten, Riemen laengs auf den Duchten
+				for (float Sq : { -1.f, 1.f })
+					for (int32 i = 0; i < NSb; ++i)
+						Ft.Tube(BoatPt((float)i / NSb, Sq, 1.f) + FVector(0, 0, 2.f), BoatPt((float)(i + 1) / NSb, Sq, 1.f) + FVector(0, 0, 2.f), 3.5f, 3.5f, BoatRim, 5);
+				for (float T : { 0.25f, 0.42f, 0.58f, 0.75f })
+				{
+					const FVector Pa = BoatPt(T, -0.97f, 0.95f), Pb = BoatPt(T, 0.97f, 0.95f);
+					Ft.Box((Pa + Pb) * 0.5f - FVector(0, 0, 12.f), FVector(10.f, (Pb - Pa).Size() * 0.5f, 2.5f), FQuat::Identity, BoatIn * 1.2f);
+				}
+				for (float Yo : { -0.35f, -0.15f, 0.15f, 0.35f })
+					Ft.Box(Bc + FVector(0, Yo * BBm, -10.f), FVector(BLn * 0.4f, 3.f, 2.f), FQuat::Identity, WithRough(FLinearColor(0.55f, 0.45f, 0.30f), 0.7f));
+				// Laschings ueber das Boot zu den Bootsbalken
+				for (float Xs : { -0.3f, 0.3f })
+				{
+					const FVector Pt0 = Bc + FVector(Xs * BLn, -BBm * 1.05f, -BDp * 0.4f), Pt1 = Bc + FVector(Xs * BLn, BBm * 1.05f, -BDp * 0.4f);
+					Ft.Tube(Pt0, Bc + FVector(Xs * BLn, 0, 8.f), 1.5f, 1.5f, RopeCol, 4);
+					Ft.Tube(Bc + FVector(Xs * BLn, 0, 8.f), Pt1, 1.5f, 1.5f, RopeCol, 4);
+				}
 			}
 		}
-		// Haengemattsnetze auf der Reling
+
+		// Haengemattsnetze: Kasten auf eisernen Kraenen, mit geteerter Persenning abgedeckt
 		if (P.Guns >= 20)
 		{
 			const int32 NH = 24;
+			const FLinearColor TarpCol(0.20f, 0.19f, 0.16f, 0.9f);
 			for (float Side : { 1.f, -1.f })
 			{
 				for (int32 k = 0; k < NH; ++k)
@@ -1034,6 +1319,11 @@ void UAntilliaShipGenerator::BuildFittings()
 					const FVector Mid = (Pa + Pb) * 0.5f - FVector(0, Side * 18.f, -22.f);
 					const FQuat Q = FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(Pb.Y - Pa.Y, Pb.X - Pa.X)), 0.f).Quaternion();
 					Ft.Box(Mid, FVector((Pb - Pa).Size() * 0.5f + 2.f, 16.f, 22.f), Q, Hammock);
+					// gewoelbte Persenning oben, Kraene (Eisenstuetzen) an jedem zweiten Feld
+					Ft.Tube(Mid + Q.RotateVector(FVector(-(Pb - Pa).Size() * 0.5f - 2.f, 0, 22.f)), Mid + Q.RotateVector(FVector((Pb - Pa).Size() * 0.5f + 2.f, 0, 22.f)), 17.f, 17.f, TarpCol, 8);
+					if (k % 2 == 0)
+						for (float Ys : { -17.f, 17.f })
+							Ft.Tube(Pa - FVector(0, Side * 18.f, 0) + FVector(0, Ys, 0), Pa - FVector(0, Side * 18.f, 0) + FVector(0, Ys, 48.f), 1.8f, 1.8f, IronCol, 5);
 				}
 			}
 		}
